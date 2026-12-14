@@ -1,0 +1,28 @@
+from decimal import Decimal
+
+from pydantic import BaseModel, Field
+
+from app.models.enums import OrderStatus, PaymentStatus
+from app.schemas.common import TimestampedRead
+
+
+class OrderItemCreate(BaseModel):
+    menu_item_id: int = Field(gt=0)
+    quantity: int = Field(gt=0)
+
+
+class OrderCreateRequest(BaseModel):
+    slot_id: int = Field(gt=0)
+    items: list[OrderItemCreate] = Field(min_length=1)
+
+
+class OrderRead(TimestampedRead):
+    slot_id: int
+    user_id: int
+    restaurant_id: int
+    campus_id: int
+    status: OrderStatus
+    payment_status: PaymentStatus
+    items_subtotal: Decimal
+    delivery_share: Decimal
+    total_amount: Decimal

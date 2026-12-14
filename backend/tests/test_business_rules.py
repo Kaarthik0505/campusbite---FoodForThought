@@ -1,0 +1,320 @@
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.exceptions import DomainError
+from app.core.security import create_access_token
+from app.models.batch import DeliveryBatch
+from app.models.campus import Campus
+from app.models.enums import (
+    BatchStatus,
+    OrderStatus,
+    PaymentStatus,
+    Role,
+    SlotStatus,
+)
+from app.models.restaurant import MenuItem
+from app.models.order import Order
+from app.models.pickup import PickupRecord
+from app.models.restaurant import Restaurant
+from app.models.slot import Slot
+from app.models.user import User
+from app.services.batch_service import finalize_batch
+from app.services.delivery_charge import calculate_delivery_shares
+from app.services.order_service import create_order
+from app.services.pickup_service import verify_pickup
+from app.services.slot_service import create_slot, join_slot
+
+
+def create_domain_entities(db: Session):
+    campus_a = Campus(
+        name="Campus A",
+        code="CAMPUS-A",
+        pickup_point_name="Campus A Gate",
+        is_active=True,
+    )
+    campus_b = Campus(
+        name="Campus B",
+        code="CAMPUS-B",
+        pickup_point_name="Campus B Gate",
+        is_active=True,
+    )
+    db.add_all([campus_a, campus_b])
+    db.flush()
+
+    restaurant_a = Restaurant(
+        campus_id=campus_a.id,
+        name="Restaurant A",
+        cuisine_type="Indian",
+        base_delivery_fee=Decimal("50.00"),
+        is_active=True,
+    )
+    restaurant_a2 = Restaurant(
+        campus_id=campus_a.id,
+        name="Restaurant A2",
+        cuisine_type="Italian",
+        base_delivery_fee=Decimal("45.00"),
+        is_active=True,
+    )
+    db.add_all([restaurant_a, restaurant_a2])
+    db.flush()
+
+    student_a = User(
+        email="student.a@test.local",
+        full_name="Student A",
+        hashed_password="not-used",
+        role=Role.STUDENT,
+        campus_id=campus_a.id,
+    )
+    student_b = User(
+        email="student.b@test.local",
+        full_name="Student B",
+        hashed_password="not-used",
+        role=Role.STUDENT,
+        campus_id=campus_b.id,
+    )
+    db.add_all([student_a, student_b])
+    db.commit()
+    return campus_a, campus_b, restaurant_a, restaurant_a2, student_a, student_b
+
+
+def create_test_slot(
+    db: Session,
+    campus: Campus,
+    restaurant: Restaurant,
+    creator: User,
+    *,
+    duration_minutes: int = 45,
+    starts_at: datetime | None = None,
+) -> Slot:
+    return create_slot(
+        db,
+        campus_id=campus.id,
+        restaurant_id=restaurant.id,
+        creator_id=creator.id,
+        duration_minutes=duration_minutes,
+        starts_at=starts_at or datetime.now(timezone.utc) + timedelta(minutes=5),
+    )
+
+
+def add_order(
+    db: Session,
+    slot: Slot,
+    user: User,
+    restaurant_id: int,
+    *,
+    status: OrderStatus = OrderStatus.CONFIRMED,
+    payment_status: PaymentStatus = PaymentStatus.PAID,
+) -> Order:
+    order = Order(
+        slot_id=slot.id,
+        user_id=user.id,
+        restaurant_id=restaurant_id,
+        campus_id=slot.campus_id,
+        status=status,
+        payment_status=payment_status,
+        items_subtotal=Decimal("20.00"),
+        delivery_share=Decimal("0.00"),
+        total_amount=Decimal("20.00"),
+    )
+    db.add(order)
+    db.commit()
+    return order
+
+
+@pytest.mark.parametrize("duration", [30, 45, 60])
+def test_slot_creation_accepts_valid_durations(db: Session, duration: int) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a, duration_minutes=duration)
+
+    assert slot.duration_minutes == duration
+    assert slot.expires_at - slot.starts_at == timedelta(minutes=duration)
+
+
+@pytest.mark.parametrize("duration", [29, 61])
+def test_slot_creation_rejects_out_of_range_durations(db: Session, duration: int) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+
+    with pytest.raises(DomainError, match="between 30 and 60"):
+        create_test_slot(db, campus_a, restaurant_a, student_a, duration_minutes=duration)
+
+
+def test_student_from_other_campus_cannot_join_slot(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+
+    with pytest.raises(DomainError, match="same campus"):
+        join_slot(db, slot_id=slot.id, user_id=student_b.id)
+
+
+def test_orders_from_different_restaurants_cannot_share_batch(db: Session) -> None:
+    campus_a, _, restaurant_a, restaurant_a2, student_a, student_b = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    add_order(db, slot, student_a, restaurant_a.id)
+
+    with pytest.raises(IntegrityError):
+        add_order(db, slot, student_b, restaurant_a2.id)
+    db.rollback()
+
+    assert db.scalar(select(DeliveryBatch).where(DeliveryBatch.slot_id == slot.id)) is None
+
+
+def test_expired_slot_rejects_new_participants(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
+    slot = create_test_slot(
+        db,
+        campus_a,
+        restaurant_a,
+        student_a,
+        duration_minutes=30,
+        starts_at=datetime.now(timezone.utc) - timedelta(minutes=31),
+    )
+
+    with pytest.raises(DomainError, match="expired"):
+        join_slot(db, slot_id=slot.id, user_id=student_b.id)
+
+    with pytest.raises(DomainError, match="expired"):
+        create_order(db, slot_id=slot.id, user_id=student_a.id, items=[(1, 1)])
+
+
+def test_order_creation_keeps_items_individual_and_requires_active_slot(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    join_slot(db, slot_id=slot.id, user_id=student_a.id)
+    menu_item = MenuItem(
+        restaurant_id=restaurant_a.id,
+        name="Rice bowl",
+        description="A single student meal",
+        price=Decimal("12.50"),
+        is_available=True,
+    )
+    db.add(menu_item)
+    db.commit()
+
+    order = create_order(
+        db,
+        slot_id=slot.id,
+        user_id=student_a.id,
+        items=[(menu_item.id, 2)],
+    )
+
+    assert order.items_subtotal == Decimal("25.00")
+    assert order.total_amount == Decimal("25.00")
+    assert order.status == OrderStatus.PENDING_PAYMENT
+    assert len(order.items) == 1
+    assert order.items[0].quantity == 2
+
+
+def test_unpaid_orders_are_excluded_from_finalized_batch(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    paid_order = add_order(db, slot, student_a, restaurant_a.id)
+    unpaid_order = add_order(
+        db,
+        slot,
+        student_b,
+        restaurant_a.id,
+        status=OrderStatus.PENDING_PAYMENT,
+        payment_status=PaymentStatus.PENDING,
+    )
+
+    batch = finalize_batch(db, slot_id=slot.id, total_delivery_charge=Decimal("12.00"))
+
+    db.refresh(paid_order)
+    db.refresh(unpaid_order)
+    assert batch.status == BatchStatus.CREATED
+    assert paid_order.delivery_share == Decimal("12.00")
+    assert unpaid_order.delivery_share == Decimal("0.00")
+    assert unpaid_order.status == OrderStatus.PENDING_PAYMENT
+
+
+def test_batch_finalization_locks_membership(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    add_order(db, slot, student_a, restaurant_a.id)
+    finalize_batch(db, slot_id=slot.id, total_delivery_charge=Decimal("10.00"))
+
+    with pytest.raises(DomainError, match="not open"):
+        join_slot(db, slot_id=slot.id, user_id=student_b.id)
+
+
+def test_delivery_charge_split_is_exact_and_cancellation_is_excluded() -> None:
+    shares = calculate_delivery_shares(Decimal("50.00"), [101, 102, 103])
+    assert shares == {
+        101: Decimal("16.68"),
+        102: Decimal("16.66"),
+        103: Decimal("16.66"),
+    }
+    assert sum(shares.values(), Decimal("0.00")) == Decimal("50.00")
+
+    after_cancellation = calculate_delivery_shares(
+        Decimal("50.00"),
+        [101, 102, 103],
+        cancelled_order_ids=[102],
+    )
+    assert after_cancellation == {101: Decimal("25.00"), 103: Decimal("25.00")}
+    assert sum(after_cancellation.values(), Decimal("0.00")) == Decimal("50.00")
+
+
+def test_student_cannot_access_operations_endpoint(client, db: Session) -> None:
+    _, _, _, _, student_a, _ = create_domain_entities(db)
+    token = create_access_token(str(student_a.id))
+
+    response = client.get(
+        "/api/v1/operations/health",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_pickup_credential_cannot_be_used_for_another_order(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    first_order = add_order(
+        db, slot, student_a, restaurant_a.id, status=OrderStatus.ARRIVED
+    )
+    second_order = add_order(
+        db, slot, student_b, restaurant_a.id, status=OrderStatus.ARRIVED
+    )
+    db.add_all(
+        [
+            PickupRecord(
+                order_id=first_order.id,
+                otp_code="111111",
+                qr_token="qr-first",
+                is_collected=False,
+            ),
+            PickupRecord(
+                order_id=second_order.id,
+                otp_code="222222",
+                qr_token="qr-second",
+                is_collected=False,
+            ),
+        ]
+    )
+    db.add(
+        DeliveryBatch(
+            slot_id=slot.id,
+            campus_id=campus_a.id,
+            restaurant_id=restaurant_a.id,
+            status=BatchStatus.ARRIVED,
+            total_delivery_charge=Decimal("50.00"),
+            finalized_at=datetime.now(timezone.utc),
+        )
+    )
+    db.commit()
+
+    with pytest.raises(DomainError, match="does not match"):
+        verify_pickup(db, order_id=first_order.id, otp_code="222222")
+
+    first_record = db.scalar(
+        select(PickupRecord).where(PickupRecord.order_id == first_order.id)
+    )
+    assert first_record is not None
+    assert first_record.is_collected is False

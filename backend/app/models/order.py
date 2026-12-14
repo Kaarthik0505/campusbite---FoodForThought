@@ -1,0 +1,94 @@
+from decimal import Decimal
+
+from sqlalchemy import CheckConstraint, Enum as SqlEnum
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, Index, Numeric, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base
+from app.models.enums import OrderStatus, PaymentStatus
+from app.models.mixins import TimestampMixin
+
+
+class Order(TimestampMixin, Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        CheckConstraint("items_subtotal >= 0", name="items_subtotal_nonnegative"),
+        CheckConstraint("delivery_share >= 0", name="delivery_share_nonnegative"),
+        CheckConstraint("total_amount >= 0", name="total_amount_nonnegative"),
+        CheckConstraint(
+            "total_amount = items_subtotal + delivery_share",
+            name="total_amount_matches_components",
+        ),
+        ForeignKeyConstraint(
+            ["slot_id", "campus_id", "restaurant_id"],
+            ["slots.id", "slots.campus_id", "slots.restaurant_id"],
+            name="fk_orders_slot_campus_restaurant_slots",
+        ),
+        Index(
+            "uq_orders_active_slot_user",
+            "slot_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status <> 'CANCELLED'"),
+            sqlite_where=text("status <> 'CANCELLED'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slot_id: Mapped[int] = mapped_column(nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    restaurant_id: Mapped[int] = mapped_column(
+        ForeignKey("restaurants.id"), nullable=False, index=True
+    )
+    campus_id: Mapped[int] = mapped_column(ForeignKey("campuses.id"), nullable=False, index=True)
+    status: Mapped[OrderStatus] = mapped_column(
+        SqlEnum(
+            OrderStatus,
+            name="order_status",
+            values_callable=lambda enum: [item.value for item in enum],
+        ),
+        nullable=False,
+        default=OrderStatus.PENDING_PAYMENT,
+    )
+    payment_status: Mapped[PaymentStatus] = mapped_column(
+        SqlEnum(
+            PaymentStatus,
+            name="payment_status",
+            values_callable=lambda enum: [item.value for item in enum],
+        ),
+        nullable=False,
+        default=PaymentStatus.PENDING,
+    )
+    items_subtotal: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    delivery_share: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), nullable=False, default=Decimal("0.00")
+    )
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+
+    slot: Mapped["Slot"] = relationship(back_populates="orders", foreign_keys=[slot_id])
+    user: Mapped["User"] = relationship(back_populates="orders")
+    restaurant: Mapped["Restaurant"] = relationship(back_populates="orders")
+    campus: Mapped["Campus"] = relationship()
+    items: Mapped[list["OrderItem"]] = relationship(back_populates="order")
+    pickup_record: Mapped["PickupRecord | None"] = relationship(back_populates="order")
+
+
+class OrderItem(TimestampMixin, Base):
+    __tablename__ = "order_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("unit_price >= 0", name="unit_price_nonnegative"),
+        CheckConstraint("line_total >= 0", name="line_total_nonnegative"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False, index=True)
+    menu_item_id: Mapped[int] = mapped_column(
+        ForeignKey("menu_items.id"), nullable=False, index=True
+    )
+    quantity: Mapped[int] = mapped_column(nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    line_total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+
+    order: Mapped[Order] = relationship(back_populates="items")
+    menu_item: Mapped["MenuItem"] = relationship(back_populates="order_items")
