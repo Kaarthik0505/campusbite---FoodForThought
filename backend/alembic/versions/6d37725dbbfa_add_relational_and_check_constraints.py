@@ -39,9 +39,9 @@ def downgrade() -> None:
     op.drop_constraint(op.f('ck_orders_total_amount_matches_components'), 'orders', type_='check')
     op.drop_constraint(op.f('ck_restaurants_base_delivery_fee_nonnegative'), 'restaurants', type_='check')
     op.drop_constraint(op.f('ck_menu_items_price_nonnegative'), 'menu_items', type_='check')
-    op.drop_constraint('uq_slots_id_campus_restaurant', 'slots', type_='unique')
     op.drop_constraint('fk_orders_slot_campus_restaurant_slots', 'orders', type_='foreignkey')
-    op.create_foreign_key(op.f('fk_orders_slot_id_slots'), 'orders', 'slots', ['slot_id'], ['id'])
     op.drop_constraint('fk_delivery_batches_slot_campus_restaurant_slots', 'delivery_batches', type_='foreignkey')
+    op.drop_constraint('uq_slots_id_campus_restaurant', 'slots', type_='unique')
+    op.create_foreign_key(op.f('fk_orders_slot_id_slots'), 'orders', 'slots', ['slot_id'], ['id'])
     op.create_foreign_key(op.f('fk_delivery_batches_slot_id_slots'), 'delivery_batches', 'slots', ['slot_id'], ['id'])
     # ### end Alembic commands ###
