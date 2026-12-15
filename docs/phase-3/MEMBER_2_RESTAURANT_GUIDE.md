@@ -1,5 +1,15 @@
 # Member 2: restaurant dashboard guide
 
+> **Status: implemented.** The restaurant overview, batch queue, batch detail, accept/reject,
+> preparation, and ready flows described below are implemented. Decisions taken in the absence of a
+> team agreement: queue items may be `CREATED` or `SUBMITTED`; rejection maps to `CANCELLED` and
+> cancels the batch's orders; rejection reasons are accepted but not persisted (no column exists);
+> preparation is a single `PREPARING` transition (no finer-grained model); restaurant events
+> (`restaurant.batch_accepted`, `restaurant.preparation_updated`, `batch.ready`, plus `batch.updated`)
+> are published to the `batch`, `restaurant`, and `campus` rooms after commit. Open items still
+> pending team agreement: who transitions `CREATED` to `SUBMITTED`, refund handling on rejection,
+> and persisting rejection reasons.
+
 Member 2 owns the restaurant-side batch queue and preparation workflow. All work described here is
 proposed Phase 3 work and is **NOT IMPLEMENTED** unless called out as existing.
 

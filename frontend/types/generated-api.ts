@@ -89,10 +89,257 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/restaurant/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_v1_restaurant_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Batch Queue */
+        get: operations["list_batch_queue_api_v1_restaurant_batches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch Detail */
+        get: operations["batch_detail_api_v1_restaurant_batches__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept */
+        post: operations["accept_api_v1_restaurant_batches__batch_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject */
+        post: operations["reject_api_v1_restaurant_batches__batch_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}/preparation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Preparation */
+        patch: operations["update_preparation_api_v1_restaurant_batches__batch_id__preparation_patch"];
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ready */
+        post: operations["ready_api_v1_restaurant_batches__batch_id__ready_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** BatchDetailRead */
+        BatchDetailRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Slot Id */
+            slot_id: number;
+            /** Campus Id */
+            campus_id: number;
+            /** Restaurant Id */
+            restaurant_id: number;
+            status: components["schemas"]["BatchStatus"];
+            /** Total Delivery Charge */
+            total_delivery_charge: string;
+            /** Finalized At */
+            finalized_at: string | null;
+            slot: components["schemas"]["BatchSlotContextRead"];
+            /** Orders */
+            orders: components["schemas"]["BatchOrderRead"][];
+            /** Preparation Items */
+            preparation_items: components["schemas"]["PreparationItemRead"][];
+        };
+        /** BatchOrderItemRead */
+        BatchOrderItemRead: {
+            /** Menu Item Id */
+            menu_item_id: number;
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: number;
+            /** Unit Price */
+            unit_price: string;
+            /** Line Total */
+            line_total: string;
+        };
+        /** BatchOrderRead */
+        BatchOrderRead: {
+            /** Id */
+            id: number;
+            status: components["schemas"]["OrderStatus"];
+            payment_status: components["schemas"]["PaymentStatus"];
+            /** Items Subtotal */
+            items_subtotal: string;
+            /** Delivery Share */
+            delivery_share: string;
+            /** Total Amount */
+            total_amount: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Items */
+            items: components["schemas"]["BatchOrderItemRead"][];
+        };
+        /** BatchQueueItem */
+        BatchQueueItem: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Slot Id */
+            slot_id: number;
+            /** Campus Id */
+            campus_id: number;
+            /** Restaurant Id */
+            restaurant_id: number;
+            status: components["schemas"]["BatchStatus"];
+            /** Total Delivery Charge */
+            total_delivery_charge: string;
+            /** Finalized At */
+            finalized_at: string | null;
+            /** Order Count */
+            order_count: number;
+            /** Item Count */
+            item_count: number;
+        };
+        /** BatchQueuePage */
+        BatchQueuePage: {
+            /** Items */
+            items: components["schemas"]["BatchQueueItem"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
+        /** BatchSlotContextRead */
+        BatchSlotContextRead: {
+            /** Id */
+            id: number;
+            status: components["schemas"]["SlotStatus"];
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Duration Minutes */
+            duration_minutes: number;
+        };
+        /**
+         * BatchStatus
+         * @enum {string}
+         */
+        BatchStatus: "CREATED" | "SUBMITTED" | "ACCEPTED" | "PREPARING" | "READY" | "ASSIGNED" | "DISPATCHED" | "ARRIVED" | "COMPLETED" | "CANCELLED";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -106,10 +353,68 @@ export interface components {
             password: string;
         };
         /**
+         * OrderStatus
+         * @enum {string}
+         */
+        OrderStatus: "PENDING_PAYMENT" | "CONFIRMED" | "CANCELLED" | "PREPARING" | "READY" | "DISPATCHED" | "ARRIVED" | "COLLECTED";
+        /**
+         * PaymentStatus
+         * @enum {string}
+         */
+        PaymentStatus: "PENDING" | "PAID" | "REFUNDED";
+        /** PreparationItemRead */
+        PreparationItemRead: {
+            /** Menu Item Id */
+            menu_item_id: number;
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: number;
+        };
+        /** PreparationUpdateRequest */
+        PreparationUpdateRequest: {
+            status: components["schemas"]["BatchStatus"];
+        };
+        /** RejectBatchRequest */
+        RejectBatchRequest: {
+            /** Reason */
+            reason?: string | null;
+        };
+        /** RestaurantOverviewRead */
+        RestaurantOverviewRead: {
+            restaurant: components["schemas"]["RestaurantSummaryRead"];
+            /** Status Counts */
+            status_counts: {
+                [key: string]: number;
+            };
+            /** Pending Decisions */
+            pending_decisions: number;
+        };
+        /** RestaurantSummaryRead */
+        RestaurantSummaryRead: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Cuisine Type */
+            cuisine_type: string;
+            /** Campus Id */
+            campus_id: number;
+            /** Base Delivery Fee */
+            base_delivery_fee: string;
+            /** Is Active */
+            is_active: boolean;
+        };
+        /**
          * Role
          * @enum {string}
          */
         Role: "STUDENT" | "RESTAURANT" | "OPERATIONS";
+        /**
+         * SlotStatus
+         * @enum {string}
+         */
+        SlotStatus: "OPEN" | "LOCKED" | "EXPIRED" | "CANCELLED" | "PROCESSING" | "COMPLETED";
         /** TokenResponse */
         TokenResponse: {
             /** Access Token */
@@ -152,10 +457,6 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
         };
         /** WebSocketTicketResponse */
         WebSocketTicketResponse: {
@@ -286,6 +587,222 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    overview_api_v1_restaurant_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestaurantOverviewRead"];
+                };
+            };
+        };
+    };
+    list_batch_queue_api_v1_restaurant_batches_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["BatchStatus"] | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchQueuePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_detail_api_v1_restaurant_batches__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_api_v1_restaurant_batches__batch_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_api_v1_restaurant_batches__batch_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RejectBatchRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_preparation_api_v1_restaurant_batches__batch_id__preparation_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreparationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ready_api_v1_restaurant_batches__batch_id__ready_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -1,0 +1,46 @@
+import Link from 'next/link'
+import { BatchStatusBadge } from '@/components/restaurant/BatchStatusBadge'
+import type { BatchQueueItem } from '@/types/api'
+
+const currency = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+})
+
+export function BatchCard({ batch }: { batch: BatchQueueItem }) {
+  return (
+    <Link
+      href={`/restaurant/batches/${batch.id}`}
+      className="block rounded-2xl border border-border bg-card p-4 transition hover:border-primary hover:shadow-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold">Batch #{batch.id}</p>
+          <p className="mt-0.5 text-xs text-muted">
+            Slot #{batch.slot_id} ·{' '}
+            {batch.finalized_at
+              ? new Date(batch.finalized_at).toLocaleString()
+              : 'Not finalized'}
+          </p>
+        </div>
+        <BatchStatusBadge status={batch.status} />
+      </div>
+      <dl className="mt-3 flex flex-wrap gap-4 text-xs text-muted">
+        <div>
+          <dt className="font-semibold text-foreground">{batch.order_count}</dt>
+          <dd>orders</dd>
+        </div>
+        <div>
+          <dt className="font-semibold text-foreground">{batch.item_count}</dt>
+          <dd>items</dd>
+        </div>
+        <div>
+          <dt className="font-semibold text-foreground">
+            {currency.format(Number(batch.total_delivery_charge))}
+          </dt>
+          <dd>delivery charge</dd>
+        </div>
+      </dl>
+    </Link>
+  )
+}

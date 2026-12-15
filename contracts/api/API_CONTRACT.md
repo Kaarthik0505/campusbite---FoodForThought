@@ -50,14 +50,19 @@ source of truth; do not infer missing data fields from this table.
 
 ### Member 2 — restaurant dashboard
 
-| Proposed method and path | Role | Intent | Proposed request/response |
-|---|---|---|---|
-| `GET /restaurant/batches` | Restaurant | List batches for the authenticated restaurant only | Status filter/pagination TBD; never accept an arbitrary restaurant owner id |
-| `GET /restaurant/batches/{batch_id}` | Restaurant | Read an assigned-restaurant batch and its eligible orders | Unassigned restaurant resources are denied |
-| `POST /restaurant/batches/{batch_id}/accept` | Restaurant | Simulate restaurant acceptance | No body or reason body TBD; allowed only from agreed submitted state |
-| `POST /restaurant/batches/{batch_id}/reject` | Restaurant | Simulate rejection | Reason schema and cancellation/refund effects require agreement |
-| `PATCH /restaurant/batches/{batch_id}/preparation` | Restaurant | Update simulated preparation state | Proposed state enum; only valid state transitions accepted |
-| `POST /restaurant/batches/{batch_id}/ready` | Restaurant | Mark a batch ready for operations hand-off | Idempotency and order state propagation must be defined |
+Implemented under `/restaurant`. All routes require the `RESTAURANT` role and scope every query by the authenticated user's `restaurant_id`; a missing/unlinked restaurant returns 403, and batches owned by another restaurant return 404.
+
+| Method and path | Role | Behavior |
+|---|---|---|
+| `GET /restaurant/overview` | Restaurant | Restaurant identity plus per-status batch counts and `pending_decisions` (CREATED + SUBMITTED) |
+| `GET /restaurant/batches` | Restaurant | Paginated queue (`page`, `page_size` 1–100, `status` filter); items include `order_count` and `item_count` |
+| `GET /restaurant/batches/{batch_id}` | Restaurant | Batch detail: slot context, per-order details with price snapshots, and `preparation_items` (quantities aggregated across non-cancelled orders) |
+| `POST /restaurant/batches/{batch_id}/accept` | Restaurant | `CREATED`/`SUBMITTED` → `ACCEPTED`; anything else returns 409 |
+| `POST /restaurant/batches/{batch_id}/reject` | Restaurant | Optional `{reason}` body (reason is not persisted; no column exists). `CREATED`/`SUBMITTED`/`ACCEPTED` → `CANCELLED`; batch orders are cancelled. Returns 409 otherwise |
+| `PATCH /restaurant/batches/{batch_id}/preparation` | Restaurant | Body `{status: "PREPARING"}` only; `ACCEPTED` → `PREPARING`, batch orders `CONFIRMED` → `PREPARING`; else 409/422 |
+| `POST /restaurant/batches/{batch_id}/ready` | Restaurant | `PREPARING` → `READY`; batch orders `PREPARING` → `READY`; else 409 |
+
+Notes: `finalize_batch` still creates batches in `CREATED`; `SUBMITTED` is accepted as an actionable alias for the queue but nothing transitions a batch into `SUBMITTED` yet. Rejection maps to `CANCELLED` (no `REJECTED` enum exists). Restaurant-side events published after commit: `restaurant.batch_accepted`, `restaurant.preparation_updated`, `batch.ready` (plus `batch.updated` for each transition), delivered to the `batch`, `restaurant`, and `campus` rooms.
 
 ### Member 3 — operations dashboard
 

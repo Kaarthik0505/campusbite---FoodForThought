@@ -47,15 +47,18 @@ must choose the charge; never accept an authoritative charge from the student.
 
 ## Restaurant APIs - Member 2
 
-| Proposed endpoint (NOT IMPLEMENTED) | Role | Request -> response proposal | Validation and dependencies |
+Implemented (see `contracts/api/API_CONTRACT.md` for behavior and transition rules). Scoping is
+`restaurant_id` from the authenticated user; cross-restaurant access returns 404, missing link 403.
+
+| Endpoint | Role | Request -> response | Notes |
 |---|---|---|---|
-| `GET /api/v1/restaurant/overview` | Restaurant | Optional status filters -> restaurant summary and agreed batch status counts | Derive assigned `restaurant_id`; metrics must be backed by tables |
-| `GET /api/v1/restaurant/batches` | Restaurant | Status/page filters -> `DeliveryBatchRead` summaries for assigned restaurant | Every query scoped by current user's restaurant |
-| `GET /api/v1/restaurant/batches/{batch_id}` | Restaurant | None -> batch fields, slot context, orders, item snapshots, grouped quantities | Verify batch belongs to user restaurant; minimize student details |
-| `POST /api/v1/restaurant/batches/{batch_id}/accept` | Restaurant | No body -> updated batch | Only from agreed submitted state; `CREATED` vs `SUBMITTED` transition must be agreed |
-| `POST /api/v1/restaurant/batches/{batch_id}/reject` | Restaurant | Proposed `{reason}` -> updated batch | No `REJECTED` status/reason column exists; decide `CANCELLED` mapping or approve migration |
-| `PATCH /api/v1/restaurant/batches/{batch_id}/preparation` | Restaurant | Agreed status -> updated batch/orders | Only `ACCEPTED`/`PREPARING` rules; no fine progress model exists |
-| `POST /api/v1/restaurant/batches/{batch_id}/ready` | Restaurant | No body -> updated batch/orders | Valid only in agreed preparation state; status update must be atomic |
+| `GET /api/v1/restaurant/overview` | Restaurant | None -> restaurant summary + status counts + pending decisions | Pending = CREATED + SUBMITTED |
+| `GET /api/v1/restaurant/batches` | Restaurant | `status`, `page`, `page_size` -> paginated summaries with order/item counts | Scoped to the user's restaurant |
+| `GET /api/v1/restaurant/batches/{batch_id}` | Restaurant | None -> batch, slot context, orders with item snapshots, aggregated preparation quantities | Cross-restaurant batches return 404 |
+| `POST /api/v1/restaurant/batches/{batch_id}/accept` | Restaurant | No body -> updated batch | Allowed from `CREATED`/`SUBMITTED`; else 409 |
+| `POST /api/v1/restaurant/batches/{batch_id}/reject` | Restaurant | Optional `{reason}` (not persisted) -> updated batch | Maps to `CANCELLED`; orders cancelled; allowed from `CREATED`/`SUBMITTED`/`ACCEPTED`; else 409 |
+| `PATCH /api/v1/restaurant/batches/{batch_id}/preparation` | Restaurant | `{status: "PREPARING"}` -> updated batch | `ACCEPTED` -> `PREPARING`; orders `CONFIRMED` -> `PREPARING`; else 409/422 |
+| `POST /api/v1/restaurant/batches/{batch_id}/ready` | Restaurant | No body -> updated batch | `PREPARING` -> `READY`; orders `PREPARING` -> `READY`; else 409 |
 
 The queue needs a shared agreement that finalized batches are submitted to the restaurant. Current
 `finalize_batch` sets `CREATED`; no code currently transitions it to `SUBMITTED`.

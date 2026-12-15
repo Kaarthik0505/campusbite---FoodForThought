@@ -9,17 +9,30 @@ import { BackendHealthBadge } from '@/components/common/BackendHealthBadge'
 import { RoleGuard } from '@/components/common/RoleGuard'
 import { useAuthStore } from '@/store/useAuthStore'
 
-const workspaceInfo: Record<Role, { name: string; href: string; title: string }> = {
-  STUDENT: { name: 'Student workspace', href: '/student/home', title: 'Student home' },
+const workspaceInfo: Record<
+  Role,
+  { name: string; href: string; title: string; links: { href: string; label: string }[] }
+> = {
+  STUDENT: {
+    name: 'Student workspace',
+    href: '/student/home',
+    title: 'Student home',
+    links: [{ href: '/student/home', label: 'Student home' }],
+  },
   RESTAURANT: {
     name: 'Restaurant workspace',
     href: '/restaurant/dashboard',
     title: 'Restaurant dashboard',
+    links: [
+      { href: '/restaurant/dashboard', label: 'Dashboard' },
+      { href: '/restaurant/batches', label: 'Batch queue' },
+    ],
   },
   OPERATIONS: {
     name: 'Operations workspace',
     href: '/operations/dashboard',
     title: 'Operations dashboard',
+    links: [{ href: '/operations/dashboard', label: 'Operations dashboard' }],
   },
 }
 
@@ -63,12 +76,17 @@ export function WorkspaceShell({
             <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">
               {info.name}
             </p>
-            <Link
-              className="block rounded-lg bg-emerald-50 px-3 py-2.5 text-sm font-medium text-primary"
-              href={info.href}
-            >
-              {info.title}
-            </Link>
+            <nav className="space-y-1">
+              {info.links.map((link) => (
+                <Link
+                  className="block rounded-lg px-3 py-2.5 text-sm font-medium text-foreground hover:bg-background"
+                  href={link.href}
+                  key={link.href}
+                >
+                  {link.label}
+                </Link>
+              ))}
+            </nav>
           </aside>
           <main className="p-5 sm:p-8">{children}</main>
         </div>

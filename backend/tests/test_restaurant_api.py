@@ -1,0 +1,394 @@
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.core.security import create_access_token
+from app.models.batch import DeliveryBatch
+from app.models.campus import Campus
+from app.models.enums import OrderStatus, PaymentStatus, Role, SlotStatus
+from app.models.order import Order, OrderItem
+from app.models.restaurant import MenuItem, Restaurant
+from app.models.slot import Slot
+from app.models.user import User
+from app.services.batch_service import finalize_batch
+from app.websocket import manager as websocket_manager
+
+
+def create_environment(db: Session):
+    campus = Campus(
+        name="Campus A",
+        code="CAMPUS-A",
+        pickup_point_name="Campus A Gate",
+        is_active=True,
+    )
+    db.add(campus)
+    db.flush()
+
+    restaurant_a = Restaurant(
+        campus_id=campus.id,
+        name="Restaurant A",
+        cuisine_type="Indian",
+        base_delivery_fee=Decimal("50.00"),
+        is_active=True,
+    )
+    restaurant_b = Restaurant(
+        campus_id=campus.id,
+        name="Restaurant B",
+        cuisine_type="Italian",
+        base_delivery_fee=Decimal("40.00"),
+        is_active=True,
+    )
+    db.add_all([restaurant_a, restaurant_b])
+    db.flush()
+
+    restaurant_user_a = User(
+        email="owner.a@test.local",
+        full_name="Owner A",
+        hashed_password="not-used",
+        role=Role.RESTAURANT,
+        campus_id=campus.id,
+        restaurant_id=restaurant_a.id,
+    )
+    restaurant_user_b = User(
+        email="owner.b@test.local",
+        full_name="Owner B",
+        hashed_password="not-used",
+        role=Role.RESTAURANT,
+        campus_id=campus.id,
+        restaurant_id=restaurant_b.id,
+    )
+    unlinked_restaurant_user = User(
+        email="owner.none@test.local",
+        full_name="Owner Unlinked",
+        hashed_password="not-used",
+        role=Role.RESTAURANT,
+        campus_id=campus.id,
+    )
+    student = User(
+        email="student@test.local",
+        full_name="Student One",
+        hashed_password="not-used",
+        role=Role.STUDENT,
+        campus_id=campus.id,
+    )
+    db.add_all([restaurant_user_a, restaurant_user_b, unlinked_restaurant_user, student])
+    db.flush()
+    return campus, restaurant_a, restaurant_b, restaurant_user_a, restaurant_user_b, unlinked_restaurant_user, student
+
+
+def auth_headers(user: User) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(str(user.id))}"}
+
+
+def create_menu_item(db: Session, restaurant: Restaurant, name: str, price: str) -> MenuItem:
+    item = MenuItem(
+        restaurant_id=restaurant.id,
+        name=name,
+        description=f"{name} description",
+        price=Decimal(price),
+        is_available=True,
+    )
+    db.add(item)
+    db.commit()
+    return item
+
+
+def create_slot(db: Session, campus: Campus, restaurant: Restaurant, creator: User) -> Slot:
+    now = datetime.now(timezone.utc)
+    slot = Slot(
+        campus_id=campus.id,
+        restaurant_id=restaurant.id,
+        creator_id=creator.id,
+        duration_minutes=45,
+        starts_at=now + timedelta(minutes=1),
+        expires_at=now + timedelta(minutes=46),
+        status=SlotStatus.OPEN,
+    )
+    db.add(slot)
+    db.commit()
+    return slot
+
+
+def create_order(
+    db: Session,
+    slot: Slot,
+    student: User,
+    restaurant: Restaurant,
+    items: list[tuple[MenuItem, int]],
+    *,
+    status: OrderStatus = OrderStatus.CONFIRMED,
+    payment_status: PaymentStatus = PaymentStatus.PAID,
+) -> Order:
+    order = Order(
+        slot_id=slot.id,
+        user_id=student.id,
+        restaurant_id=restaurant.id,
+        campus_id=slot.campus_id,
+        status=status,
+        payment_status=payment_status,
+        items_subtotal=sum(
+            (item.price * quantity for item, quantity in items), Decimal("0.00")
+        ),
+        delivery_share=Decimal("0.00"),
+        total_amount=sum(
+            (item.price * quantity for item, quantity in items), Decimal("0.00")
+        ),
+    )
+    db.add(order)
+    db.flush()
+    for item, quantity in items:
+        db.add(
+            OrderItem(
+                order_id=order.id,
+                menu_item_id=item.id,
+                quantity=quantity,
+                unit_price=item.price,
+                line_total=item.price * quantity,
+            )
+        )
+    db.commit()
+    return order
+
+
+def create_batch(
+    db: Session,
+    campus: Campus,
+    restaurant: Restaurant,
+    student: User,
+    items: dict[str, int],
+) -> tuple[DeliveryBatch, list[Order]]:
+    slot = create_slot(db, campus, restaurant, student)
+    orders = []
+    for name, quantity in items.items():
+        menu_item = create_menu_item(db, restaurant, name, "10.00")
+        orders.append(create_order(db, slot, student, restaurant, [(menu_item, quantity)]))
+    batch = finalize_batch(db, slot_id=slot.id, total_delivery_charge=Decimal("10.00"))
+    return batch, orders
+
+
+def test_overview_requires_restaurant_role(client, db: Session) -> None:
+    env = create_environment(db)
+    student = env[6]
+    response = client.get("/api/v1/restaurant/overview", headers=auth_headers(student))
+    assert response.status_code == 403
+
+
+def test_overview_requires_linked_restaurant(client, db: Session) -> None:
+    env = create_environment(db)
+    unlinked = env[5]
+    response = client.get("/api/v1/restaurant/overview", headers=auth_headers(unlinked))
+    assert response.status_code == 403
+
+
+def test_overview_returns_status_counts(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 2})
+
+    response = client.get("/api/v1/restaurant/overview", headers=auth_headers(user_a))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["restaurant"]["id"] == restaurant_a.id
+    assert body["status_counts"]["CREATED"] == 1
+    assert body["pending_decisions"] == 1
+
+
+def test_batch_queue_is_scoped_to_own_restaurant(client, db: Session) -> None:
+    campus, restaurant_a, restaurant_b, user_a, user_b, _, student = create_environment(db)
+    create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+    create_batch(db, campus, restaurant_b, student, {"Margherita": 1})
+
+    response_a = client.get("/api/v1/restaurant/batches", headers=auth_headers(user_a))
+    response_b = client.get("/api/v1/restaurant/batches", headers=auth_headers(user_b))
+
+    assert response_a.status_code == 200
+    assert response_b.status_code == 200
+    batch_ids_a = [item["restaurant_id"] for item in response_a.json()["items"]]
+    batch_ids_b = [item["restaurant_id"] for item in response_b.json()["items"]]
+    assert set(batch_ids_a) == {restaurant_a.id}
+    assert set(batch_ids_b) == {restaurant_b.id}
+    assert response_a.json()["items"][0]["order_count"] == 1
+    assert response_a.json()["items"][0]["item_count"] == 1
+
+
+def test_batch_queue_status_filter_and_pagination(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    for _ in range(3):
+        create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+
+    filtered = client.get(
+        "/api/v1/restaurant/batches?status=CREATED&page=1&page_size=2",
+        headers=auth_headers(user_a),
+    )
+    accepted = client.get(
+        "/api/v1/restaurant/batches?status=ACCEPTED",
+        headers=auth_headers(user_a),
+    )
+
+    assert filtered.status_code == 200
+    assert filtered.json()["total"] == 3
+    assert len(filtered.json()["items"]) == 2
+    assert accepted.json()["total"] == 0
+    assert accepted.json()["items"] == []
+
+
+def test_batch_detail_hides_other_restaurants_batch(client, db: Session) -> None:
+    campus, restaurant_a, restaurant_b, user_a, user_b, _, student = create_environment(db)
+    batch, _ = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+
+    response = client.get(
+        f"/api/v1/restaurant/batches/{batch.id}", headers=auth_headers(user_b)
+    )
+
+    assert response.status_code == 404
+
+
+def test_batch_detail_aggregates_quantities(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    menu_item = create_menu_item(db, restaurant_a, "Paneer Tikka", "12.50")
+    slot = create_slot(db, campus, restaurant_a, student)
+    other_student = User(
+        email="student2@test.local",
+        full_name="Student Two",
+        hashed_password="not-used",
+        role=Role.STUDENT,
+        campus_id=campus.id,
+    )
+    db.add(other_student)
+    db.commit()
+    create_order(db, slot, student, restaurant_a, [(menu_item, 2)])
+    create_order(db, slot, other_student, restaurant_a, [(menu_item, 3)])
+    batch = finalize_batch(db, slot_id=slot.id, total_delivery_charge=Decimal("10.00"))
+
+    response = client.get(
+        f"/api/v1/restaurant/batches/{batch.id}", headers=auth_headers(user_a)
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["orders"]) == 2
+    assert body["preparation_items"] == [
+        {
+            "menu_item_id": menu_item.id,
+            "name": "Paneer Tikka",
+            "quantity": 5,
+        }
+    ]
+    assert "password" not in response.text.lower()
+
+
+def test_accept_then_reject_conflict_and_repeat_accept(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, _ = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+
+    accepted = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/accept", headers=auth_headers(user_a)
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["status"] == "ACCEPTED"
+
+    repeat = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/accept", headers=auth_headers(user_a)
+    )
+    assert repeat.status_code == 409
+
+    prepared = client.patch(
+        f"/api/v1/restaurant/batches/{batch.id}/preparation",
+        json={"status": "PREPARING"},
+        headers=auth_headers(user_a),
+    )
+    assert prepared.status_code == 200
+    assert prepared.json()["status"] == "PREPARING"
+    assert all(
+        order["status"] == "PREPARING" for order in prepared.json()["orders"]
+    )
+
+    rejected = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/reject",
+        json={"reason": "Out of stock"},
+        headers=auth_headers(user_a),
+    )
+    assert rejected.status_code == 409
+
+
+def test_reject_cancels_batch_and_orders(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, orders = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+
+    response = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/reject",
+        json={"reason": "Restaurant closed"},
+        headers=auth_headers(user_a),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "CANCELLED"
+    db.expire_all()
+    for order in orders:
+        assert db.get(Order, order.id).status == OrderStatus.CANCELLED
+
+
+def test_ready_requires_preparing_and_moves_orders(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, orders = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+
+    premature = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/ready", headers=auth_headers(user_a)
+    )
+    assert premature.status_code == 409
+
+    client.post(f"/api/v1/restaurant/batches/{batch.id}/accept", headers=auth_headers(user_a))
+    client.patch(
+        f"/api/v1/restaurant/batches/{batch.id}/preparation",
+        json={"status": "PREPARING"},
+        headers=auth_headers(user_a),
+    )
+    ready = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/ready", headers=auth_headers(user_a)
+    )
+
+    assert ready.status_code == 200
+    assert ready.json()["status"] == "READY"
+    assert all(order["status"] == "READY" for order in ready.json()["orders"])
+
+
+def test_restaurant_cannot_act_on_other_restaurants_batch(client, db: Session) -> None:
+    campus, restaurant_a, restaurant_b, user_a, user_b, _, student = create_environment(db)
+    batch, _ = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+
+    for method, url in [
+        ("post", f"/api/v1/restaurant/batches/{batch.id}/accept"),
+        ("post", f"/api/v1/restaurant/batches/{batch.id}/reject"),
+        ("patch", f"/api/v1/restaurant/batches/{batch.id}/preparation"),
+        ("post", f"/api/v1/restaurant/batches/{batch.id}/ready"),
+    ]:
+        kwargs = {"json": {"status": "PREPARING"}} if method == "patch" else {}
+        response = getattr(client, method)(url, headers=auth_headers(user_b), **kwargs)
+        assert response.status_code == 404
+
+
+def test_accept_publishes_events(client, db: Session, monkeypatch) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, _ = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+
+    published = []
+
+    async def fake_broadcast(rooms, message):
+        published.append((rooms, message))
+
+    monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
+
+    response = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/accept", headers=auth_headers(user_a)
+    )
+
+    assert response.status_code == 200
+    event_types = [message["event_type"] for _, message in published]
+    assert "restaurant.batch_accepted" in event_types
+    assert "batch.updated" in event_types
+    rooms = {room for room_list, _ in published for room in room_list}
+    assert ("batch", str(batch.id)) in rooms
+    assert ("restaurant", str(restaurant_a.id)) in rooms
+    assert ("campus", str(campus.id)) in rooms
