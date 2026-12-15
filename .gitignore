@@ -13,6 +13,10 @@ htmlcov/
 *.egg-info/
 build/
 dist/
+*.tsbuildinfo
+node_modules/
+.next/
+frontend/coverage/
 backend/.env
 backend/campusbite.db
 backend/*.db

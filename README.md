@@ -42,4 +42,16 @@ deployed environment.
 
 `POST /api/v1/auth/login` returns a bearer access token. Send it as
 `Authorization: Bearer <access_token>` to `GET /api/v1/auth/me`. Authorization is enforced by
-server-side role dependencies.
+server-side role dependencies. For WebSockets, request a one-use ticket from
+`POST /api/v1/auth/ws-ticket`; do not put the long-lived bearer token in the socket URL.
+
+## Phase 2 frontend and contracts
+
+The shared App Router skeleton is available at `http://localhost:3000`. It includes login and
+role-protected placeholder workspaces; student, restaurant, and operations feature pages and REST
+endpoints are not implemented. Browser API/WS URLs use localhost. The frontend server uses
+`INTERNAL_API_URL=http://backend:8000/api/v1` for container-to-container calls.
+
+See [docs/README.md](docs/README.md) for team, architecture, database, REST, and WebSocket contract
+documentation. Regenerate the API contract with `python scripts/export-openapi.py`; from
+`frontend/`, run `npm run generate:api-types` to update generated TypeScript API types.

@@ -1,0 +1,78 @@
+'use client'
+
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { LogOut, PanelsTopLeft } from 'lucide-react'
+import type { ReactNode } from 'react'
+import type { Role } from '@/types/api'
+import { BackendHealthBadge } from '@/components/common/BackendHealthBadge'
+import { RoleGuard } from '@/components/common/RoleGuard'
+import { useAuthStore } from '@/store/useAuthStore'
+
+const workspaceInfo: Record<Role, { name: string; href: string; title: string }> = {
+  STUDENT: { name: 'Student workspace', href: '/student/home', title: 'Student home' },
+  RESTAURANT: {
+    name: 'Restaurant workspace',
+    href: '/restaurant/dashboard',
+    title: 'Restaurant dashboard',
+  },
+  OPERATIONS: {
+    name: 'Operations workspace',
+    href: '/operations/dashboard',
+    title: 'Operations dashboard',
+  },
+}
+
+export function WorkspaceShell({
+  role,
+  children,
+}: Readonly<{ role: Role; children: ReactNode }>) {
+  const router = useRouter()
+  const user = useAuthStore((state) => state.user)
+  const clearSession = useAuthStore((state) => state.clearSession)
+  const info = workspaceInfo[role]
+
+  return (
+    <RoleGuard role={role}>
+      <div className="min-h-screen">
+        <header className="sticky top-0 z-10 flex min-h-16 items-center justify-between border-b border-border bg-card px-5 lg:px-8">
+          <Link className="flex items-center gap-2 font-semibold tracking-tight" href={info.href}>
+            <span className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground">
+              <PanelsTopLeft aria-hidden="true" className="size-5" />
+            </span>
+            CampusBite
+          </Link>
+          <div className="flex items-center gap-4">
+            <BackendHealthBadge />
+            <span className="hidden text-sm text-muted sm:inline">{user?.full_name}</span>
+            <button
+              className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-background"
+              onClick={() => {
+                clearSession()
+                router.replace('/login')
+              }}
+              type="button"
+            >
+              <LogOut aria-hidden="true" className="size-4" />
+              Sign out
+            </button>
+          </div>
+        </header>
+        <div className="mx-auto grid min-h-[calc(100vh-4rem)] max-w-7xl grid-cols-1 lg:grid-cols-[240px_1fr]">
+          <aside className="border-b border-border bg-card p-5 lg:border-r lg:border-b-0">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">
+              {info.name}
+            </p>
+            <Link
+              className="block rounded-lg bg-emerald-50 px-3 py-2.5 text-sm font-medium text-primary"
+              href={info.href}
+            >
+              {info.title}
+            </Link>
+          </aside>
+          <main className="p-5 sm:p-8">{children}</main>
+        </div>
+      </div>
+    </RoleGuard>
+  )
+}

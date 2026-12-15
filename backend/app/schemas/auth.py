@@ -14,6 +14,11 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
+class WebSocketTicketResponse(BaseModel):
+    ticket: str
+    expires_in: int
+
+
 class UserRead(TimestampedRead):
     email: str
     full_name: str
