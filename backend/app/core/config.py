@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     )
     access_token_expire_minutes: int = Field(default=60, gt=0)
     environment: str = "development"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
 
     @model_validator(mode="after")
     def validate_non_development_secrets(self) -> "Settings":
