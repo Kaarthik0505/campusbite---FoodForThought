@@ -28,9 +28,10 @@ Route owners must align with the reviewed [API contract](../../contracts/api/API
 | Member 2 | Assigned-restaurant batch queue/read, accept/reject, preparation status updates | `/restaurant/dashboard` and future batch detail routes |
 | Member 3 | Operations overview, simulated delivery assignment/dispatch/arrival, pickup verification | `/operations/dashboard` and future delivery/pickup routes |
 
-The implemented shared endpoints are `GET /api/v1/health`, `POST /api/v1/auth/login`,
-`GET /api/v1/auth/me`, and `POST /api/v1/auth/ws-ticket`; the shared WebSocket transport is
-`/api/v1/ws`. The role layouts in Phase 2 are protected placeholders, not feature screens.
+The implemented endpoints are `GET /api/v1/health`, `POST /api/v1/auth/login`,
+`GET /api/v1/auth/me`, and `POST /api/v1/auth/ws-ticket`, plus the Operations-role-only
+`GET /api/v1/operations/health` check. The shared WebSocket transport is `/api/v1/ws`. The role
+layouts in Phase 2 are protected placeholders, not feature screens.
 
 ## Shared-file protocol
 

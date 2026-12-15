@@ -55,3 +55,7 @@ endpoints are not implemented. Browser API/WS URLs use localhost. The frontend s
 See [docs/README.md](docs/README.md) for team, architecture, database, REST, and WebSocket contract
 documentation. Regenerate the API contract with `python scripts/export-openapi.py`; from
 `frontend/`, run `npm run generate:api-types` to update generated TypeScript API types.
+
+The documentation-only [Phase 3 implementation blueprint](docs/phase-3/PHASE_3_OVERVIEW.md)
+assigns proposed feature work to the student, restaurant, and operations members. Its feature APIs
+and screens are plans, not implemented application behavior.
