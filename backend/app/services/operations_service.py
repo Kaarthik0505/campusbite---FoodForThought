@@ -1,0 +1,315 @@
+from datetime import datetime, timezone
+from collections.abc import Sequence
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.exceptions import DomainError
+from app.models.batch import DeliveryBatch
+from app.models.campus import Campus
+from app.models.delivery import DeliveryAssignment
+from app.models.enums import (
+    AssignmentStatus,
+    BatchStatus,
+    OrderStatus,
+    PaymentStatus,
+    Role,
+)
+from app.models.order import Order
+from app.models.restaurant import Restaurant
+from app.models.user import User
+from app.schemas.operations import (
+    OperationsBatchDetailRead,
+    OperationsBatchRead,
+    OperationsOverviewRead,
+)
+from app.services.pickup_service import verify_pickup as svc_verify_pickup
+
+QUEUE_STATUSES = (
+    BatchStatus.CREATED,
+    BatchStatus.SUBMITTED,
+    BatchStatus.ACCEPTED,
+    BatchStatus.PREPARING,
+    BatchStatus.READY,
+    BatchStatus.ASSIGNED,
+    BatchStatus.DISPATCHED,
+    BatchStatus.ARRIVED,
+    BatchStatus.COMPLETED,
+    BatchStatus.CANCELLED,
+)
+
+ASSIGNMENT_TRANSITIONS = {
+    AssignmentStatus.UNASSIGNED: (AssignmentStatus.ASSIGNED,),
+    AssignmentStatus.ASSIGNED: (AssignmentStatus.PICKED_UP, AssignmentStatus.IN_TRANSIT),
+    AssignmentStatus.PICKED_UP: (AssignmentStatus.IN_TRANSIT,),
+    AssignmentStatus.IN_TRANSIT: (AssignmentStatus.ARRIVED,),
+    AssignmentStatus.ARRIVED: (AssignmentStatus.COMPLETED,),
+}
+
+
+def operations_overview(db: Session) -> OperationsOverviewRead:
+    campus_count = db.scalar(select(func.count()).select_from(Campus)) or 0
+    batch_rows = db.execute(
+        select(DeliveryBatch.status, func.count())
+        .group_by(DeliveryBatch.status)
+    ).all()
+    batch_status_counts = {status.value: count for status, count in batch_rows}
+    batch_count = sum(batch_status_counts.values())
+
+    assignment_rows = db.execute(
+        select(DeliveryAssignment.status, func.count())
+        .group_by(DeliveryAssignment.status)
+    ).all()
+    assignment_status_counts = {status.value: count for status, count in assignment_rows}
+    assignment_count = sum(assignment_status_counts.values())
+
+    order_rows = db.execute(
+        select(Order.status, func.count()).group_by(Order.status)
+    ).all()
+    order_status_counts = {status.value: count for status, count in order_rows}
+    order_count = sum(order_status_counts.values())
+
+    return OperationsOverviewRead(
+        campus_count=campus_count,
+        batch_count=batch_count,
+        batch_status_counts=batch_status_counts,
+        assignment_count=assignment_count,
+        assignment_status_counts=assignment_status_counts,
+        order_count=order_count,
+        order_status_counts=order_status_counts,
+    )
+
+
+def list_operations_batches(
+    db: Session, *, status: BatchStatus | None, page: int, page_size: int
+) -> tuple[list[DeliveryBatch], int]:
+    query = select(DeliveryBatch)
+    count_query = select(func.count()).select_from(DeliveryBatch)
+    if status is not None:
+        query = query.where(DeliveryBatch.status == status)
+        count_query = count_query.where(DeliveryBatch.status == status)
+
+    total = db.scalar(count_query) or 0
+    batches = list(
+        db.scalars(
+            query.order_by(DeliveryBatch.created_at.desc(), DeliveryBatch.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    )
+    return batches, total
+
+
+def get_operations_batch_detail(db: Session, batch_id: int) -> DeliveryBatch:
+    batch = db.scalar(
+        select(DeliveryBatch)
+        .where(DeliveryBatch.id == batch_id)
+        .options(
+            selectinload(DeliveryBatch.slot),
+            selectinload(DeliveryBatch.assignment),
+            selectinload(DeliveryBatch.campus),
+        )
+    )
+    if batch is None:
+        raise DomainError("Batch not found", status_code=404)
+    return batch
+
+
+def create_or_update_assignment(
+    db: Session, *, batch_id: int, partner_name: str, partner_phone: str
+) -> DeliveryAssignment:
+    batch = db.scalar(select(DeliveryBatch).where(DeliveryBatch.id == batch_id))
+    if batch is None:
+        raise DomainError("Batch not found", status_code=404)
+
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch_id)
+    )
+    if assignment is None:
+        assignment = DeliveryAssignment(
+            batch_id=batch_id,
+            partner_name=partner_name,
+            partner_phone=partner_phone,
+            status=AssignmentStatus.ASSIGNED,
+            assigned_at=datetime.now(timezone.utc),
+        )
+        db.add(assignment)
+    else:
+        assignment.partner_name = partner_name
+        assignment.partner_phone = partner_phone
+        if assignment.status == AssignmentStatus.UNASSIGNED:
+            assignment.status = AssignmentStatus.ASSIGNED
+            assignment.assigned_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(assignment)
+    return assignment
+
+
+def update_assignment_status(
+    db: Session, *, batch_id: int, status: AssignmentStatus
+) -> DeliveryAssignment:
+    batch = db.scalar(select(DeliveryBatch).where(DeliveryBatch.id == batch_id))
+    if batch is None:
+        raise DomainError("Batch not found", status_code=404)
+
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch_id)
+    )
+    if assignment is None:
+        raise DomainError("Assignment not found", status_code=404)
+
+    allowed = ASSIGNMENT_TRANSITIONS.get(assignment.status, ())
+    if status not in allowed:
+        raise DomainError(
+            f"Cannot move assignment from {assignment.status.value} to {status.value}",
+            status_code=409,
+        )
+
+    assignment.status = status
+    now = datetime.now(timezone.utc)
+    if status == AssignmentStatus.PICKED_UP:
+        assignment.assigned_at = assignment.assigned_at or now
+    if status == AssignmentStatus.IN_TRANSIT:
+        pass
+    if status == AssignmentStatus.ARRIVED:
+        pass
+    if status == AssignmentStatus.COMPLETED:
+        assignment.arrived_at = assignment.arrived_at or now
+    db.add(assignment)
+    db.commit()
+    db.refresh(assignment)
+    return assignment
+
+
+def dispatch_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
+    batch = db.scalar(
+        select(DeliveryBatch)
+        .where(DeliveryBatch.id == batch_id)
+        .options(selectinload(DeliveryBatch.slot))
+    )
+    if batch is None:
+        raise DomainError("Batch not found", status_code=404)
+
+    if batch.status != BatchStatus.READY:
+        raise DomainError(
+            "Batch can be dispatched only from the ready state", status_code=409
+        )
+
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch_id)
+    )
+    if assignment is None or assignment.status != AssignmentStatus.ASSIGNED:
+        raise DomainError("Batch must be assigned before dispatch", status_code=409)
+
+    now = datetime.now(timezone.utc)
+    assignment.status = AssignmentStatus.IN_TRANSIT
+    assignment.dispatched_at = now
+    batch.status = BatchStatus.DISPATCHED
+
+    orders = list(
+        db.scalars(
+            select(Order).where(Order.slot_id == batch.slot_id)
+        )
+    )
+    for order in orders:
+        if order.status == OrderStatus.READY:
+            order.status = OrderStatus.DISPATCHED
+
+    db.add(batch)
+    db.add(assignment)
+    db.commit()
+    db.refresh(batch)
+    return batch
+
+
+def arrival_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
+    batch = db.scalar(
+        select(DeliveryBatch)
+        .where(DeliveryBatch.id == batch_id)
+        .options(selectinload(DeliveryBatch.slot))
+    )
+    if batch is None:
+        raise DomainError("Batch not found", status_code=404)
+
+    if batch.status != BatchStatus.DISPATCHED:
+        raise DomainError(
+            "Batch can be marked arrived only from the dispatched state",
+            status_code=409,
+        )
+
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch_id)
+    )
+    if assignment is None or assignment.status != AssignmentStatus.IN_TRANSIT:
+        raise DomainError("Batch must be in transit before arrival", status_code=409)
+
+    now = datetime.now(timezone.utc)
+    assignment.status = AssignmentStatus.ARRIVED
+    assignment.arrived_at = now
+    batch.status = BatchStatus.ARRIVED
+
+    orders = list(
+        db.scalars(
+            select(Order).where(Order.slot_id == batch.slot_id)
+        )
+    )
+    for order in orders:
+        if order.status == OrderStatus.DISPATCHED:
+            order.status = OrderStatus.ARRIVED
+
+    db.add(batch)
+    db.add(assignment)
+    db.commit()
+    db.refresh(batch)
+    return batch
+
+
+def verify_pickup_for_operations(
+    db: Session,
+    *,
+    order_id: int,
+    otp_code: str | None = None,
+    qr_token: str | None = None,
+    verified_by_id: int | None = None,
+):
+    return svc_verify_pickup(
+        db,
+        order_id=order_id,
+        otp_code=otp_code,
+        qr_token=qr_token,
+        verified_by_id=verified_by_id,
+    )
+
+
+def _batch_read(batch: DeliveryBatch) -> OperationsBatchRead:
+    return OperationsBatchRead(
+        id=batch.id,
+        created_at=batch.created_at,
+        updated_at=batch.updated_at,
+        slot_id=batch.slot_id,
+        campus_id=batch.campus_id,
+        restaurant_id=batch.restaurant_id,
+        status=batch.status,
+        total_delivery_charge=batch.total_delivery_charge,
+        finalized_at=batch.finalized_at,
+    )
+
+
+def _batch_detail_read(batch: DeliveryBatch) -> OperationsBatchDetailRead:
+    assignment = batch.assignment
+    return OperationsBatchDetailRead(
+        id=batch.id,
+        created_at=batch.created_at,
+        updated_at=batch.updated_at,
+        slot_id=batch.slot_id,
+        campus_id=batch.campus_id,
+        restaurant_id=batch.restaurant_id,
+        status=batch.status,
+        total_delivery_charge=batch.total_delivery_charge,
+        finalized_at=batch.finalized_at,
+        assignment_id=assignment.id if assignment else None,
+        assignment_status=assignment.status if assignment else None,
+        partner_name=assignment.partner_name if assignment else None,
+        partner_phone=assignment.partner_phone if assignment else None,
+        pickup_point_name=batch.campus.pickup_point_name if batch.campus else None,
+    )

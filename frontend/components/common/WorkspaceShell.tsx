@@ -17,7 +17,12 @@ const workspaceInfo: Record<
     name: 'Student workspace',
     href: '/student/home',
     title: 'Student home',
-    links: [{ href: '/student/home', label: 'Student home' }],
+    links: [
+      { href: '/student/home', label: 'Home' },
+      { href: '/student/restaurants', label: 'Restaurants' },
+      { href: '/student/slots', label: 'Slots' },
+      { href: '/student/orders', label: 'Orders' },
+    ],
   },
   RESTAURANT: {
     name: 'Restaurant workspace',
@@ -32,7 +37,11 @@ const workspaceInfo: Record<
     name: 'Operations workspace',
     href: '/operations/dashboard',
     title: 'Operations dashboard',
-    links: [{ href: '/operations/dashboard', label: 'Operations dashboard' }],
+    links: [
+      { href: '/operations/dashboard', label: 'Dashboard' },
+      { href: '/operations/batches', label: 'Batches' },
+      { href: '/operations/deliveries', label: 'Deliveries' },
+    ],
   },
 }
 
