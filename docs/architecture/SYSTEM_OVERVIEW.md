@@ -63,20 +63,15 @@ transport are implemented.
 ```mermaid
 stateDiagram-v2
   [*] --> OPEN: create (30–60 min; default 45)
-  OPEN --> LOCKED: batch finalized
-  OPEN --> EXPIRED: expires_at reached
-  OPEN --> CANCELLED: owner/operations cancellation (proposed)
-  LOCKED --> PROCESSING: batch submitted (proposed)
-  PROCESSING --> COMPLETED: batch completed
-  LOCKED --> CANCELLED: batch cancellation (proposed)
+  OPEN --> LOCKED: slot closes at expires_at
 ```
 
 ```mermaid
 stateDiagram-v2
   [*] --> PENDING_PAYMENT: individual order created
-  PENDING_PAYMENT --> CONFIRMED: simulated payment marked paid
-  PENDING_PAYMENT --> CANCELLED: student cancels
-  CONFIRMED --> CANCELLED: eligible pre-finalization cancellation
+  PENDING_PAYMENT --> CONFIRMED: immediate simulated payment succeeds
+  PENDING_PAYMENT --> CANCELLED: student cancels while slot active
+  CONFIRMED --> CANCELLED: student cancels while slot active; refund handling required
   CONFIRMED --> PREPARING: restaurant begins preparation
   PREPARING --> READY: restaurant marks ready
   READY --> DISPATCHED: operations dispatches batch
@@ -84,12 +79,32 @@ stateDiagram-v2
   ARRIVED --> COLLECTED: order-specific OTP/QR verified
 ```
 
-Lifecycle transitions marked proposed are not exposed as Phase 2 endpoints. Exact transition
-authorization and cancellation rules must be defined by the feature contracts before feature work.
+```mermaid
+stateDiagram-v2
+  [*] --> CREATED: slot closes; eligible paid orders finalized
+  CREATED --> SUBMITTED: available in restaurant dashboard
+  SUBMITTED --> ACCEPTED: restaurant acknowledges
+  ACCEPTED --> PREPARING: restaurant starts preparation
+  PREPARING --> READY: packed at restaurant
+  READY --> ASSIGNED: operations assigns partner
+  ASSIGNED --> DISPATCHED: partner collects and departs
+  DISPATCHED --> ARRIVED: reaches campus pickup point
+  ARRIVED --> COMPLETED: pickup verification completes batch
+```
+
+These are logical Phase 3 transitions, not implemented feature endpoints. Cancellation is disabled
+after slot closure. There is no fixed participant limit. Send a slot reminder during the final
+5–10 minutes; exact timing/channel and delivery mechanism remain pending. Paid-order refund mechanics,
+payment failure representation, and the behavior of a slot with no eligible orders are pending
+technical decisions. Member 1 publishes `batch.created` only after committed permanent membership
+and restaurant-visible submission. The batch lifecycle is documented in the authoritative
+[Business Rules](../phase-3/BUSINESS_RULES.md).
 
 ## Monetary invariants
 
-Currency is represented with PostgreSQL `Numeric(10, 2)` and Python `Decimal`. Confirmed, paid,
-same-slot orders are eligible for batch finalization. Delivery is split equally and remainder cents
-go deterministically to the earliest confirmed order. No promotional, restaurant-funded, or
-third-party discounts exist. Individual order identities and line items remain separate.
+Currency is represented with PostgreSQL `Numeric(10, 2)` and Python `Decimal`. Each order remains
+individual and includes applicable item, full delivery, and platform fees. Delivery charges are not
+shared between orders, and there are no group-order discounts or promotional subsidies. Only
+successfully paid eligible orders at slot closure are permanently linked to the resulting batch.
+The current schema does not yet represent permanent batch membership or platform-fee composition;
+see the [shared implementation contract](../phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).

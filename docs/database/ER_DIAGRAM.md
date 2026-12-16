@@ -1,7 +1,14 @@
 # Database ER diagram
 
 This diagram reflects the eleven SQLAlchemy tables and constraints in the Phase 1 model/migration
-set. It does not imply that missing feature routes or payment records exist.
+set. It does not imply that missing feature routes or payment records exist. In particular, the
+diagram intentionally has no order-to-batch membership relationship: Business Rules require
+permanent membership for a finalized batch, so a coordinated schema change is required before that
+invariant is implemented. The diagram is an **as-is** schema snapshot, not the Phase 3 target: the
+displayed `delivery_share` field and total constraint reflect the former shared-fee model, and there
+is currently no platform-fee component or CampusBite Coins storage. See the
+[shared implementation contract](../phase-3/SHARED_IMPLEMENTATION_CONTRACT.md) before proposing a
+migration; do not treat future fields/relationships as already present.
 
 ```mermaid
 erDiagram
@@ -148,5 +155,6 @@ erDiagram
 
 `slots(id, campus_id, restaurant_id)` is unique to support composite foreign keys from orders and
 delivery batches. Partial unique indexes allow only one active participant and one non-cancelled
-order per user and slot. The database has no separate payment-history table; payment is represented
-by the order's `payment_status` enum.
+order per user and slot. The database has no separate payment-history table; payment is currently
+represented by `orders.payment_status`. The current `delivery_share` column is not permission to
+split delivery fees under the finalized Phase 3 rules.

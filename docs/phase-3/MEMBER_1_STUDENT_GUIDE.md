@@ -3,6 +3,10 @@
 Member 1 owns the student-facing discovery, slot, individual-order, tracking, and pickup-credential
 experience. This guide describes proposed Phase 3 work. Feature routes and screens below are
 **NOT IMPLEMENTED** unless explicitly marked as existing.
+Follow the [authoritative Business Rules](BUSINESS_RULES.md), especially immediate individual
+payment, active-slot cancellation, slot-close finalization, and permanent batch membership.
+Use the [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) for common data,
+transaction, event, and reward boundaries.
 
 ## 1. What is already built?
 
@@ -13,8 +17,9 @@ experience. This guide describes proposed Phase 3 work. Feature routes and scree
   `PickupRecord` models exist.
 - `create_slot`, `join_slot`, and `create_order` already enforce important ownership and lifecycle
   rules in backend services.
-- `calculate_delivery_shares` and `finalize_batch` already perform exact, deterministic delivery-fee
-  allocation for confirmed, paid orders.
+- `calculate_delivery_shares` and `finalize_batch` currently implement the previous shared-fee model.
+  They are not valid Phase 3 per-order pricing behavior and must not be reused to reduce delivery
+  charges.
 - No student feature REST endpoints or business pages exist. Existing schemas include
   `SlotCreateRequest`, `SlotRead`, `OrderCreateRequest`, and `OrderRead`, but those schemas are not
   endpoint implementations.
@@ -61,9 +66,12 @@ by that campus. Never trust a client-supplied campus as authorization.
 
 ### C. Campus slot management
 
-Use the existing slot service for creation and joining. Rules: a slot belongs to one campus and one
-restaurant, defaults to 45 minutes, and allows 30-60 minutes inclusive. Only a student from that
-campus can join. Expired, locked, cancelled, or otherwise non-open slots reject joins.
+Use the existing slot service for creation and joining. Rules: any student can create a
+restaurant-specific slot for their campus; other students from that campus can join. A slot defaults
+to 45 minutes and allows 30-60 minutes inclusive. There is no fixed participant limit. The slot is
+active while its status is `OPEN` and it has not expired; at expiry it closes and locks participation
+and cancellation. A reminder must be sent during the final 5–10 minutes; exact timing/channel and
+delivery mechanism are pending.
 
 Proposed pages:
 
@@ -72,8 +80,10 @@ Proposed pages:
 
 Proposed components: `SlotList`, `SlotCard`, `SlotCreateForm`, `SlotCountdown`, and
 `ParticipantList`. Show the known `starts_at`, `expires_at`, duration, status, and participant count.
-The schema has no capacity field; do not display a maximum or enforce capacity until the team
-approves one. Current `join_slot` exists, but leaving does not have a service/API yet.
+The schema has no capacity field; do not invent a limit or add a cap. Current `join_slot` exists,
+but leaving/cancellation does not have a service/API yet. Implement both only while the slot is
+active. Agree how leaving interacts with an existing order; a paid order cancelled during the active
+slot requires refund handling, whose technical details remain pending.
 
 ### D. Individual ordering and cart
 
@@ -92,22 +102,38 @@ Components: `OrderCart`, `QuantityControl`, `OrderSummary`, `OrderList`, and `Or
 Require active participation in the matching slot. Reject unavailable or cross-restaurant menu
 items. Keep order identity and line items separate for each student.
 
-### E. Checkout and delivery-fee sharing
+### E. Checkout and individual payment
 
-Payment is simulated. The database currently stores `payment_status` on each `Order`; there is no
-payment-history table or payment HTTP service. Never claim a real payment integration and do not
-combine student payments or orders.
+Students can initiate simulated payment immediately after placing their own order, while the slot is
+still active. Each student pays the complete amount for that order: normal item price, applicable
+delivery fee, and platform fee. Do not share delivery fees, use `delivery_share` to discount a
+student, or combine payment records. No real payment integration is present.
 
-The server is authoritative for payment status, item subtotal, total, and delivery share. Use
-`Decimal`/`Numeric(10, 2)` on the backend. Reuse
-`backend/app/services/delivery_charge.py`; do not recreate its split in the browser. The current
-batch service only allocates shares during batch finalization, so the final charge may not be known
-at initial order creation. Show the order's latest server-returned values and clearly label any
-pre-finalization estimate only if the team explicitly defines one.
+The backend is authoritative for each order's item snapshots, fee components, total, and payment
+result. Use `Decimal`/`Numeric(10, 2)`. The current `Order` model has only `items_subtotal`,
+`delivery_share`, and `total_amount`; it has no platform fee and its total constraint encodes the
+old shared-fee formula. A coordinated contract/schema change is needed before implementing the full
+individual amount. `PaymentStatus` currently lacks an explicit failed state and there is no payment
+service/history table; exact payment request/result, persistence, and retry details are pending.
 
-Agree on how a simulation confirms or fails, what a refund means, and whether `PaymentStatus` alone
-is enough before implementing a payment endpoint. See the unresolved decisions in the
-[overview](PHASE_3_OVERVIEW.md).
+At slot closure, Member 1 selects successfully paid, eligible, non-cancelled orders and finalizes the
+batch. Failed, pending, unpaid, and cancelled orders are excluded. There is no post-closure payment
+window. Persist exact batch membership before making the batch `SUBMITTED` and publishing
+`batch.created` after commit. The current finalizer applies delivery splitting, takes a caller-supplied
+fee, and does not persist membership; it must be coordinated with the shared backend and migration.
+
+Paid-order cancellation is permitted only while the slot is active and requires refund handling.
+The refund operation, amount, timing, failure, and retry behavior remain pending; after slot closure
+the API must reject cancellation.
+
+### CampusBite Coins
+
+Member 1 owns reward eligibility calculation and future reward integration. The eligibility input is
+the exact finalized batch membership: count successfully paid eligible orders, not slot participants.
+Every eligible order receives the same approved reward amount; coins are not divided from a pool.
+Coins are intended for future CampusBite orders. Tiers, values, redemption, credit timing, persistence,
+and integration API are pending. Do not invent reward values or credit coins until these decisions
+are approved. See the [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 
 ### F. Tracking and pickup
 
@@ -150,10 +176,9 @@ schemas; define those in a coordinated schema change before generating OpenAPI.
 ## 4. WebSocket work
 
 Reuse `useCampusBiteWebSocket` from `frontend/services/websocket/client.ts` and the existing event
-schema. Do not create another socket client. Member 1 publishes slot and student-side participation
-events only after the database transaction commits; batch finalization events are shared-backend
-work. Consume restaurant, batch, delivery, and pickup status events relevant to the student's own
-campus/order.
+schema. Do not create another socket client. Member 1 publishes slot, student-side participation,
+and `batch.created` events only after the database transaction commits. Consume restaurant, batch,
+delivery, and pickup status events relevant to the student's own campus/order.
 
 Follow exact producer/consumer assignments and privacy scopes in
 [WebSocket event ownership](WEBSOCKET_EVENT_OWNERSHIP.md). On reconnect, refetch the API. Never
@@ -165,11 +190,13 @@ Add focused tests under `backend/tests/` for:
 
 - Campus-scoped restaurant and menu reads.
 - Student-only access and cross-campus isolation.
-- Slot duration, active/expired slot, same-campus join, duplicate participation, and leave rules
-  after they are agreed.
+- Slot duration, same-campus join, no participant cap, active/closed boundary, final-window reminder,
+  and cancellation rules.
 - Order creation from available menu items in the slot's restaurant; server-side price snapshot and
   one active order per user/slot.
-- Payment simulation transitions and failure/refund behavior after those rules are agreed.
+- Immediate individual payment amount/result, failed/pending exclusion, and active-slot refund
+  behavior after the pending technical rules are agreed.
+- Finalized batch membership and reward eligibility based only on paid eligible members.
 - Student order/pickup credential ownership and no credential before arrival.
 - Frontend loading, empty, error, role-redirect, quantities, and event-driven refresh.
 
@@ -177,11 +204,13 @@ Test locking/constraints against PostgreSQL, not only SQLite. Do not weaken exis
 
 ## 6. Coordinate with the team
 
-- Member 2 depends on batch rows and `OrderItem` quantities after finalization. Agree when a batch is
-  visible as submitted and what it means to reject it.
+- Member 2 depends on finalized batch rows, permanent order membership, and `OrderItem` quantities.
+  Only `SUBMITTED` batches are actionable; restaurants acknowledge valid batches and cannot reject
+  finalized batches.
 - Member 3 depends on order/batch arrival states and an order-specific pickup credential flow.
-- All three members must agree on batch trigger, delivery-fee source, cancellation/refund, and
-  event payloads before merging.
+- Follow the finalized slot-close batch trigger and shared event payload. Coordinate the pending
+  per-order fee calculation, payment/refund persistence, and event-room/idempotency details with
+  Members 2/3 and the shared backend owner.
 - Model/schema/router/OpenAPI changes follow [CONTRIBUTING.md](../../CONTRIBUTING.md) and
   [database ownership](DATABASE_OWNERSHIP.md).
 
@@ -190,7 +219,27 @@ Test locking/constraints against PostgreSQL, not only SQLite. Do not weaken exis
 - A student can discover only their campus's active restaurants and available items.
 - A student can create/join a valid same-campus restaurant slot and see the authoritative expiry.
 - A student can create/read only their own individual orders using server-priced items.
-- Payment, fee split, and pickup display use backend responses and do not merge identities.
+- Individual payment amount and pickup display use backend responses and do not merge identities.
+- Payment is initiated immediately after each order; at slot closure only successfully paid eligible
+  orders enter a permanently linked batch. Unpaid, failed, pending, cancelled, and later-paid orders
+  never appear in Member 2's preparation data.
 - Authorization, lifecycle, PostgreSQL integration, and frontend state tests pass.
 - Proposed routes are added to the reviewed API contract, OpenAPI, generated TypeScript, and docs.
 - No unsupported capacity/category/payment-provider behavior is claimed.
+
+## 8. Branch and shared-file boundary
+
+Work on `feature/student-app`, based on latest `develop`; `develop` is the integration branch and
+`main` is stable. If `develop` does not exist, ask the project lead to establish it from the selected
+stable baseline before branching. Member 1 owns student pages/components and student API/service
+modules, slot-close finalization, permanent membership writes, the `batch.created` publisher, and
+reward eligibility/integration. Consume the restaurant, delivery, pickup, and slot events required
+for the student's own campus/orders; use the existing `api/client.ts`, auth store, `RoleGuard`,
+common workspace components, and ticketed WebSocket client.
+
+Do not independently modify shared models, Alembic revisions, shared schemas, router registration,
+WebSocket definitions/authorization, common frontend components, API/OpenAPI/generated types, or
+the shared reward/payment contract. Agree the shape with Members 2/3 and the shared backend owner,
+assign one migration author, and submit coordinated changes for review. Tests must cover student/
+campus ownership, active-slot cancellation/payment, payment eligibility, finalization races,
+permanent membership, reward eligibility boundaries, and post-commit event behavior.

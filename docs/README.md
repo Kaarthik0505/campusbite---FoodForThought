@@ -16,8 +16,10 @@
 - [WebSocket ticket, subscription, and event contract](../contracts/websocket/WS_CONTRACT.md)
 - [Generated OpenAPI document](../contracts/openapi/openapi.json)
 
-## Phase 3 implementation blueprint
+## Phase 3 business rules and implementation contracts
 
+- [Authoritative Phase 3 business rules](phase-3/BUSINESS_RULES.md)
+- [Shared implementation contract and source-code impact](phase-3/SHARED_IMPLEMENTATION_CONTRACT.md)
 - [Phase 3 overview and baseline audit](phase-3/PHASE_3_OVERVIEW.md)
 - [Member 1: student application guide](phase-3/MEMBER_1_STUDENT_GUIDE.md)
 - [Member 2: restaurant dashboard guide](phase-3/MEMBER_2_RESTAURANT_GUIDE.md)

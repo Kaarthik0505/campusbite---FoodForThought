@@ -2,6 +2,10 @@
 
 Member 3 owns the operations view, simulated delivery assignment/dispatch/arrival, and pickup
 verification. Every feature described here is proposed Phase 3 work and is **NOT IMPLEMENTED**.
+Follow the [authoritative Business Rules](BUSINESS_RULES.md): operations receives only submitted,
+permanently finalized batches that the restaurant has marked `READY`.
+Use the [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) for finalized membership,
+the `READY` handoff, and event boundaries.
 
 ## 1. What is already built?
 
@@ -48,7 +52,9 @@ Use `DeliveryAssignment` to persist a simulated partner name/phone, assignment s
 timestamps. There is no external delivery partner integration. `DeliveryAssignmentUpdate` currently
 contains `partner_name` and `partner_phone`; no API route uses it.
 
-Ensure one assignment per batch (the database has a unique `batch_id`). Decide whether an
+Assign only a restaurant-ready (`READY`) batch. `READY` means packed and awaiting delivery-partner
+collection at the restaurant; it does not mean arrival at the campus pickup point. Ensure one
+assignment per batch (the database has a unique `batch_id`). Decide whether an
 `UNASSIGNED` row is created when a batch is finalized or a row is created when assigned; both are
 representable by the model, but the code does not currently define the workflow.
 
@@ -56,7 +62,7 @@ representable by the model, but the code does not currently define the workflow.
 
 The assignment enum also has `PICKED_UP` and `IN_TRANSIT`. Operations needs a proposed status-update
 action for these simulated progress states, in addition to dispatch and arrival. Only allow
-assignment/dispatch/arrival transitions in the agreed order. Update the assignment, batch, and
+`READY` → `ASSIGNED` → `DISPATCHED` → `ARRIVED` → `COMPLETED` in the agreed order. Update the assignment, batch, and
 relevant individual order statuses in one database transaction. Do not allow direct client-supplied
 timestamps or statuses to skip transitions unless the contract explicitly allows it.
 
@@ -80,6 +86,8 @@ exists today.
 Pickup credential creation is not implemented. Coordinate with Member 1/shared backend on when it
 is generated and how an authenticated student reads only their own credential after arrival.
 Never put credentials in the `pickup.available` event.
+`COMPLETED` is reached only after the required individual pickup verifications are complete; agree
+the transactional rule for determining that every batch member has been collected.
 
 ## 3. Proposed frontend workspace
 
@@ -118,9 +126,11 @@ Coordinate router registration and shared lifecycle transitions.
 
 ## 5. WebSocket work
 
-Member 3 publishes `delivery.assigned`, `delivery.dispatched`, `delivery.arrived`,
+Member 1 owns `batch.created`; Member 2 publishes restaurant acknowledgement/preparation/readiness
+events. Member 3 consumes `batch.created` as needed and consumes `batch.ready` for assignment
+handoff. Member 3 publishes `delivery.assigned`, `delivery.dispatched`, `delivery.arrived`,
 `pickup.available`, and `pickup.completed` after their state transactions commit. Emit
-`batch.updated` where agreed. Consume the relevant `batch.*` and restaurant-ready notifications.
+`batch.updated` where agreed. Consume the relevant submitted/ready `batch.*` and restaurant events.
 
 Use batch/campus/restaurant/order rooms only where subscription authorization allows. Events must
 contain minimal non-secret state; `pickup.available` is a notification, not a credential delivery.
@@ -132,11 +142,13 @@ Backend tests should cover:
 
 - Student/restaurant users are denied all operations writes.
 - Operations can access only existing records; missing IDs are handled explicitly.
-- Invalid assignment, dispatch, or arrival transitions do not partially update related rows.
+- Assignment is refused until the batch is `READY`; invalid dispatch or arrival transitions do not
+  partially update related rows.
 - Duplicate assignment is prevented.
 - Only one credential is accepted; a credential for another order is rejected.
 - Pickup before arrival, already-collected pickup, and cross-order OTP/QR fail without mutation.
 - Every successful transition updates batch/assignment/order consistently and publishes after commit.
+- `READY` remains distinct from `ARRIVED`, and `COMPLETED` follows the agreed all-orders pickup rule.
 - Simulation never calls a real partner/provider.
 
 Frontend tests should cover authorized role navigation, filtered queues, assignment form validation,
@@ -159,3 +171,20 @@ PostgreSQL.
 - Role checks, state transitions, failed transactions, and event scopes are tested.
 - No external delivery integration or unapproved lifecycle state is introduced.
 - OpenAPI, generated types, and contracts match the reviewed implementation.
+
+## 9. Branch and shared-file boundary
+
+Work on `feature/operations-dashboard`, based on latest `develop`; `develop` is the integration
+branch and `main` is stable. If `develop` does not exist, ask the project lead to establish it from
+the selected stable baseline before branching. Member 3 owns the operations route group, operational
+queues, simulated assignment/dispatch/arrival, pickup verification, and their post-commit events.
+Consume restaurant `batch.ready` and only the authorized batch/campus/order events needed by
+operations. Reuse the existing `api/client.ts`, auth store, `RoleGuard`, common workspace components,
+and ticketed WebSocket client.
+
+Do not independently modify shared models, Alembic revisions, shared schemas, router registration,
+WebSocket definitions/authorization, common frontend components, API/OpenAPI/generated types, or
+the shared pickup/reward/payment contracts. Agree status propagation and schemas with Members 1/2
+and the shared backend owner, assign one migration author, and submit coordinated changes for
+review. Test READY-gated assignment, valid transitions, ownership, pickup verification, transaction
+rollback, event scopes, and PostgreSQL concurrency.

@@ -2,7 +2,8 @@
 
 Phase 3 turns the shared CampusBite foundation into a usable student, restaurant, and operations
 application. The work is split by feature, but it remains one application: one Next.js frontend,
-one FastAPI backend, and one PostgreSQL database.
+one FastAPI backend, and one PostgreSQL database. Follow the
+[authoritative business rules](BUSINESS_RULES.md) whenever another Phase 3 proposal differs.
 
 This is a plan, not a feature release. Anything described below as proposed is **NOT IMPLEMENTED**
 until a reviewed pull request adds it.
@@ -13,7 +14,7 @@ until a reviewed pull request adds it.
 |---|---|
 | Backend | FastAPI app, Pydantic v2 schemas, role dependency, SQLAlchemy 2 models, PostgreSQL 16, Alembic |
 | Authentication | Password login, bearer JWT, current-user endpoint, server-side role guard |
-| Domain services | Slot create/join, individual order creation, batch finalization, exact delivery-fee split, pickup verification |
+| Domain services | Slot create/join, individual order creation, batch finalization, legacy fee splitting, pickup verification |
 | Database | Eleven tables; revision `6d37725dbbfa` is the current Phase 1 head |
 | Frontend | Next App Router, login, guarded placeholder workspaces for the three roles, shared API and WebSocket clients |
 | Real-time | One-use WebSocket tickets, subscription authorization, event envelope and constants, in-memory connection manager |
@@ -59,20 +60,25 @@ change and is not something a feature branch should assume.
 Services are reusable backend functions, not HTTP endpoints. Existing service files include:
 
 - `backend/app/services/slot_service.py`: `create_slot` validates 30-60 minutes (45 by default),
-  active campus/restaurant, same-campus ownership, and joining only an open, unexpired slot.
+  active campus/restaurant, same-campus ownership, and joining only an open, unexpired slot. The
+  database/service has no participant limit. There is no automatic close/reminder workflow.
 - `backend/app/services/order_service.py`: `create_order` requires active slot participation,
   available items from that slot's restaurant, positive quantities, and creates a separate order
-  using server-read item prices.
-- `backend/app/services/batch_service.py`: `finalize_batch` locks the slot and eligible paid,
-  confirmed orders, allocates delivery shares, and locks the slot by creating one batch.
-- `backend/app/services/delivery_charge.py`: `calculate_delivery_shares` uses `Decimal`, allocates
-  remainder cents deterministically, and checks that shares sum exactly to the batch total.
+  using server-read item prices. It marks payment pending and does not initiate payment.
+- `backend/app/services/batch_service.py`: `finalize_batch` locks the slot and selects confirmed,
+  paid orders, but accepts a shared delivery charge from its caller, applies the legacy delivery
+  split, and does not persist membership. It is not compliant with the finalized Phase 3 payment/
+  pricing contract.
+- `backend/app/services/delivery_charge.py`: `calculate_delivery_shares` implements the earlier
+  shared-fee model. It must not be used to reduce per-order delivery charges in Phase 3.
 - `backend/app/services/pickup_service.py`: `verify_pickup` requires exactly one credential,
   matches it to the specified order after both order and batch have arrived, and prevents repeat
   collection.
 
-Do not duplicate these rules in frontend code or build a competing service. Important missing
-workflows are called out under [decisions](#decisions-to-agree-before-feature-work).
+Do not duplicate business rules in frontend code or build a competing service. The finalized flow
+allows immediate individual payment after each order; when the slot closes, Member 1 selects
+successfully paid eligible orders and finalizes their permanent batch membership. See the
+[Business Rules](BUSINESS_RULES.md) and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 
 ### Existing HTTP API
 
@@ -165,36 +171,37 @@ single backend and frontend. See the [Phase 3 docs index](../README.md),
 [Member 3 guide](MEMBER_3_OPERATIONS_GUIDE.md), and
 [implementation roadmap](IMPLEMENTATION_ROADMAP.md).
 
-## Decisions to agree before feature work
+## Pending implementation decisions
 
-These are real gaps in the current code, not implemented assumptions:
+These are technical gaps, not invitations to change finalized business rules. Resolve each before
+implementing the dependent behavior; other feature-owned work may proceed against the documented
+contracts.
 
-1. **Batch trigger and delivery fee:** `finalize_batch` accepts a caller-supplied total charge, but
-   no route/job calls it. `Restaurant.base_delivery_fee` exists, but the service does not read it.
-   Agree whether the base fee is the batch total and what triggers finalization. Never accept a
-   client-provided authoritative fee.
-2. **Submitted/rejected batches:** finalization creates `BatchStatus.CREATED`; there is no
-   `REJECTED` status or rejection-reason column. Define the hand-off into `SUBMITTED`, and whether
-   rejection becomes `CANCELLED`, before building the restaurant queue.
-3. **Slot expiry:** joins/orders reject expired slots, but no background worker marks them
-   `EXPIRED` or triggers finalization. Agree how the status transition and outstanding orders are
-   handled.
-4. **Capacity:** no slot capacity field or capacity rule exists. Decide whether slots are unlimited
-   or approve a schema change before showing/enforcing capacity.
-5. **Leave/cancel/refund:** participant leave and order cancellation services are absent. Agree
-   when leaving is allowed, what happens to a participant's order, and how simulated refunds work.
-6. **Payment simulation:** `PaymentStatus` lives on `Order`; there is no payment-history model or
-   payment service. Decide whether the current state field is sufficient or a migration is needed.
-7. **Menu categories:** `MenuItem` has no category field/table. Use a flat menu for Phase 3 or agree
-   a model change; do not invent category data.
-8. **Pickup credentials:** the model stores OTP/QR fields and verification exists, but a creation
-   flow and student response schema are absent. Agree how credentials are generated, protected,
-   returned only to the owner, and made available after arrival.
-9. **Prepared item totals:** `OrderRead` has totals/statuses but no nested items; agree the response
-   schema used for student detail and restaurant aggregation.
-10. **Delivery delays and retries:** no delayed status, SLA, or idempotency store exists. Decide how
-    delayed deliveries and duplicate mutation requests should be presented/handled without
-    inventing lifecycle states.
+1. **Per-order fees and payment persistence:** the current model uses `delivery_share`, has no
+   platform-fee component, and has no payment service/history or explicit failed state. Agree fee
+   sources/composition and payment-result storage; do not split fees or invent failure/retry behavior.
+2. **Active-slot refund details:** cancellation is finalized as active-slot-only and paid orders
+   require refund handling. Amount, operation, timing, failure/retry, and participation-leave
+   interaction remain pending.
+3. **Slot close/reminder execution:** no automatic close worker or reminder exists. The business
+   cutoff is finalized at expiry, with reminder in the last 5–10 minutes; exact channel/timing and
+   service/scheduler mechanics remain pending.
+4. **Permanent batch membership:** the current schema links a batch to a slot, not its selected
+   orders. A coordinated migration is required before batch member queries can be implemented.
+5. **`CREATED` to `SUBMITTED`:** confirm whether `CREATED` is separately persisted or part of the
+   same transaction. Publish `batch.created` only after committed membership and restaurant
+   availability.
+6. **Empty finalized set:** decide whether a slot closing with no paid eligible orders produces no
+   batch or an empty batch.
+7. **CampusBite Coins:** tiers, values, redemption, credit timing, persistence, duplicate-credit
+   protection, and the future integration interface are pending; no coin values are approved.
+8. **Menu categories:** `MenuItem` has no category field/table. Do not invent category data; approve
+   a model change only if required.
+9. **Pickup credentials and completion:** credential creation and an owner-only student response
+   are absent; agree the exact batch completion condition across all individual pickups.
+10. **API/event retry details:** order detail schemas, mutation idempotency, exact room scopes, event
+    versioning, and delivery retry/delay handling need contracts without inventing states.
 
-Record decisions in a reviewed contract/documentation change before different branches implement
-incompatible behavior.
+The finalized no-cap, immediate-payment, active-slot cancellation cutoff, no-shared-fee, batch
+membership, reward eligibility basis, lifecycle meanings, and ownership rules are documented in
+[Business Rules](BUSINESS_RULES.md); do not reopen them in feature guides.

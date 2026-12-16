@@ -1,13 +1,18 @@
 # Phase 3 development checklist
 
 Check items as they are actually completed. A checked box is a team commitment, not a claim that a
-Phase 3 feature is already implemented.
+Phase 3 feature is already implemented. Follow the [authoritative Business Rules](BUSINESS_RULES.md)
+and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 
 ## Common setup
 
 - [ ] Read the [Phase 3 overview](PHASE_3_OVERVIEW.md) and your member guide.
+- [ ] Read [Business Rules](BUSINESS_RULES.md); do not implement a pending value as approved.
 - [ ] Read API, database, and WebSocket ownership plans.
-- [ ] Confirm the integration branch and create your feature branch from its latest commit.
+- [ ] Read the shared implementation contract; proceed with feature-owned work while respecting
+      pending decisions and coordinating shared files.
+- [ ] Use `develop` as integration and `main` as stable; create `feature/student-app`,
+      `feature/restaurant-dashboard`, or `feature/operations-dashboard` from latest `develop`.
 - [ ] Copy `.env.example` to a local `.env`; keep secrets local and development-only.
 - [ ] Validate Compose configuration and confirm all ports are loopback-bound.
 - [ ] Apply migrations to the local development database.
@@ -21,15 +26,24 @@ Phase 3 feature is already implemented.
 - [ ] Build campus-scoped restaurant discovery and active menu-item listing.
 - [ ] Do not invent menu categories; use a flat menu or obtain an approved schema change.
 - [ ] Build slot discovery/create/join and show the actual 30-60 minute expiry.
-- [ ] Do not assume slot capacity; the current model has no capacity field.
-- [ ] Coordinate and implement participant leave rules.
+- [ ] Enforce no fixed participant limit; do not add a capacity field or cap.
+- [ ] Implement the reminder during the final 5–10 minutes; exact timing/channel remains pending.
+- [ ] Implement participant leave and order cancellation only while the slot is active.
 - [ ] Extend the cart only for item selection/quantity; keep prices and fee calculations on the backend.
 - [ ] Create and display the student's individual order and server-priced item details.
-- [ ] Agree and implement simulated payment status; do not claim a provider integration.
-- [ ] Display delivery share only from the authoritative server result.
+- [ ] Allow immediate simulated payment after order placement; each student pays their full individual
+      item, delivery, and platform fees.
+- [ ] Exclude failed, pending, unpaid, and cancelled orders at slot closure.
+- [ ] Own slot-close finalization, permanent order membership, reward eligibility/integration, and
+      post-commit `batch.created`.
+- [ ] Coordinate full per-order fee composition, payment failure representation, and paid-order
+      refund mechanics; do not split the delivery fee or invent pending details.
+- [ ] Calculate reward eligibility from finalized paid eligible orders; do not implement pending
+      reward tiers/values/redemption/credit timing.
 - [ ] Read only the current student's order and pickup credential.
 - [ ] Publish/consume assigned events after commits and refetch authoritative state after reconnect.
 - [ ] Add API, service, PostgreSQL, frontend, role, and cross-campus tests.
+- [ ] Add tests for cancellation cutoff, payment/finalization races, and reward eligibility count.
 - [ ] Update route/schema/API docs and generated types in the coordinated PR.
 
 ## Member 2 - restaurant dashboard
@@ -38,9 +52,10 @@ Phase 3 feature is already implemented.
 - [ ] Scope all backend queries to authenticated `restaurant_id`.
 - [ ] Build overview, incoming batch list, and assigned-restaurant batch detail.
 - [ ] Aggregate `OrderItem` quantities without merging student orders.
-- [ ] Agree `CREATED` to `SUBMITTED` queue hand-off before implementing the list.
-- [ ] Agree rejection mapping because there is no `REJECTED` status/reason field.
-- [ ] Implement only approved accept, preparation, and ready transitions.
+- [ ] Show only `SUBMITTED` and later batches; acknowledge only a submitted batch.
+- [ ] Query permanent finalized batch members, never all orders associated with its slot.
+- [ ] Implement acknowledgement, preparation, and ready transitions; do not add batch rejection.
+- [ ] Define `READY` as packed and ready for delivery-partner collection at the restaurant, not campus arrival.
 - [ ] Publish `restaurant.*` and agreed `batch.updated` events after commit.
 - [ ] Add cross-restaurant isolation, transition, PostgreSQL, and UI tests.
 - [ ] Update API contract, OpenAPI, generated types, and member docs through review.
@@ -51,6 +66,7 @@ Phase 3 feature is already implemented.
 - [ ] Confirm operations remains global or agree a campus-scope model change.
 - [ ] Build overview and batch/delivery queues using persisted statuses.
 - [ ] Implement simulated assignment with one assignment per batch.
+- [ ] Assign only batches in restaurant `READY`; do not interpret READY as arrival.
 - [ ] Implement only agreed `PICKED_UP` / `IN_TRANSIT` progress transitions.
 - [ ] Implement valid dispatch and arrival transitions in one transaction.
 - [ ] Propagate delivery statuses to related individual orders as agreed.
@@ -63,7 +79,7 @@ Phase 3 feature is already implemented.
 ## API integration
 
 - [ ] Mark all proposed routes as NOT IMPLEMENTED until code is merged.
-- [ ] Agree method/path/auth/request/response/error behavior before implementation.
+- [ ] Agree method/path/auth/request/response/error behavior before implementation and follow Business Rules.
 - [ ] Derive owner IDs from the authenticated user; do not trust request owner IDs.
 - [ ] Add Pydantic request/response schemas and endpoint tests.
 - [ ] Confirm route registration has no conflicts in the shared router.
@@ -75,6 +91,11 @@ Phase 3 feature is already implemented.
 
 - [ ] Use existing models and services unless a documented gap requires a change.
 - [ ] Get agreement before changing a shared model or schema.
+- [ ] Add a coordinated persistent batch-to-order membership relation before any feature relies on finalized membership.
+- [ ] Coordinate order amount/payment persistence for full individual item, delivery, and platform
+      fees; the current model encodes the prior delivery-share formula.
+- [ ] Agree the future reward persistence/interface before any coin credit is implemented; values
+      and credit timing remain pending.
 - [ ] Assign one migration author and avoid editing applied revisions.
 - [ ] Review constraints, backfill, upgrade, downgrade, and re-upgrade behavior.
 - [ ] Test migrations and PostgreSQL-specific behavior in a disposable database/schema.
@@ -85,6 +106,7 @@ Phase 3 feature is already implemented.
 
 - [ ] Reuse the Phase 2 ticket store, endpoint, manager, envelope, and frontend hook.
 - [ ] Agree producer, consumer, event fields, and room scopes for each event.
+- [ ] Member 1 publishes `batch.created` only after membership and `SUBMITTED` state commit, with payload `slot_id`, `campus_id`, `restaurant_id`, `eligible_order_count`; envelope `entity_id` is the batch ID.
 - [ ] Publish after commit only; assert no event is sent on rollback.
 - [ ] Do not include passwords, JWTs, OTP/QR values, or unnecessary personal/payment details.
 - [ ] Test cross-campus, cross-restaurant, and order ownership authorization.
@@ -95,7 +117,8 @@ Phase 3 feature is already implemented.
 - [ ] Run the complete backend suite against PostgreSQL 16.
 - [ ] Test the student-to-restaurant-to-operations-to-pickup workflow end to end.
 - [ ] Test concurrent slot membership/finalization and invalid status transitions.
-- [ ] Test exact Decimal delivery fee allocation and reconciliation.
+- [ ] Test full individual Decimal amounts with no delivery-fee splitting or reduction.
+- [ ] Test reward eligibility against paid eligible batch membership without assuming pending values.
 - [ ] Test individual pickup credentials and duplicate collection rejection.
 - [ ] Run frontend lint, `npx tsc --noEmit`, and production build.
 - [ ] Run `docker compose config` and build/start the agreed stack.

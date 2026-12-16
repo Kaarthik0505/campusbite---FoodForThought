@@ -2,6 +2,7 @@
 
 This sequence keeps the three feature branches independent until their shared API, database, and
 event boundaries are agreed. Phase 3 remains one FastAPI application and one Next.js application.
+The [Business Rules](BUSINESS_RULES.md) are authoritative for lifecycle and ownership decisions.
 
 ## Stage 0 - Team preparation
 
@@ -10,9 +11,10 @@ Each member:
 1. Read the [Phase 3 overview](PHASE_3_OVERVIEW.md), assigned guide, [API ownership](API_OWNERSHIP.md),
    [database ownership](DATABASE_OWNERSHIP.md), and
    [WebSocket event ownership](WEBSOCKET_EVENT_OWNERSHIP.md).
-2. Pull the latest `develop` branch and verify the current `main`/integration branch policy with the
-   team. The repository currently exposes only `main` and `origin/main`; `develop` and the feature
-   branches are planned names, not currently present in this checkout.
+2. Use `develop` as the integration branch and `main` as stable. If `develop` is absent, have the
+   project lead establish it from the selected stable `main` baseline before feature branches are
+   created. Start on `feature/student-app`, `feature/restaurant-dashboard`, or
+   `feature/operations-dashboard`. These instructions do not create or claim the branches exist.
 3. Set up `.env` from `.env.example` for local Compose, and use non-placeholder secrets for any
    non-development environment.
 4. Check `docker compose config`, then start the local stack with `docker compose up --build`.
@@ -27,24 +29,38 @@ Before feature code is merged, agree on:
 
 - API paths, method, auth role, request/response fields, pagination, status/error semantics.
 - Which IDs are derived from the bearer-authenticated user rather than accepted from the client.
-- Batch finalization trigger, the delivery-charge source, and when `CREATED` becomes `SUBMITTED`.
-- Restaurant rejection behavior and how order/payment statuses are affected.
-- Slot expiry, participant leave, order cancellation, and simulated refund rules.
+- Students initiate individual simulated payment immediately after placing an order; full
+  per-order item, delivery, and platform fees apply. Do not split delivery fees.
+- Member 1 owns active-slot cancellation/refund integration, slot closure, finalization, permanent
+  order membership, reward eligibility/integration, and `batch.created`.
+- Confirm per-order delivery/platform fee composition and payment/refund persistence where marked
+  pending; do not invent fee values or failure/retry behavior.
+- Confirm slot closure/reminder mechanics, while preserving the finalized expiry and final
+  5–10-minute reminder requirement. Do not introduce a participant cap.
+- Define whether `CREATED` is separately persisted before the batch becomes `SUBMITTED`. Only
+  `SUBMITTED` is available to Member 2; publish `batch.created` only after that state is retrievable.
+- Confirm the coordinated order-to-batch migration and backfill policy before feature queries are
+  written. No member may substitute slot-wide queries for membership.
+- Implementation of active-slot participant leave/order cancellation and paid-order refunds; the
+  active-only cutoff is finalized, but refund mechanics and leave/order coupling remain pending.
 - Pickup credential creation, owner-only response, verification path/body, and retry protection.
 - Which existing WebSocket event fires after each committed operation, payload fields, and recipient
   rooms.
-- Whether unresolved needs such as slot capacity, menu categories, payment ledger, rejection reason,
-  or delay status truly require model changes.
+- Whether unresolved needs such as menu categories, payment attempt history, reward ledger, or delay
+  status truly require model changes.
 
-Capture the agreed contract in a reviewed Markdown/OpenAPI change before parallel implementation.
-The checked-in OpenAPI currently describes implemented REST routes only.
+The [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md), member guides, API
+ownership, and WebSocket contract document the shared boundaries. Feature owners may begin their
+owned work from those contracts; unresolved technical details block only dependent behavior. The
+checked-in OpenAPI currently describes implemented REST routes only.
 
 ## Stage 2 - Independent development
 
 Each owner creates a focused feature branch from the agreed integration base:
 
-- Member 1: student discovery, slots, individual orders/payment simulation, tracking/pickup display.
-- Member 2: restaurant queue, batch decisions, preparation.
+- Member 1: student discovery, slots, individual orders/payment simulation, active-slot cancellation,
+  tracking/pickup display, finalization, and reward eligibility/integration.
+- Member 2: submitted-batch queue, restaurant acknowledgement, preparation.
 - Member 3: operations queue, simulated delivery, pickup verification.
 
 On each branch:
@@ -56,8 +72,9 @@ On each branch:
 - Publish WebSocket events only after successful commits.
 - Use PostgreSQL integration tests for database-specific invariants and concurrency.
 
-Members may work independently on their feature files while a separately assigned shared owner
-coordinates router registration, model/migration changes, OpenAPI, and generated types.
+Members may work independently on their feature files while a named shared owner coordinates router
+registration, model/migration changes, OpenAPI, and generated types. Assign one author/reviewer for
+each shared change; a fourth shared-backend feature branch is not required.
 
 ## Stage 3 - Integration
 
@@ -82,31 +99,44 @@ flowchart LR
 1. Student discovers an active restaurant and its available menu.
 2. Student creates or joins a restaurant-specific slot at their own campus.
 3. Each student places their own individual order.
-4. Orders are individually confirmed and eligible paid/confirmed orders are grouped into a
-   delivery batch according to the agreed slot/batching rules.
-5. Restaurant receives the submitted batch.
-6. Restaurant accepts or rejects it under the agreed state policy.
-7. Restaurant prepares accepted items.
-8. Restaurant marks the batch ready.
+4. Each student initiates payment for their complete individual amount immediately after ordering.
+   The amount includes applicable item, delivery, and platform fees; there is no shared delivery-fee
+   reduction. Paid-order cancellation is possible only while the slot is active and requires refund
+   handling.
+5. At slot closure, Member 1 selects successfully paid eligible orders; pending, failed, unpaid, and
+   cancelled orders are excluded. Member 1 persists one batch with permanent membership and makes it
+   `SUBMITTED`.
+6. Member 1 publishes `batch.created` after the committed batch is retrievable by the restaurant.
+7. The restaurant acknowledges the valid submitted batch; rejection is not part of the workflow.
+8. The restaurant prepares finalized member orders and marks the batch `READY` when packed for
+   delivery-partner collection at the restaurant.
 9. Operations assigns a simulated delivery partner.
 10. Operations dispatches the batch.
 11. Delivery arrives at the central campus pickup point.
 12. Each student collects their own order using its own pickup credential.
 13. Each pickup record/order is updated independently.
 
-The current service supports individual order creation, shared batch finalization for paid,
-confirmed orders, exact Decimal fee splitting, and order-specific pickup verification. It does not
-yet implement the API trigger, payment simulation, restaurant actions, delivery state service, pickup
-credential creation, or event publishing. Resolve those boundaries before connecting the whole flow.
+The current service supports individual order creation, confirmed/paid order selection, legacy
+Decimal fee splitting, and order-specific pickup verification. It does not implement immediate
+payment simulation, active-slot cancellation/refunds, automatic slot closure/reminders, full
+per-order delivery/platform fee composition, permanent order membership, restaurant-visible
+submission, reward calculation/crediting, delivery state service, pickup credential creation, or
+feature event publishing. The finalizer accepts a caller-supplied delivery charge; coordinate its
+replacement with the membership and pricing changes.
 
 ### Edge cases to decide and implement
 
 | Situation | What the current code does | Team decision / safe integration behavior |
 |---|---|---|
-| Restaurant rejects a batch | No `REJECTED` enum value or reason field; `CANCELLED` exists | Agree status mapping, reason persistence, and order/payment consequences before route implementation |
-| Slot expires | Join/order service rejects after `expires_at`; no worker marks `EXPIRED` | Agree lazy update vs scheduled job and what happens to eligible orders/finalization |
-| Student leaves a slot | Participant model has `left_at`; no leave service/API | Agree cutoff, duplicate history behavior, and whether an existing order blocks leaving |
-| Order is cancelled | `CANCELLED` exists and the active-order index excludes it; no cancellation service | Agree eligible states, post-finalization handling, delivery-share recalculation, and simulated refund |
+| Unpaid, failed, or pending payment | The finalizer selects paid/confirmed orders but cannot persist the exact selected set; payment service is absent | Exclude any order not successfully paid and eligible at slot closure; persist exact membership |
+| Individual amount | Existing `Order` total is subtotal plus legacy delivery share; platform fee is absent | Agree full individual delivery/platform fee composition and payment-result persistence; never split delivery fees |
+| CampusBite Coins | No reward model/service/API exists | Count only finalized paid eligible orders; tier/value/redemption/credit timing and interface are pending |
+| Restaurant rejects a batch | Rejection is prohibited by the authoritative business rules | Do not implement a reject action; any exception requires explicit future approval |
+| Batch becomes visible to restaurant | The current finalizer creates `CREATED`; no code transitions to `SUBMITTED` or publishes `batch.created` | Member 1 owns slot-close finalization, membership, `SUBMITTED`, and post-commit event |
+| Slot closes | Join/order service rejects requests at/after `expires_at`, but no worker closes the slot or sends a reminder | Implement closure at expiry and a reminder during the final 5–10 minutes; exact reminder timing/channel remain pending |
+| Student leaves/cancels | Participant model has `left_at`; no leave/cancel service/API | Permit only while active; agree interaction with an existing order and refund mechanics for paid orders |
+| Slot closes with no eligible orders | Current code does not define this case | Decide whether there is no batch or an empty batch |
+| Order is cancelled | `CANCELLED` exists and the active-order index excludes it; no cancellation/refund service | Disable after closure; paid-order refund handling during active slot remains technically pending |
 | Delivery is delayed | No delay status/SLA field exists | Keep valid persisted state and show elapsed time only, or agree a model/API change; do not fabricate status |
 | Invalid pickup credential | `verify_pickup` rejects wrong order credential and does not collect it | Return a clear error; keep record/order unchanged; agree attempt throttling without weakening order check |
 | Duplicate event/request | Event has UUID; manager is best-effort; frontend hook does not persist dedupe state | Refetch authoritative state and make mutations safe; decide idempotency keys for retry-prone writes |
@@ -119,11 +149,18 @@ Test individual features and the full workflow:
 - Authentication, role guard, and server-side role authorization.
 - Cross-campus student and cross-restaurant access denial.
 - Concurrent slot join vs finalization on PostgreSQL.
-- Slot lifecycle, capacity only if approved, participant leave, and expiry.
-- Individual order identity, saved item prices, simulated payment, and cancellation/refund.
-- Batch eligibility, status transitions, exact Decimal fee split, and transaction rollback.
-- Restaurant isolation, accepted/rejected/preparation/ready actions.
+- Slot lifecycle with no participant cap, active cancellation, expiry closure, and final-window
+  reminder.
+- Individual order identity, saved item prices, immediate simulated payment, and active-slot
+  cancellation/refund.
+- Payment eligibility at slot closure, immutable batch membership, individual Decimal amount
+  composition without a shared delivery-fee reduction, and transaction rollback.
+- Reward eligibility count based on finalized paid eligible members without asserting pending coin
+  values.
+- Restaurant isolation, acknowledgement, preparation, and ready actions; no rejection workflow.
 - Delivery assignment, dispatch, arrival, and order status consistency.
+- Restaurant `READY` distinct from delivery `ARRIVED`; batch `COMPLETED` after the agreed
+  individual-pickup completion condition.
 - Correct WebSocket envelope, scope, publish-after-commit, cleanup, reconnect, and no secret fields.
 - Pickup credential owner, order match, arrival requirement, duplicate collection denial, and audit.
 - Frontend loading/error/empty states, role routes, API errors, and event refresh.
