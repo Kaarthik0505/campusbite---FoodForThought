@@ -1,0 +1,497 @@
+# CampusBite – Business Rules
+
+**Document type:** Authoritative business rules
+**Applies to:** Member 1 – Student Application, Member 2 – Restaurant Dashboard, Member 3 – Operations Dashboard
+**Status:** Authoritative for agreed rules. Any value or workflow marked pending below requires team confirmation before implementation.
+
+---
+
+## 1. Core Concept
+
+CampusBite is a campus-based group ordering platform.
+
+Any student can create a restaurant-specific slot for their campus. Other students at the same
+campus can join. Each student independently selects food and initiates payment for their own order
+immediately after placing it.
+
+When the slot closes, the backend groups all successfully paid and eligible individual orders into
+one delivery batch. The restaurant prepares the batch, and simulated delivery operations take it to
+the central campus pickup point.
+
+### Fundamental principles
+
+1. Every student maintains an individual food order.
+2. Every student pays individually.
+3. There is no fixed participant limit.
+4. Only successfully paid orders enter a finalized batch.
+5. Each student pays the complete amount for their own order, including the applicable delivery
+   fee and platform fee; delivery fees are not shared or reduced across orders.
+6. A finalized batch has fixed membership.
+7. Restaurants cannot reject finalized batches.
+8. Restaurant preparation and delivery operations are separate workflows.
+9. All batches are delivered to the central campus pickup point.
+10. No group-order discount or promotional subsidy is part of this model.
+11. CampusBite Coins are individual rewards based on the paid eligible order count in a finalized
+    batch; each eligible order receives the same reward amount once reward rules are approved.
+
+---
+
+## 2. Slot Creation and Joining
+
+### 2.1 Slot creation
+
+- A student starts a group order by selecting a restaurant and creating a slot.
+- The first student becomes the slot creator.
+- The slot is associated with one restaurant and one campus.
+- Any student may create a slot for a restaurant on their campus.
+- Other students from the same campus can discover and join the slot.
+- There is no fixed participant limit.
+
+### 2.2 Slot duration
+
+- Default duration: 45 minutes.
+- Configurable duration: 30–60 minutes.
+- The slot creator's start time determines when the slot begins.
+- The slot closes automatically when its duration expires.
+- Send a reminder sometime during the final 5–10 minutes before closure. The exact point in that
+  interval, delivery channel, and reminder implementation remain **PENDING**.
+- `ACTIVE` in these rules means the existing open, unexpired slot state; it is not a new persisted
+  enum value unless a coordinated schema change is approved.
+- When the slot closes, participation and cancellation are locked.
+
+Example:
+
+A student creates a slot at 9:00 AM with a 45-minute duration. The slot closes at 9:45 AM.
+
+### 2.3 Joining and ordering
+
+- Participants can join an active slot.
+- Each participant selects their own food items.
+- Food choices are maintained in individual carts.
+- Each participant creates an individual order.
+- Students can cancel their participation or order only while the slot is `ACTIVE`.
+- A participant may not join, leave, or cancel after slot closure.
+- The system must not combine different students' food choices into one shared customer order.
+
+---
+
+## 3. Payment Rules
+
+### 3.1 Individual payment timing and amount
+
+- A student can initiate payment immediately after placing their individual order; payment does not
+  wait for slot closure.
+- Each student pays the complete amount for their own order.
+- The amount includes normal item prices, the applicable delivery fee, and the platform fee.
+- Each order retains its own payment association and result.
+- No shared delivery-fee reduction, group-order discount, or promotional subsidy applies.
+- The payment flow is simulated; do not claim a real payment-provider integration.
+
+The current schema stores `payment_status` on `Order` but has no payment-attempt/history table or
+payment service. The exact simulated payment request/result, persistence model, platform-fee source
+and calculation, and failure/refund handling are **PENDING technical decisions**. Do not invent
+payment-provider behavior or fee values.
+
+### 3.2 Payment eligibility
+
+An order is eligible for batch finalization only when:
+
+1. It belongs to the slot being closed.
+2. The individual order is eligible under the approved order lifecycle.
+3. Its payment has succeeded before the slot closes.
+4. It has not been cancelled.
+
+The following must not enter a finalized batch:
+
+- Unpaid orders.
+- Failed payments.
+- Pending payments.
+- Cancelled orders.
+
+### 3.3 Active-slot cancellation and refunds
+
+- Students may cancel their participation or individual order only while the slot is `ACTIVE`.
+- A paid order cancelled during the active slot requires corresponding refund handling.
+- After slot closure, participation and order cancellation are disabled.
+- Refund amount calculation, simulated refund operation, timing, failure/retry behavior, and payment
+  record representation are **PENDING technical decisions**. Do not invent a refund policy.
+- The exact interaction between leaving a slot and cancelling an order is also **PENDING**; neither
+  action may bypass the active-slot cutoff.
+
+### 3.4 Participants who do not pay
+
+- Their unpaid, pending, or failed orders are excluded from batch finalization.
+- They must not increase the finalized batch's order count.
+- They must not contribute to its reward-eligibility count.
+- They must not appear in the restaurant's preparation queue.
+- They cannot be added to an already-finalized batch through a later payment.
+
+---
+
+## 4. Individual amount composition
+
+Each order is priced independently. Its amount includes its normal item prices, applicable delivery
+fee, and platform fee. Do not divide a delivery charge between students or calculate a group
+delivery discount. The restaurant's existing `base_delivery_fee` is a candidate source for the
+delivery fee, but the per-order application of that value and the platform-fee source/calculation
+must be confirmed in the shared API/data contract before implementation.
+
+Use `Decimal` and PostgreSQL `Numeric(10, 2)` for persisted currency. Keep item prices and payment
+records attributable to each individual order. The existing delivery-share allocator is not the
+Phase 3 pricing rule and must not be used to reduce an individual student's fee.
+
+---
+
+## 5. CampusBite Coins — Group rewards
+
+Rewards depend on the total number of successfully paid, eligible orders in the finalized batch,
+not the number of participants who joined the slot.
+
+- Every successfully paid eligible order in the batch receives the same number of coins.
+- Rewards are not a shared pool and are not divided among students.
+- Higher paid eligible order counts may unlock higher coin rewards.
+- Coins are intended for future CampusBite orders.
+- Exact reward tiers, coin values, redemption rules, and credit timing are **PENDING**.
+- Do not implement arbitrary reward values or treat proposed tiers as finalized rules.
+
+Example: if 12 students join a slot and 9 successfully paid eligible orders enter its finalized
+batch, reward eligibility is based on 9 orders; each of those eligible students receives the same
+approved reward amount.
+
+There is no reward/coin model, service, API, or event in the current implementation. The future
+reward interface and persistence design must be coordinated; until its pending rules are approved,
+only document the eligibility input and do not credit invented values.
+
+---
+
+## 6. Batch Finalization
+
+### 6.1 When is a batch created?
+
+A batch is finalized when the slot closes:
+
+1. The backend identifies all eligible individual orders with successful payment at slot closure.
+2. Failed, pending, cancelled, and unpaid orders are excluded.
+3. The eligible orders are grouped into one delivery batch.
+4. The batch and its exact, permanent order membership are persisted.
+
+Only one finalized batch should be created for a given slot.
+Whether a slot with no eligible paid orders creates no batch or a zero-order batch is **PENDING**;
+do not invent either behavior.
+
+### 6.2 Permanent batch membership
+
+This is a critical rule.
+
+When a batch is finalized, the system must record the exact individual orders belonging to it.
+
+For example:
+
+A slot contains five participants:
+
+| Student | Payment | Batch membership |
+|---|---|---|
+| A | Successfully paid and eligible | Included |
+| B | Successfully paid and eligible | Included |
+| C | Failed | Excluded |
+| D | Successfully paid and eligible | Included |
+| E | Unpaid | Excluded |
+
+The finalized batch contains exactly three orders: A, B and D.
+
+Once finalized:
+
+- Batch membership cannot change automatically.
+- A payment completing after slot closure cannot add an order to the batch.
+- An unpaid order cannot appear in restaurant preparation details.
+- A failed or pending order cannot appear in the batch.
+- Counts and food quantities must be calculated only from finalized batch members.
+- Reward eligibility is calculated from this exact paid eligible member set.
+- Each individual order must retain its own identity.
+- An order must not belong to multiple finalized batches.
+
+The backend must permanently persist exact order-to-batch membership in PostgreSQL or an equivalent
+database relationship. The current schema has no such relationship, so a coordinated migration is
+required. Reuse an existing sufficient mechanism only if the schema review establishes that it
+exists; never rely on slot-wide queries or temporary in-memory lists.
+
+### 6.3 Finalization ownership
+
+**Member 1 owns slot closure, batch finalization, permanent membership, and reward eligibility calculation/integration.**
+
+The shared backend finalization service must:
+
+- Close the slot and identify successful, eligible individual payments.
+- Select eligible orders.
+- Persist the batch.
+- Persist its exact order membership.
+- Prevent duplicate finalization.
+- Make the finalized batch available to the restaurant as `SUBMITTED` before publishing `batch.created`.
+- Determine reward eligibility only from finalized paid eligible orders; reward values and credit
+  timing remain pending.
+
+Member 2 consumes finalized batches. Member 3 consumes batches that become ready for delivery.
+
+---
+
+## 7. Batch and Restaurant Lifecycle
+
+The following is the agreed logical lifecycle.
+
+### 7.1 CREATED
+
+Meaning:
+
+The batch record has been created from the eligible paid orders identified when the slot closes.
+
+At this stage:
+
+- Eligible orders are permanently associated with the batch.
+- The batch is not yet actionable in the restaurant queue.
+
+### 7.2 SUBMITTED
+
+Meaning:
+
+The backend has made the finalized batch available in the restaurant dashboard. Only `SUBMITTED`
+batches are actionable in the restaurant queue.
+
+At this stage:
+
+- The restaurant can see the incoming batch.
+- The restaurant can inspect individual orders and food quantities.
+- The batch appears in the incoming queue.
+- The batch is not yet being prepared.
+
+Member 1's finalization workflow owns making the batch `SUBMITTED`. The implementation must not
+publish `batch.created` while the batch is still unavailable to the restaurant. Whether `CREATED`
+is a separately committed state or an internal step before `SUBMITTED` must be specified in the
+service contract; it must not create a window in which the event is delivered but the queue cannot
+return the batch.
+
+### 7.3 ACCEPTED
+
+Meaning:
+
+The restaurant acknowledges receipt of the submitted batch and takes responsibility for preparing it.
+
+Important:
+
+- Acceptance is an acknowledgement, not a discretionary approval or eligibility decision.
+- The restaurant cannot reject a valid finalized batch.
+- The restaurant proceeds with preparation.
+
+### 7.4 PREPARING
+
+Meaning:
+
+The restaurant has started preparing the food.
+
+At this stage:
+
+- The restaurant updates preparation progress.
+- Order identities remain separate.
+- The preparation quantities come only from finalized batch members.
+
+### 7.5 READY
+
+Meaning:
+
+All food belonging to the batch is prepared, packed and ready for the delivery partner to collect from the restaurant.
+
+At this stage:
+
+- The restaurant marks the batch READY.
+- Member 2 publishes the agreed `batch.ready` event after the state transaction commits; Member 3's
+  operations dashboard consumes it.
+- Member 3 can assign a delivery partner.
+- Delivery partner assignment and collection are simulated; no real third-party integration is implied.
+
+**Important distinction:** READY does not mean the food has reached the campus pickup point. Arrival is a separate operations status.
+
+### 7.6 Subsequent operations lifecycle
+
+After READY, Member 3 owns the delivery workflow:
+
+- ASSIGNED – Delivery partner assigned.
+- DISPATCHED – Delivery partner has collected the food and started delivery.
+- ARRIVED – Delivery partner has reached the central campus pickup point.
+- COMPLETED – Pickup verification has successfully finished the batch, which is then closed. The
+  exact technical condition for determining batch-wide pickup completion must be coordinated
+  without changing this lifecycle meaning.
+
+These are operations responsibilities, not restaurant preparation responsibilities.
+
+---
+
+## 8. Restaurant Rejection Policy
+
+**Restaurants cannot reject finalized batches.**
+
+This is an explicit CampusBite business decision.
+
+Consequently:
+
+- A restaurant rejection workflow is not required.
+- The restaurant dashboard must not present a Reject Batch action.
+- A rejection reason is not required.
+- Rejection must not automatically cancel student orders.
+- Rejection must not introduce ambiguous payment or refund states.
+- Member 2 must not independently implement rejection semantics.
+
+The existing rejection endpoint, schema and service implementation in Member 2's branch must be reviewed and removed or retired as part of the coordinated correction.
+
+These rules authorize no exceptional restaurant cancellation or rejection. Any future exception
+requires explicit approval and must not be silently implemented as a restaurant reject action.
+
+---
+
+## 9. WebSocket Event Ownership
+
+### 9.1 batch.created
+
+**Publisher owner: Member 1, through the shared batch-finalization service.**
+
+The event must be published after:
+
+1. Successful payment verification for every eligible member.
+2. Successful batch creation.
+3. Successful persistence of finalized order membership.
+4. The batch is available to the restaurant as `SUBMITTED`.
+5. Successful database transaction commit.
+
+The event informs the restaurant dashboard that a new finalized batch is available.
+
+The event envelope must follow the existing Phase 2 WebSocket contract.
+
+The payload must contain the agreed operational identifiers:
+
+- slot_id
+- campus_id
+- restaurant_id
+- eligible_order_count
+
+The envelope's entity_id identifies the batch.
+
+Do not include payment credentials, sensitive student information or pickup credentials in broadly distributed events.
+
+### 9.2 Restaurant events
+
+Member 2 owns restaurant-side event publication.
+
+Existing event infrastructure must be reused for:
+
+- Batch acknowledgement (`restaurant.batch_accepted`).
+- Preparation updates.
+- Batch readiness.
+- Batch status changes.
+
+These events must be published only after the corresponding database transaction commits.
+
+### 9.3 Operations events
+
+Member 3 owns delivery-side event publication, including assignment, dispatch and arrival updates, following the existing WebSocket event contract.
+
+### 9.4 WebSocket principles
+
+- Reuse the existing Phase 2 connection manager.
+- Reuse the authenticated WebSocket ticket mechanism.
+- Reuse the standard event envelope.
+- Enforce restaurant, student and operations authorization.
+- Do not introduce a second event manager.
+- Do not publish events for rolled-back transactions.
+
+---
+
+## 10. Individual Order and Batch Separation
+
+An individual order and a delivery batch are different entities.
+
+An individual order represents what one student purchased.
+
+A batch represents a collection of eligible individual orders grouped for delivery.
+
+Therefore:
+
+- Each student sees their own order.
+- Each student pays individually.
+- Restaurant staff see the necessary individual food orders grouped under a batch.
+- Operations staff see the batch and its delivery information.
+- The central pickup point receives the grouped delivery.
+- Pickup verification must preserve individual student order identities.
+
+No member should replace individual order identities with a single shared customer order.
+
+---
+
+## 11. Member Ownership
+
+| Responsibility | Owner |
+|---|---|
+| Slot creation and joining | Member 1 |
+| Individual carts and orders | Member 1 |
+| Checkout and simulated payment | Member 1 |
+| Payment verification and batch finalization | Member 1 |
+| `batch.created` publisher | Member 1 / shared finalization service |
+| Reward eligibility calculation and integration | Member 1 |
+| Restaurant incoming batch queue | Member 2 |
+| Restaurant batch details | Member 2 |
+| Restaurant acknowledgement | Member 2 |
+| Food preparation updates | Member 2 |
+| Mark batch READY | Member 2 |
+| Delivery assignment | Member 3 |
+| Delivery dispatch and arrival | Member 3 |
+| Pickup verification | Member 3 |
+
+Shared database models, API contracts, WebSocket infrastructure and common configuration require team coordination.
+
+No member should independently change shared infrastructure without notifying the others.
+
+---
+
+## 12. Rules for Implementation
+
+All three members must follow these constraints:
+
+1. Use the existing modular-monolith FastAPI backend.
+2. Use the existing PostgreSQL database and SQLAlchemy models.
+3. Use the existing Next.js application and role-based route structure.
+4. Preserve the shared API client and authentication mechanisms.
+5. Preserve the existing WebSocket manager and event envelope.
+6. Use exact decimal currency calculations.
+7. Do not include unpaid orders in finalized batches.
+8. Do not use slot-wide queries as a substitute for finalized batch membership.
+9. Do not introduce restaurant rejection functionality.
+10. Do not confuse restaurant READY with delivery arrival.
+11. Keep student, restaurant and operations responsibilities separate.
+12. Coordinate all shared schema and API contract changes.
+13. Do not split delivery fees or invent CampusBite Coins tiers/values.
+
+---
+
+## 13. Pending Technical Decisions
+
+The following implementation details require an explicit team decision before the dependent behavior is implemented:
+
+- Exact simulated payment request/result, persistence, failed-payment representation, and retry semantics.
+- Platform-fee source/calculation and the per-order delivery-fee calculation/persistence contract.
+- Meaning of the existing `DeliveryBatch.total_delivery_charge` under full individual delivery fees.
+- Paid-order refund handling during active-slot cancellation: amount, operation, timing, failure/retry.
+- Exact timing/channel and delivery mechanism for the reminder in the final 5–10 minutes.
+- Relationship between participation leave and cancellation of an existing individual order.
+- Behavior when a slot closes with no eligible paid orders.
+- Whether `CREATED` is separately persisted before the batch becomes `SUBMITTED`.
+- Reward tiers, values, redemption rules, credit timing, persistence, and future integration interface.
+- Use of the existing `CANCELLED` batch enum value; it is not part of the finalized normal lifecycle.
+- Delivery retry and delay handling; do not introduce new lifecycle states without approval.
+
+The following are finalized rather than pending: no fixed participant limit; slot duration is 30–60
+minutes (default 45); payment is initiated immediately after each order; cancellation is disabled
+after slot closure; no group delivery-fee reduction or promotional subsidy; and only successfully
+paid eligible orders enter permanent batch membership.
+
+Changes to these rules must be reflected in this document and communicated to all three members before implementation.
+
+---
+
+**End of Business Rules**

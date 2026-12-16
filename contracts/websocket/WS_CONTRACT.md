@@ -4,6 +4,9 @@ Transport path: `ws://localhost:8000/api/v1/ws` in local development. Use `wss:/
 deployed environments. This shared infrastructure is implemented; event publishers are not yet
 connected to feature workflows. Payload shapes below are event-specific contract guidance, not
 proof that a REST workflow exists.
+For business ownership and state meanings, the
+[Phase 3 Business Rules](../../docs/phase-3/BUSINESS_RULES.md) and
+[shared implementation contract](../../docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md) are authoritative.
 
 ## Authentication and lifecycle
 
@@ -67,6 +70,10 @@ Every domain event uses this Pydantic envelope:
 UTC ISO-8601; `entity_id` is the canonical string identifier; `payload` is an event-specific JSON
 object. Receivers should tolerate unknown payload fields and ignore duplicate `event_id` values.
 Broadcast is best-effort: a send failure removes that socket without interrupting other recipients.
+Publishers must emit only after the state transaction commits; a rolled-back operation emits no
+event. The process-local manager has no durable event log, replay, or outbox, so consumers refetch
+authoritative API state after reconnect. Deduplicating observed `event_id` values does not provide
+HTTP mutation idempotency or exactly-once delivery; those remain separate pending contracts.
 
 ## Event catalogue and ownership
 
@@ -80,13 +87,13 @@ operations dashboard.
 | `slot.updated` | slot | changed slot fields and current `status` | Member 1 | Members 1, 2 |
 | `slot.participant_joined` | slot | `participant_count`; no student contact details | Member 1 | Members 1, 2 |
 | `slot.participant_left` | slot | `participant_count`; no student contact details | Member 1 | Members 1, 2 |
-| `slot.locked` | slot | `batch_id`, lock timestamp | Member 1/shared batch service | Members 1, 2, 3 |
+| `slot.locked` | slot | lock timestamp | Member 1 after the slot-close transaction commits | Members 1, 2 |
 | `slot.expired` | slot | expiry timestamp and final slot status | Member 1/shared slot service | Members 1, 2 |
-| `batch.created` | batch | `slot_id`, `campus_id`, `restaurant_id`, eligible order count | Shared batch service | Members 1, 2, 3 |
-| `batch.updated` | batch | `status`, changed timestamp | Member 2 or 3 | Members 1, 2, 3 |
-| `restaurant.batch_accepted` | batch | `restaurant_id`, new status, timestamp | Member 2 | Members 1, 3 |
+| `batch.created` | batch | `slot_id`, `campus_id`, `restaurant_id`, `eligible_order_count` | Member 1 through the shared slot-close/finalization service, after paid eligible membership and `SUBMITTED` state commit | Member 2; Members 1/3 only as needed |
+| `batch.updated` | batch | `status`, changed timestamp | Member 1, 2, or 3 after its owned state transition commits | Members 1, 2, 3 |
+| `restaurant.batch_accepted` | batch | `restaurant_id`, acknowledged status, timestamp | Member 2 after acknowledging a submitted batch | Members 1, 3 |
 | `restaurant.preparation_updated` | batch | preparation status, timestamp | Member 2 | Members 1, 3 |
-| `batch.ready` | batch | `restaurant_id`, ready timestamp | Member 2 | Members 1, 3 |
+| `batch.ready` | batch | `restaurant_id`, ready timestamp | Member 2 after marking packed food ready for delivery-partner collection at the restaurant | Members 1, 3 |
 | `delivery.assigned` | batch | assignment status and assigned timestamp; partner contact data omitted | Member 3 | Members 1, 2, 3 |
 | `delivery.dispatched` | batch | dispatched timestamp and status | Member 3 | Members 1, 2, 3 |
 | `delivery.arrived` | batch | arrival timestamp and pickup point id/name | Member 3 | Members 1, 2 |
@@ -97,6 +104,12 @@ The payload table is a versioned contract proposal. Before wiring publishers, ow
 nullable fields, exact status enums, whether private events use order rooms only, and the delivery
 ordering/idempotency policy. Room subscriptions are authorization scopes; the event producer must
 also select the correct recipient rooms for each emitted record.
+
+The finalized reminder during the last 5–10 minutes before slot closure has no matching event in the
+existing event catalogue. Its channel and whether a shared WebSocket event is needed remain pending;
+do not describe a reminder event as implemented or add an event type without review. Member 2 must
+consume `batch.created` to refresh its submitted queue. Member 3 consumes relevant downstream
+restaurant/delivery events. All Phase 3 publishers remain **NOT IMPLEMENTED**.
 
 ## Reconnection
 

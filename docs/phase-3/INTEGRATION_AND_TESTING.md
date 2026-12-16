@@ -1,14 +1,18 @@
 # Phase 3 integration and testing guide
 
 This guide explains how the three feature branches can work in the same repository without
-overwriting shared contracts or weakening authorization.
+overwriting shared contracts or weakening authorization. The
+[Business Rules](BUSINESS_RULES.md) are authoritative for Phase 3 behavior; the
+[shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) documents the contracts required
+for integration. Feature-owned implementation may begin against these docs; pending technical
+details gate only dependent behavior.
 
 ## Branch workflow
 
-The planned branches are `develop`, `feature/student-app`,
-`feature/restaurant-dashboard`, `feature/operations-dashboard`, and `feature/shared-backend`.
-At the time this blueprint was prepared, this checkout exposed `main` and `origin/main` only; create
-or agree the integration branch before relying on it.
+Use `develop` as the integration branch, `main` as stable, and the feature branches
+`feature/student-app`, `feature/restaurant-dashboard`, and `feature/operations-dashboard`. These
+instructions do not create or claim the branches exist. A separate shared-backend branch is not
+required; assign a named author for each shared contract/model/migration change.
 
 1. Start a feature branch from the agreed, up-to-date integration branch.
 2. Keep commits scoped to the owned feature files.
@@ -40,6 +44,14 @@ contract and test both workflows.
 ### Migration conflicts
 
 - Never edit an already-applied migration.
+- Current models do not persist exact order-to-batch membership. This is a required coordinated
+  migration before feature queries rely on finalized membership.
+- `Order` currently stores `delivery_share` and constrains total to item subtotal plus that share;
+  this is the prior fee-sharing model. Coordinate a reviewed order amount/payment schema for full
+  per-order item, delivery, and platform fees.
+- There is no failed payment state/history, refund service, coin persistence, or reward interface.
+  Keep payment/refund implementation and coin crediting behind the pending decisions in the shared
+  contract.
 - Coordinate one migration author and one revision branch at a time.
 - If independent feature branches both need schema work, agree the merge order and regenerate a new
   migration from the integrated model state.
@@ -70,6 +82,13 @@ Add focused tests with each behavior:
 
 - Service/unit tests for transitions and validation.
 - API tests for status codes, response schemas, role guards, and owner scoping.
+- Immediate individual payment result, active-slot cancellation/refund, and slot-close finalization
+  with immutable exact membership; unpaid, failed, pending, and cancelled orders must not appear as
+  batch members.
+- Full per-order Decimal amount composition with no delivery-fee split, and reward eligibility from
+  finalized paid eligible orders without assuming pending coin values.
+- Restaurant acknowledgement (no rejection), preparation, and `READY` as restaurant pickup readiness,
+  distinct from operations arrival at campus.
 - PostgreSQL integration tests for constraints, locking, and transactions.
 - WebSocket tests for envelope, recipient rooms, no pre-commit publish, and dead-socket cleanup.
 
@@ -135,7 +154,16 @@ message and event contract in `contracts/websocket/WS_CONTRACT.md`.
 - Keep route ownership clear using [API ownership](API_OWNERSHIP.md).
 - Filter reads and writes by authenticated ownership on the backend, not just frontend navigation.
 - Use service functions for business rules; do not calculate authoritative fees in React.
-- Preserve per-student order/payment state when grouping deliveries.
+- Preserve per-student order/payment state when grouping deliveries; charge each complete individual
+  amount and do not split delivery fees.
+- Persist finalized batch membership and use it in restaurant/operations queries; never substitute
+  slot-wide order reads.
+- Treat restaurant `READY` as packed and ready for delivery-partner collection at the restaurant;
+  campus arrival is the later operations `ARRIVED` state.
+- Member 1 owns immediate individual payment, active-slot cancellation/refund integration,
+  slot-close finalization, permanent membership, reward eligibility/integration, and post-commit
+  `batch.created`; Member 2 owns
+  restaurant acknowledgement/preparation events; Member 3 owns delivery/pickup events.
 - Make batch/order status changes transactional and cover rollback behavior.
 - Publish WebSocket messages only after commit; subscribers refetch the server state.
 - Add regression tests for existing slot, order, batch, campus, restaurant, and pickup invariants.

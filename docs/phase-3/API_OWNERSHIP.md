@@ -2,7 +2,14 @@
 
 Base prefix: `/api/v1`. This page is the implementation ownership plan. Every feature endpoint in
 its tables is **NOT IMPLEMENTED**. Request and response descriptions are proposals to agree before
-coding; they are not current Pydantic schemas or server behavior.
+coding; they are not current Pydantic schemas or server behavior. Feature owners may begin
+independent page/component work against the shared contracts now; finalize endpoint details before
+implementing or consuming the dependent API.
+
+The [Phase 3 Business Rules](BUSINESS_RULES.md) are authoritative for eligibility, batch membership,
+state meanings, and feature ownership. Also read the
+[shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md). Decisions marked pending there
+must be confirmed before dependent endpoint details are finalized.
 
 ## Implemented APIs to reuse
 
@@ -32,33 +39,41 @@ request/response summaries and earlier proposed route names.
 | `GET /api/v1/slots/{slot_id}` | Student | None -> same `SlotRead` fields | Same campus; hide unrelated campus data |
 | `GET /api/v1/slots/{slot_id}/participants` | Student | None -> participant count and, if approved, limited participant summaries | Same campus; decide whether identities are visible; do not expose contact data by default |
 | `POST /api/v1/slots/{slot_id}/participants` | Student | No owner ID -> joined slot summary and agreed participant fields | Reuse `join_slot`; same campus, open, not expired/finalized, no active duplicate |
-| `DELETE /api/v1/slots/{slot_id}/participants/me` | Student | No body -> no content or updated slot summary | Leave service does not exist; agree cutoff and interaction with an existing order |
+| `DELETE /api/v1/slots/{slot_id}/participants/me` | Student | No body -> no content or updated slot summary | Allowed only while slot is `ACTIVE`; exact interaction with an existing order is pending |
 | `POST /api/v1/orders` | Student | Existing shape: `{slot_id, items:[{menu_item_id, quantity}]}` -> `OrderRead` plus agreed item lines | Reuse `create_order`; active participant, items available/in slot restaurant, positive unique IDs, server prices |
 | `GET /api/v1/orders/me` | Student | Pagination/status filters -> list of `OrderRead` summaries | Filter `user_id` from auth; no cross-user IDs |
 | `GET /api/v1/orders/{order_id}` | Student | None -> `OrderRead` plus item fields (`menu_item_id`, `quantity`, `unit_price`, `line_total`) | Must belong to caller; existing `OrderRead` omits nested items, so define/coordinate response schema |
-| `POST /api/v1/orders/{order_id}/payment/confirm` | Student | No body -> updated order with payment/order status and totals | Proposed simulated success only; must be owned and pending; payment failure/refund semantics and idempotency need agreement; no payment service exists |
-| `POST /api/v1/orders/{order_id}/cancel` | Student | Optional agreed reason -> updated order | Existing status includes `CANCELLED`, but no cancel service; define pre/post-finalization and simulated refund behavior |
+| `POST /api/v1/orders/{order_id}/payment/confirm` | Student | Proposed no-body action -> updated individual order/payment result | Payment can be initiated immediately after order placement. Charge the complete individual amount, including applicable item, delivery, and platform fees. Exact payment simulation/response and fee composition are pending; no payment service exists |
+| `POST /api/v1/orders/{order_id}/cancel` | Student | Proposed no-body action -> updated individual order and payment/refund result | Allowed only while the slot is `ACTIVE`; paid orders require refund handling. Refund mechanics and response are pending; after closure return a lifecycle conflict |
 | `GET /api/v1/orders/{order_id}/pickup` | Student | None -> `{order_id, otp_code, qr_token}` or another agreed credential representation | Must belong to caller and be available after arrival; creation/read schema and credential protection are not implemented |
 
-Slot finalization is deliberately not listed as a student HTTP action. The existing
-`finalize_batch(db, slot_id, total_delivery_charge)` service has no route or scheduled caller.
-Agree whether a worker, shared service, or explicit privileged operation triggers it. The server
-must choose the charge; never accept an authoritative charge from the student.
+Slot finalization is deliberately not a student HTTP action. Member 1 owns slot closure and the
+batch-finalization workflow. At slot close, it selects already-successfully-paid eligible orders,
+persists one batch and permanent membership, and makes the batch available as `SUBMITTED`. It must
+not wait for a post-closure payment period, divide delivery charges, or admit orders paid after
+closure. The
+current `finalize_batch(db, slot_id, total_delivery_charge)` service applies the prior shared-fee
+model, accepts a caller-supplied fee, and does not persist membership; it needs coordinated changes.
+The per-order platform/delivery fee calculation and paid-order cancellation/refund mechanics are
+**PENDING**. Member 1 also owns reward eligibility calculation/integration from finalized eligible
+members; no rewards endpoint should be invented before reward terms are approved.
 
 ## Restaurant APIs - Member 2
 
 | Proposed endpoint (NOT IMPLEMENTED) | Role | Request -> response proposal | Validation and dependencies |
 |---|---|---|---|
 | `GET /api/v1/restaurant/overview` | Restaurant | Optional status filters -> restaurant summary and agreed batch status counts | Derive assigned `restaurant_id`; metrics must be backed by tables |
-| `GET /api/v1/restaurant/batches` | Restaurant | Status/page filters -> `DeliveryBatchRead` summaries for assigned restaurant | Every query scoped by current user's restaurant |
-| `GET /api/v1/restaurant/batches/{batch_id}` | Restaurant | None -> batch fields, slot context, orders, item snapshots, grouped quantities | Verify batch belongs to user restaurant; minimize student details |
-| `POST /api/v1/restaurant/batches/{batch_id}/accept` | Restaurant | No body -> updated batch | Only from agreed submitted state; `CREATED` vs `SUBMITTED` transition must be agreed |
-| `POST /api/v1/restaurant/batches/{batch_id}/reject` | Restaurant | Proposed `{reason}` -> updated batch | No `REJECTED` status/reason column exists; decide `CANCELLED` mapping or approve migration |
-| `PATCH /api/v1/restaurant/batches/{batch_id}/preparation` | Restaurant | Agreed status -> updated batch/orders | Only `ACCEPTED`/`PREPARING` rules; no fine progress model exists |
-| `POST /api/v1/restaurant/batches/{batch_id}/ready` | Restaurant | No body -> updated batch/orders | Valid only in agreed preparation state; status update must be atomic |
+| `GET /api/v1/restaurant/batches` | Restaurant | Status/page filters -> `DeliveryBatchRead` summaries for assigned restaurant | Return only `SUBMITTED` and later actionable batches, scoped by current user's restaurant |
+| `GET /api/v1/restaurant/batches/{batch_id}` | Restaurant | None -> batch fields, slot context, finalized orders, item snapshots, grouped quantities | Verify batch belongs to user restaurant; query only permanent batch members and minimize student details |
+| `POST /api/v1/restaurant/batches/{batch_id}/accept` | Restaurant | No body -> updated batch | Acknowledge only a `SUBMITTED` batch; this is not discretionary approval and there is no reject action |
+| `PATCH /api/v1/restaurant/batches/{batch_id}/preparation` | Restaurant | Agreed progress status -> updated batch/orders | Transition from `ACCEPTED` to `PREPARING`; no finer-grained progress model exists |
+| `POST /api/v1/restaurant/batches/{batch_id}/ready` | Restaurant | No body -> updated batch/orders | Transition from `PREPARING` to `READY` atomically; READY means packed and ready for delivery-partner collection at the restaurant |
 
-The queue needs a shared agreement that finalized batches are submitted to the restaurant. Current
-`finalize_batch` sets `CREATED`; no code currently transitions it to `SUBMITTED`.
+The lifecycle is `CREATED` (created from eligible paid orders), `SUBMITTED` (visible to the restaurant),
+`ACCEPTED` (acknowledged), `PREPARING`, `READY`, then Member 3's `ASSIGNED`, `DISPATCHED`,
+`ARRIVED`, and `COMPLETED`. The exact transaction boundary between `CREATED` and `SUBMITTED` must
+ensure the restaurant cannot receive `batch.created` before its queue can return the batch.
+Ordinary restaurant rejection is prohibited by the Business Rules.
 
 ## Operations APIs - Member 3
 
@@ -74,8 +89,9 @@ The queue needs a shared agreement that finalized batches are submitted to the r
 | `POST /api/v1/operations/orders/{order_id}/pickup/verify` | Operations | Proposed body with exactly one OTP/QR, no duplicate order ID -> `PickupRecordRead` collection result | Existing service verifies exact order after arrival; current `PickupVerificationRequest` also includes `order_id`, so reconcile schema/path before implementation |
 
 The pickup verification action both verifies and marks collection complete in the existing
-`verify_pickup` service. Do not create a second completion endpoint unless the team identifies a
-separate legitimate workflow.
+`verify_pickup` service. `READY` is a restaurant state, not campus arrival; assignment/dispatch
+must follow readiness, and pickup verification follows `ARRIVED`. Do not create a second completion
+endpoint unless the team identifies a separate legitimate workflow.
 
 ## Shared HTTP behavior
 
@@ -86,10 +102,10 @@ separate legitimate workflow.
   `409` invalid/duplicate lifecycle action, `422` invalid request, and explicit `5xx` for unexpected
   failures. Agree on a consistent resource-enumeration policy.
 - FastAPI validation and domain errors use a `detail` envelope; validation `detail` may be a list.
-- Use `Decimal` and PostgreSQL `Numeric(10, 2)` for money. The server calculates prices, totals,
-  delivery shares, and persisted statuses.
-- Preserve one order per student identity; a delivery batch references a slot and does not replace
-  individual orders or payments.
+- Use `Decimal` and PostgreSQL `Numeric(10, 2)` for money. The server calculates each individual
+  order's item, delivery, and platform fee amount; do not divide delivery fees between orders.
+- Preserve one order and payment per student identity; a batch groups eligible orders for delivery
+  and uses a persistent member relationship rather than treating its slot as its membership.
 - New request/response schemas, route changes, OpenAPI, and generated TypeScript are one coordinated
   contract change.
 
@@ -97,9 +113,11 @@ separate legitimate workflow.
 
 | Decision/change | Members to approve |
 |---|---|
-| Slot discovery/create/join and expiry behavior | 1 + shared backend; 2 consumes slot events |
-| Batch finalization trigger/status and delivery charge source | 1 + 2 + 3 + technical lead |
-| Batch submission, acceptance/rejection, and order propagation | 1 + 2 + 3 |
+| Slot discovery/create/join/leave/cancel, closure, and reminder | 1 + shared backend; 2 consumes slot events |
+| Immediate payment result, per-order fee composition, and active-slot refund | 1 + shared backend |
+| Slot-close finalization, permanent membership, and `batch.created` | 1 + 2 + 3 + shared backend |
+| CampusBite Coins eligibility and future crediting interface | 1 + shared backend; reward terms pending |
+| `CREATED`/`SUBMITTED` publication boundary and restaurant acknowledgement | 1 + 2 + 3 |
 | Delivery state propagation to each individual order | 1 + 2 + 3 |
 | Pickup creation, owner-only credential response, verify request shape | 1 + 3 + shared backend |
 | Event payloads/scopes and when published | Producing and consuming owners |
@@ -108,13 +126,17 @@ separate legitimate workflow.
 ## Recommended implementation order
 
 1. Agree this route inventory and resolve its marked request/response gaps.
-2. Implement student restaurant/menu reads and slot reads/create/join, with campus isolation tests.
-3. Implement individual order creation/read and the agreed simulated payment transition.
-4. Implement shared batch finalization trigger/charge source and restaurant submitted queue contract.
-5. Implement restaurant batch detail and accepted/preparation/ready transitions.
-6. Implement operations queues, assignment, dispatch, arrival, and order pickup verification.
-7. Connect ticketed WebSocket events after transaction behavior is tested.
-8. Regenerate OpenAPI and TypeScript types, integrate end-to-end, and run all quality gates.
+2. Implement student restaurant/menu reads and slot reads/create/join/leave, with campus isolation
+   tests.
+3. Implement individual order creation/read.
+4. Implement immediate individual payment and active-slot cancellation after their pending
+   persistence/refund contracts are agreed.
+5. Implement Member 1's slot-close/finalization workflow, per-order fee composition, persistent
+   membership, reward eligibility integration boundary, and post-commit `batch.created` event.
+6. Implement Member 2's submitted-batch queue, acknowledgement, preparation, and ready transitions.
+7. Implement operations queues, assignment, dispatch, arrival, and order pickup verification.
+8. Connect ticketed WebSocket events after transaction behavior is tested.
+9. Regenerate OpenAPI and TypeScript types, integrate end-to-end, and run all quality gates.
 
 Do not add proposed routes to OpenAPI as if implemented. Update the real export only after their
 code and schemas exist.

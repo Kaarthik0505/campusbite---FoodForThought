@@ -3,7 +3,10 @@
 The database has eleven SQLAlchemy tables. This document distinguishes **feature data ownership**
 (who may implement a reviewed endpoint that reads/writes rows) from **schema ownership** (who may
 change shared models or migrations). Feature ownership never grants permission to edit shared
-models unilaterally.
+models unilaterally. The [Phase 3 Business Rules](BUSINESS_RULES.md) are authoritative for the
+immediate individual payment, active-slot cancellation, no-fee-sharing rule, permanent order-to-batch
+membership, and reward eligibility basis. The
+[shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) records current model gaps.
 
 The source of truth is `backend/app/models/` plus Alembic revisions
 `1974890c3e40` and `6d37725dbbfa`. The diagram is in
@@ -19,9 +22,9 @@ The source of truth is `backend/app/models/` plus Alembic revisions
 | `menu_items` | Belongs to restaurant; referenced by order items | Member 1 reads available items and submits selected IDs/quantities; Member 2 may read for preparation | Non-negative `price`; no category attribute/table and no menu-management endpoint |
 | `slots` | Belongs to one campus/restaurant and creator; parent to participants/orders; one batch | Member 1 creates and manages participation lifecycle; Member 2 reads restaurant slot context; Member 3 reads operational context | Duration 30-60; `starts_at < expires_at`; unique `(id,campus_id,restaurant_id)` supports consistency FKs; one delivery batch per slot |
 | `slot_participants` | Join/leave history connecting user and slot | Member 1 owns join/leave behavior; Member 2 may read aggregate counts; Member 3 may read counts for operations | Partial unique index permits one active row per `(slot_id,user_id)` where `left_at IS NULL`; no contact details in broad event payloads |
-| `orders` | One student's order in a slot, with campus/restaurant, status/payment status and totals; parent to items and pickup | Member 1 creates and reads own; Member 2 reads orders attached to its batch; Member 3 updates delivery/collection lifecycle with reviewed service | Composite FK enforces slot/campus/restaurant match; partial unique index allows one non-cancelled order per student/slot; `total_amount = items_subtotal + delivery_share`; all totals non-negative |
+| `orders` | One student's order in a slot, with campus/restaurant, status/payment status and totals; parent to items and pickup | Member 1 creates, pays, cancels while active, reads own, and finalizes; Member 2 reads permanent batch members; Member 3 updates delivery/collection lifecycle with reviewed service | Composite FK enforces slot/campus/restaurant match; partial unique index allows one non-cancelled order per student/slot. Current `total_amount = items_subtotal + delivery_share` is the old pricing formula; platform fee/full individual delivery fee and permanent batch membership are not represented and need coordinated schema review |
 | `order_items` | Individual menu item, quantity, and price snapshot for one order | Member 1 creates line items; Member 2 reads and aggregates kitchen quantities; Member 3 only reads what a delivery/pickup workflow needs | Quantity > 0; unit price/line total non-negative; never combine order identity or overwrite historical item price |
-| `delivery_batches` | One consolidated batch for a slot, campus and restaurant; parent to one assignment | Shared batch finalization creates the row; Member 2 handles restaurant statuses; Member 3 handles dispatch/arrival; Member 1 follows its orders | Unique slot; composite FK enforces slot/campus/restaurant match; non-negative `total_delivery_charge`; exact status transition ownership must be agreed |
+| `delivery_batches` | One consolidated batch for a slot, campus and restaurant; parent to one assignment and exact finalized order membership | Member 1 owns payment/finalization; Member 2 acknowledges and prepares; Member 3 handles dispatch/arrival; Member 1 follows its individual orders | Unique slot; composite FK enforces slot/campus/restaurant match; non-negative `total_delivery_charge`. Its meaning under full individual delivery fees is pending; permanent order membership needs a coordinated migration |
 | `delivery_assignments` | Simulated partner fields, status, and assignment/dispatched/arrival timestamps; belongs to one batch | Member 3 creates/updates assignment; Members 1 and 2 read only relevant status | Unique `batch_id`; partner name/phone are nullable; no external partner integration and no delivery SLA field |
 | `pickup_records` | One order's OTP/QR, collection state/time, and verifying user | Member 3 verifies and completes collection; Member 1 reads only its own credential after availability; Member 2 may read completion status, never credential | Unique `order_id` and `qr_token`; do not include OTP/QR in broad API responses, logs, or WebSocket events; creation service is not implemented |
 
@@ -35,17 +38,32 @@ The source of truth is `backend/app/models/` plus Alembic revisions
 - Each student's `Order` remains separate. It has many `OrderItem` rows, each referencing a menu
   item and preserving its price at order time.
 - A slot can produce at most one `DeliveryBatch`. The batch groups delivery, not order identity.
+- The current schema has only `DeliveryBatch.slot_id`; it cannot persist which subset of slot orders
+  was eligible and finalized. Phase 3 requires a permanent one-to-many batch-to-order relationship
+  with each order belonging to at most one batch. Add it through a coordinated migration before
+  feature code relies on membership. A nullable `orders.batch_id` FK or an association table may be
+  evaluated; whichever is approved must enforce batch/order slot, campus, and restaurant consistency.
 - A batch has at most one `DeliveryAssignment`. Each order has at most one `PickupRecord`.
 - `payment_status` is a field on `orders`; there is no separate payment table or payment ledger.
+- The current order amount has no platform-fee field and uses `delivery_share`. Phase 3 requires each
+  student to pay their complete individual item, delivery, and platform fees without a shared
+  delivery-fee reduction. The amount fields/constraints and whether payment-attempt records are
+  needed are coordinated schema decisions.
+- There is no CampusBite Coins table/ledger or reward service. The reward eligibility source is the
+  exact finalized paid eligible membership; persistence and credit timing are pending.
 
 ## Cross-cutting database invariants
 
 - Money uses `Numeric(10, 2)` in PostgreSQL and `Decimal` in Python. Never use binary floating
   point for persisted currency or fee allocation.
-- Student order totals remain item subtotal plus that order's delivery share. A batch's fee must
-  equal the sum of its eligible order shares exactly.
+- Each student's persisted total must represent that order's item prices plus its applicable full
+  delivery fee and platform fee. The existing `delivery_share` formula is legacy and must not be
+  used to reduce that amount; the exact fields/source calculation require a coordinated contract.
 - Orders are not merged when a batch is finalized. Menu items and simulated payment state remain
   attributable to the individual order.
+- Finalized batch membership is immutable. A late payment or an order created/cancelled outside the
+  approved pre-finalization flow cannot silently change the batch's member set. Batch counts,
+  preparation quantities, delivery, and pickup linkage must use the persisted membership.
 - Orders and batches must match the campus and restaurant of their slot.
 - Case-insensitive duplicate user emails are rejected.
 - Existing checks cover non-negative menu prices, restaurant fees, order totals, and delivery batch
@@ -64,9 +82,9 @@ The shared backend/technical lead is accountable for shared model and migration 
 | `menu_items` | R/read/order selection | C/read preparation | C/read if required | A/R catalog changes |
 | `slots` | A/R student creation/lifecycle | C/read | C/read | C/service coordination |
 | `slot_participants` | A/R join/leave | C/aggregate | C/aggregate | C/constraints |
-| `orders` | A/R student create/read/cancel | R/read for own restaurant batch | R delivery/pickup state | C/invariant owner |
+| `orders` | A/R create/read/pay/active-slot cancel/finalize and reward eligibility | R/read finalized batch members | R delivery/pickup state | A/R membership/pricing/payment schema and invariants |
 | `order_items` | A/R creation | R/read/aggregate | C/read | C/invariant owner |
-| `delivery_batches` | C/trigger coordination | A/R accept/preparation | A/R delivery steps | A/R finalization/transaction boundary |
+| `delivery_batches` | A/R payment/finalization and `batch.created` | A/R acknowledgement/preparation | A/R delivery steps | A/R shared schema/migration and invariant review |
 | `delivery_assignments` | C/read status | C/read status | A/R assignment and progress | C/model owner |
 | `pickup_records` | R/read own credential | C/read collection status only | A/R verification/collection | C/security/schema owner |
 
@@ -87,8 +105,10 @@ unilaterally alter a shared model.
 8. Keep student orders, order items, simulated payment state, delivery batch, assignment, and pickup
    state properly attributable; never flatten orders into a batch total.
 9. Keep model, schema, API contract, OpenAPI, generated TypeScript, services, and tests consistent.
-10. Do not add a menu category, capacity, payment ledger, rejection reason, delay state, or ownership
-    field without agreement and a migration plan.
+10. Do not add a menu category, reward value/ledger, payment attempt/failure model, delay state, or
+    other unapproved field without agreement and a migration plan. No participant cap is a finalized
+    rule, not a feature choice. Permanent batch membership and individual fee composition require
+    coordinated schema changes before dependent features rely on them.
 
 ## Migration and validation checklist
 

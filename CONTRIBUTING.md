@@ -12,11 +12,14 @@ decision.
 - `feature/student-app`: Member 1's student-facing work.
 - `feature/restaurant-dashboard`: Member 2's restaurant workflows.
 - `feature/operations-dashboard`: Member 3's operations workflows.
-- `feature/shared-backend`: shared infrastructure, contracts, migrations, and cross-cutting work.
 
-Start feature branches from `develop`, keep them focused, and merge through pull requests. Avoid
-committing directly to `main` or `develop`. Rebase or merge the current `develop` branch before
-requesting integration when shared schema or contract work has landed.
+Have the project lead establish `develop` from the selected stable `main` baseline if it does not
+exist; do not silently substitute `main` as the integration base. Start feature branches from the
+latest `develop`, keep them focused, and merge through pull requests. Avoid committing directly to
+`main` or `develop`. Rebase or merge the current `develop` branch before requesting integration
+when shared schema or contract work has landed. These are the intended branch names; this
+documentation does not create branches or claim they already exist. Assign one named author for each
+coordinated shared change; a fourth shared-backend branch is not required.
 
 ## Commit and pull-request rules
 
@@ -43,9 +46,9 @@ central API router affect multiple feature branches. Before editing these areas:
    `npm run generate:api-types` from `frontend/`.
 5. Do not resolve migration conflicts by dropping, rewriting, or deleting data.
 
-Feature owners should own their endpoint modules and frontend route groups. Shared changes belong
-in `feature/shared-backend`; avoid simultaneous edits to the router, shared shell, or common
-schemas where a small contract-first PR can prevent conflicts.
+Feature owners should own their endpoint modules and frontend route groups. Shared changes must be
+contract-first, assigned to one named author, and reviewed by affected owners; avoid simultaneous
+edits to the router, shared shell, or common schemas.
 
 ## Local checks
 

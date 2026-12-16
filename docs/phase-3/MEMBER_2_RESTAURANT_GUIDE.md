@@ -2,6 +2,10 @@
 
 Member 2 owns the restaurant-side batch queue and preparation workflow. All work described here is
 proposed Phase 3 work and is **NOT IMPLEMENTED** unless called out as existing.
+The [Business Rules](BUSINESS_RULES.md) are authoritative: a restaurant acknowledges valid submitted
+batches and cannot reject finalized batches.
+The [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) defines finalized member
+queries, `batch.created`, and the `READY`-to-operations handoff.
 
 ## 1. What is already built?
 
@@ -11,9 +15,10 @@ proposed Phase 3 work and is **NOT IMPLEMENTED** unless called out as existing.
   `OrderItem`, `MenuItem`, and their relationships exist.
 - `BatchStatus` includes `CREATED`, `SUBMITTED`, `ACCEPTED`, `PREPARING`, `READY`, `ASSIGNED`,
   `DISPATCHED`, `ARRIVED`, `COMPLETED`, and `CANCELLED`.
-- `finalize_batch` creates the batch and applies delivery shares, but no route exposes batch data.
-- No restaurant dashboard, batch API, accept/reject API, menu management API, or preparation API
-  exists. There is no `REJECTED` status or rejection-reason column.
+- `finalize_batch` currently uses the former shared-delivery-fee calculation; no route exposes batch
+  data. That pricing behavior is not the finalized Phase 3 rule.
+- No restaurant dashboard, batch API, acknowledgement API, menu management API, or preparation API
+  exists. No restaurant rejection workflow is part of the business rules.
 
 Read [API ownership](API_OWNERSHIP.md),
 [database ownership](DATABASE_OWNERSHIP.md), and
@@ -53,25 +58,29 @@ There is no restaurant/menu category model and no `OrderRead` item list schema. 
 response schema explicitly and agree what student details are visible. A restaurant needs
 preparation quantities, not student passwords, payment credentials, or pickup OTP/QR values.
 
-### D. Accept, reject, prepare, and mark ready
+### D. Acknowledge, prepare, and mark ready
 
-The proposed contract has accept, reject, preparation update, and ready actions. Before implementing:
+The restaurant workflow has acknowledgement, preparation update, and ready actions. Before implementing:
 
-- Agree which initial status appears in the queue. `finalize_batch` currently creates `CREATED`,
-  while the API plan describes a submitted queue. Decide where `SUBMITTED` is set.
-- Accept only a batch assigned to this restaurant and in the agreed eligible state.
-- `BatchStatus` has no `REJECTED`; decide whether rejection transitions to `CANCELLED` or requires
-  a coordinated enum/schema change.
-- There is no column for rejection reason. Do not imply the reason is persisted until the schema
-  contract is changed.
+- Only `SUBMITTED` batches are actionable in the restaurant queue. `CREATED` is finalized but not
+  yet available; Member 1 owns making it `SUBMITTED` and publishing `batch.created` after the
+  finalization transaction commits.
+- Acknowledge only a batch assigned to this restaurant and in `SUBMITTED`. Acknowledgement is not
+  a discretionary approval.
+- Query only the permanent order membership recorded for the batch. Never infer membership by
+  selecting every order with the batch's `slot_id`.
 - The existing lifecycle has `ACCEPTED`, `PREPARING`, and `READY`; there is no finer-grained
   preparation-progress model. Keep the first implementation to supported states unless the team
   approves more.
-- Make repeated accept/reject/ready actions safe and return a clear conflict for invalid transitions.
+- Make repeated acknowledgement/preparation/ready actions safe and return a clear conflict for invalid transitions.
   Agree whether an HTTP idempotency key is needed; no idempotency store exists today.
+- `READY` means food is packed and ready for the delivery partner to collect at the restaurant.
+  It does not mean delivery has arrived at the campus pickup point.
 
 The restaurant may update only its own batch. Every transition should update the batch and relevant
-order states transactionally as specified by the agreed contract.
+order states transactionally as specified by the agreed contract. `READY` means packed and ready for
+partner collection at the restaurant, and is the handoff point at which Member 3 may assign a
+delivery partner; it does not mean the delivery arrived at campus.
 
 ### E. Dashboard updates
 
@@ -98,7 +107,7 @@ Suggested components under `frontend/components/restaurant/`:
 - `BatchQueue`: status-filtered list.
 - `BatchCard`: slot timing, item count, and decision state.
 - `BatchDetail`: orders and grouped preparation quantities.
-- `BatchDecisionActions`: accept/reject with pending/error/conflict states.
+- `BatchDecisionActions`: acknowledge with pending/error/conflict states.
 - `PreparationStatusControl`: agreed batch transitions to preparing/ready.
 
 Use common `WorkspaceShell`, `BackendHealthBadge`, `LoadingState`, `ErrorState`, and `EmptyState`.
@@ -106,8 +115,8 @@ Avoid copying these into the restaurant directory.
 
 ## 4. Proposed backend ownership
 
-Member 2 owns the restaurant routes in [API ownership](API_OWNERSHIP.md): overview, incoming
-batches, batch detail, accept/reject, preparation status, and mark-ready. All are **NOT IMPLEMENTED**.
+Member 2 owns the restaurant routes in [API ownership](API_OWNERSHIP.md): overview, submitted-batch
+queue, batch detail, acknowledgement, preparation status, and mark-ready. All are **NOT IMPLEMENTED**.
 Suggested route/schema modules are new files under `backend/app/api/v1/endpoints/` and
 `backend/app/schemas/`; no restaurant endpoint/schema file exists yet. Router registration is shared
 and must be coordinated.
@@ -123,10 +132,11 @@ is required.
 
 ## 5. WebSocket work
 
-Member 2 publishes `restaurant.batch_accepted`, `restaurant.preparation_updated`, and `batch.ready`
-after successful database commits; `batch.updated` may also be emitted for the same state changes
-according to the shared contract. Consume relevant `slot.*`, `batch.created`, and `batch.updated`
-events. Exact room scopes and consumer sets are in
+Member 2 publishes `restaurant.batch_accepted` (an acknowledgement),
+`restaurant.preparation_updated`, and `batch.ready` after successful database commits; publish
+`batch.updated` where agreed. Member 1 owns `batch.created` after finalization and submission commit.
+Consume `batch.created` to refresh the restaurant queue and refetch authoritative API state.
+Exact payloads, room scopes, and consumer sets are in
 [WebSocket event ownership](WEBSOCKET_EVENT_OWNERSHIP.md).
 
 Do not send restaurant contact data or pickup credentials in shared events. Do not build another
@@ -137,11 +147,12 @@ connection manager or publish before the transaction commits.
 Backend tests should cover:
 
 - Non-restaurant role is forbidden.
-- Restaurant A cannot list, read, accept, reject, or update Restaurant B's batch.
-- Only agreed source statuses can transition to accepted/rejected/preparing/ready.
-- Duplicate and concurrent decisions do not create an invalid transition.
+- Restaurant A cannot list, read, acknowledge, or update Restaurant B's batch.
+- Only agreed source statuses can transition to acknowledged/preparing/ready.
+- Duplicate and concurrent transitions do not create an invalid state.
 - Preparation aggregation is correct while each student's order remains distinct.
-- Rejection and payment/order effects match the team-approved rules.
+- Counts and preparation aggregation include only permanent finalized batch members, including tests
+  that unpaid, failed, pending, paid-after-closure, and cancelled orders are excluded.
 - Event payload and recipient rooms are correct and emitted only after commit.
 
 Frontend tests should cover queue loading/empty/error states, filters, decision confirmation,
@@ -152,18 +163,47 @@ and ownership behavior.
 
 - Member 1 owns discovery and order creation. Agree with Member 1 what order and student data the
   restaurant can see.
-- Member 1/shared backend owns student-side slot/order creation; agree the finalization trigger,
-  delivery-fee source, and when a `CREATED` batch becomes `SUBMITTED`.
-- Member 3 depends on the ready status and batch detail; agree exactly when Member 3 can assign a
-  delivery.
+- Member 1 owns immediate individual payment, slot-close finalization, permanent membership,
+  reward eligibility/integration, and `batch.created`; fee composition and payment/refund persistence
+  have pending technical details in the shared contract.
+- Member 3 may assign only after `READY`; this is readiness at the restaurant, not campus arrival.
 - Coordinate all enum, model, schema, API router, and WebSocket contract changes with affected
   owners and the technical lead.
 
 ## 8. Completion criteria
 
 - A restaurant user sees only its own queue and detail.
-- Eligible batches can transition through the agreed acceptance/preparation states exactly once.
+- Only submitted batches can be acknowledged and transition through preparation to restaurant-ready.
 - Kitchen quantities are calculated from stored order items without combining student orders.
-- Rejection behavior is defined and persisted according to the agreed schema.
+- Restaurant queries and kitchen quantities use permanent batch membership, not slot-wide order queries.
 - Tests cover role/ownership isolation, transitions, transaction behavior, and WebSocket updates.
 - OpenAPI, generated types, and contracts reflect the reviewed routes.
+
+## 9. Branch, shared files, and known corrections
+
+Work on `feature/restaurant-dashboard`, based on latest `develop`; `develop` is the integration
+branch and `main` is stable. If `develop` does not exist, ask the project lead to establish it from
+the selected stable baseline before branching. Member 2 owns the restaurant dashboard route group
+and restaurant endpoint/service modules: batch list/detail, acknowledgement, preparation, and READY.
+Consume Member 1's `batch.created`; publish restaurant acknowledgement/preparation/readiness events
+after commit. Reuse the existing `api/client.ts`, auth store, `RoleGuard`, common workspace
+components, and ticketed WebSocket client. Test role/restaurant isolation, permanent membership
+reads, state transitions, transaction rollback, event payloads/scopes, and refresh after reconnect.
+
+### Known corrections before integration
+
+The prior Member 2 branch audit identified these required corrections. Preserve valid dashboard work,
+but do not treat the branch as merge-ready without reviewing and verifying each item:
+
+1. Remove batch rejection endpoints, UI actions, schemas, service transitions, and rejection events.
+2. Read and aggregate only permanently finalized batch members; never query all orders by slot ID.
+   The required relationship is a coordinated migration and must not be independently invented.
+3. Keep `READY` as packed and available for collection at the restaurant, not campus arrival. Member
+   3 owns assignment and delivery after this handoff.
+4. Reconcile route names, response schemas, event payloads, and publisher/consumer ownership with
+   the shared API and WebSocket contracts.
+
+Do not independently modify shared models, Alembic revisions, shared schemas, router registration,
+WebSocket definitions/authorization, common frontend components, API/OpenAPI/generated types, or
+the shared fee/payment contract. Agree the shape with Members 1/3 and the shared backend owner,
+assign one migration author, and submit coordinated changes for review.

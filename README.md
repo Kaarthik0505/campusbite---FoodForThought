@@ -2,9 +2,12 @@
 
 CampusBite coordinates individual student orders from the same campus and restaurant into a
 consolidated delivery batch for one central campus pickup point. Orders, food choices, and simulated
-payments remain individual. Delivery charges are shared equally, with cent remainders assigned
-deterministically to the earliest confirmed order. Restaurant, payment, and delivery-partner
-operations are simulated; no third-party integrations are claimed.
+payments remain individual. Each student pays their full individual order amount, including the
+applicable delivery and platform fees; there is no shared delivery-fee reduction or promotional
+subsidy. Successfully paid eligible orders are permanently grouped into a delivery batch.
+Restaurant, payment, and delivery-partner operations are simulated; no third-party integrations are
+claimed. [Phase 3 Business Rules](docs/phase-3/BUSINESS_RULES.md) are the authoritative source for
+the finalized business model and pending implementation details.
 
 ## Phase 1 baseline
 
@@ -12,6 +15,10 @@ operations are simulated; no third-party integrations are claimed.
 - Docker Compose runs one backend and one PostgreSQL database; it is not a microservices setup.
 - Slots belong to one campus and restaurant. Their duration must be 30–60 minutes (45 by default).
 - No promotional, restaurant-funded, or third-party discounts are part of the domain.
+- A student can initiate payment immediately after placing an individual order; only successfully
+  paid eligible orders are included when the slot closes.
+- CampusBite Coins are planned group rewards based on finalized paid-order count; tiers, values,
+  redemption, and credit timing remain pending.
 
 ## Run locally with Docker
 
@@ -56,6 +63,7 @@ See [docs/README.md](docs/README.md) for team, architecture, database, REST, and
 documentation. Regenerate the API contract with `python scripts/export-openapi.py`; from
 `frontend/`, run `npm run generate:api-types` to update generated TypeScript API types.
 
-The documentation-only [Phase 3 implementation blueprint](docs/phase-3/PHASE_3_OVERVIEW.md)
-assigns proposed feature work to the student, restaurant, and operations members. Its feature APIs
-and screens are plans, not implemented application behavior.
+The [Phase 3 implementation blueprint](docs/phase-3/PHASE_3_OVERVIEW.md) and
+[shared implementation contract](docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md) assign feature
+ownership and integration boundaries to the student, restaurant, and operations members. Feature
+APIs and screens remain plans, not implemented application behavior.
