@@ -20,6 +20,10 @@ implementation contract and impact record, not a claim that the listed Phase 3 f
 These are source-code observations, not proposed behavior. Feature owners must reuse the existing
 auth, service, and WebSocket infrastructure and coordinate changes to shared files.
 
+Restaurant discovery is platform-wide. All participating active restaurants are visible to
+authenticated students across campuses. Campus association applies to fulfilment workflows, not
+restaurant ownership or discovery.
+
 ## 1. Slot closure, payment, and cancellation
 
 ### Finalized behavior

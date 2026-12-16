@@ -20,9 +20,11 @@ transaction, event, and reward boundaries.
 - `calculate_delivery_shares` and `finalize_batch` currently implement the previous shared-fee model.
   They are not valid Phase 3 per-order pricing behavior and must not be reused to reduce delivery
   charges.
-- No student feature REST endpoints or business pages exist. Existing schemas include
-  `SlotCreateRequest`, `SlotRead`, `OrderCreateRequest`, and `OrderRead`, but those schemas are not
-  endpoint implementations.
+- Batch 1 implements authenticated-campus restaurant listing, restaurant details, and menu reads,
+  plus the student restaurant discovery and menu pages. Slot, order, payment, batch, reward, tracking,
+  and pickup workflows remain **NOT IMPLEMENTED**.
+- Existing schemas include `SlotCreateRequest`, `SlotRead`, `OrderCreateRequest`, and `OrderRead`,
+  but those schemas are not endpoint implementations.
 
 Read [the API ownership plan](API_OWNERSHIP.md),
 [the database ownership rules](DATABASE_OWNERSHIP.md), and
@@ -45,24 +47,38 @@ Frontend files:
 
 ### B. Restaurant and menu discovery
 
-Implement active-campus restaurant listing, restaurant details, and available menu items. Current
-tables provide restaurant name, cuisine type, base fee, active state, and menu item name,
-description, price, and availability. There is no menu category field or table. Start with a flat
-menu unless the team approves a model change.
+Restaurant discovery is platform-wide. All participating active restaurants are visible to
+authenticated students across campuses. Campus association applies to fulfilment workflows, not
+restaurant ownership or discovery.
 
-Proposed pages (create only when implementing this feature):
+Implemented in Batch 1: active participating restaurant listing, restaurant details, and menu items with
+their availability state. Current tables provide restaurant name, cuisine type, base fee, active
+state, campus pickup context, and menu item name, description, price, and availability. The API
+returns unavailable items with `is_available=false` so the UI can keep them visible and clearly
+mark them unavailable. They are display-only; future order creation must re-check availability on
+the server and reject unavailable items. There is no menu category field or table; keep the menu
+flat unless the team approves a model change. Restaurant descriptions are presentation text derived
+from cuisine and pickup-point data; no restaurant bio or image column was added.
 
-- `frontend/app/(student)/student/restaurants/page.tsx`
+Implemented discovery page:
+
+- `frontend/app/(student)/student/home/page.tsx`
+
+Implemented restaurant menu page:
+
 - `frontend/app/(student)/student/restaurants/[restaurantId]/page.tsx`
 
-Proposed components under `frontend/components/student/`:
+Implemented discovery component under `frontend/components/student/`:
 
-- `RestaurantList` and `RestaurantCard`: show active restaurants for the signed-in campus.
-- `RestaurantDetails`: show cuisine and campus/pickup context.
-- `MenuList` and `MenuItemCard`: show item description, price, and availability.
+- `RestaurantCard`: show active restaurants for the signed-in campus.
 
-The backend must derive the student's campus from the authenticated account and filter restaurants
-by that campus. Never trust a client-supplied campus as authorization.
+The detail page currently renders restaurant and menu-item sections directly. Extracted
+`RestaurantDetails`, `MenuList`, and `MenuItemCard` components can be considered only if later
+feature work needs them; they are not current exported components.
+
+The backend must derive the student's campus from the authenticated account for future fulfilment
+context, but must not use it to filter restaurant discovery. Never trust a client-supplied campus
+as authorization.
 
 ### C. Campus slot management
 
@@ -153,7 +169,8 @@ after arrival.
 Member 1 owns student-facing read/write routes listed in
 [API ownership](API_OWNERSHIP.md): campus/restaurant/menu discovery, slot listing and participation,
 student slot creation, personal orders, simulated payment action, and own pickup credential read.
-Every new route is **NOT IMPLEMENTED** today.
+The restaurant list/detail/menu routes are implemented. All other feature routes described here
+remain **NOT IMPLEMENTED**.
 
 Implement endpoint modules/schemas under `backend/app/api/v1/endpoints/` and
 `backend/app/schemas/`; reuse `slot_service.py`, `order_service.py`, and read-only model queries.
@@ -170,8 +187,8 @@ Authorization requirements:
 
 The existing `SlotCreateRequest` contains `campus_id`; a student API should not trust a submitted
 campus. Agree whether to remove/ignore that field in a new request schema and derive campus from the
-account. `OrderRead` lacks nested items, and there are no campus/restaurant/menu/participant read
-schemas; define those in a coordinated schema change before generating OpenAPI.
+account. Restaurant/menu read schemas now exist; `OrderRead` lacks nested items, and campus/
+participant read schemas are still needed before implementing those future routes.
 
 ## 4. WebSocket work
 
@@ -216,7 +233,8 @@ Test locking/constraints against PostgreSQL, not only SQLite. Do not weaken exis
 
 ## 7. Completion criteria
 
-- A student can discover only their campus's active restaurants and available items.
+- A student can discover all active participating restaurants and their available/unavailable menu
+  items across campuses.
 - A student can create/join a valid same-campus restaurant slot and see the authoritative expiry.
 - A student can create/read only their own individual orders using server-priced items.
 - Individual payment amount and pickup display use backend responses and do not merge identities.

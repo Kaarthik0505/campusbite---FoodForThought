@@ -23,7 +23,7 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 ## Member 1 - student application
 
 - [ ] Reuse existing login, `/auth/me`, role guard, auth store, and shared workspace shell.
-- [ ] Build campus-scoped restaurant discovery and active menu-item listing.
+- [x] Build platform-wide restaurant discovery and active menu-item listing.
 - [ ] Do not invent menu categories; use a flat menu or obtain an approved schema change.
 - [ ] Build slot discovery/create/join and show the actual 30-60 minute expiry.
 - [ ] Enforce no fixed participant limit; do not add a capacity field or cap.

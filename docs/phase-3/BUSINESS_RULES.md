@@ -8,6 +8,10 @@
 
 ## 1. Core Concept
 
+Restaurant discovery is platform-wide. All participating active restaurants are visible to
+authenticated students across campuses. Campus association applies to fulfilment workflows, not
+restaurant ownership or discovery.
+
 CampusBite is a campus-based group ordering platform.
 
 Any student can create a restaurant-specific slot for their campus. Other students at the same

@@ -89,9 +89,11 @@ def test_non_development_settings_accept_valid_secrets() -> None:
         environment="staging",
         database_url=TEST_DATABASE_URL,
         secret_key=TEST_SIGNING_SECRET,
+        cors_allowed_origins=["https://campusbite.example"],
     )
 
     assert settings.secret_key == SecretStr(TEST_SIGNING_SECRET)
+    assert settings.cors_allowed_origins == ["https://campusbite.example"]
 
 
 def test_empty_non_development_secret_is_rejected_without_echoing_input() -> None:
@@ -168,6 +170,15 @@ def test_development_seed_remains_repeatable(
 
     assert db.scalar(select(func.count(Campus.id))) == 2
     assert db.scalar(select(func.count(Restaurant.id))) == 2
-    assert db.scalar(select(func.count(MenuItem.id))) == 4
+    assert db.scalar(select(func.count(MenuItem.id))) == 48
     assert db.scalar(select(func.count(User.id))) == 5
     assert db.scalar(select(func.count(Slot.id))) == 1
+    for restaurant in db.scalars(select(Restaurant)).all():
+        assert (
+            db.scalar(
+                select(func.count(MenuItem.id)).where(
+                    MenuItem.restaurant_id == restaurant.id
+                )
+            )
+            == 24
+        )

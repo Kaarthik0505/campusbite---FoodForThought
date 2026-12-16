@@ -1,6 +1,9 @@
+import type { QueryClient } from '@tanstack/react-query'
 import type {
   HealthResponse,
   LoginRequest,
+  MenuItemRead,
+  RestaurantRead,
   TokenResponse,
   UserRead,
   WebSocketTicketResponse,
@@ -78,6 +81,29 @@ export const authQueries = {
     queryFn: () => authApi.me(accessToken),
     enabled: Boolean(accessToken),
   }),
+}
+
+export const restaurantsApi = {
+  list: (accessToken: string) =>
+    apiRequest<RestaurantRead[]>('/restaurants', {}, accessToken),
+  get: (accessToken: string, restaurantId: number) =>
+    apiRequest<RestaurantRead>(`/restaurants/${restaurantId}`, {}, accessToken),
+  menu: (accessToken: string, restaurantId: number) =>
+    apiRequest<MenuItemRead[]>(`/restaurants/${restaurantId}/menu`, {}, accessToken),
+}
+
+export const restaurantQueryKeys = {
+  all: ['restaurants'] as const,
+  list: (userId: number | null | undefined) =>
+    [...restaurantQueryKeys.all, 'list', userId] as const,
+  detail: (userId: number | null, campusId: number | null, restaurantId: number) =>
+    [...restaurantQueryKeys.all, 'detail', userId, campusId, restaurantId] as const,
+  menu: (userId: number | null, campusId: number | null, restaurantId: number) =>
+    [...restaurantQueryKeys.all, 'menu', userId, campusId, restaurantId] as const,
+}
+
+export function clearRestaurantQueries(queryClient: QueryClient): void {
+  queryClient.removeQueries({ queryKey: restaurantQueryKeys.all })
 }
 
 export const healthQuery = () => apiRequest<HealthResponse>('/health')

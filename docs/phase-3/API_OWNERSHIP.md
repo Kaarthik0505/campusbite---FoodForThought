@@ -1,10 +1,9 @@
 # Phase 3 API ownership
 
-Base prefix: `/api/v1`. This page is the implementation ownership plan. Every feature endpoint in
-its tables is **NOT IMPLEMENTED**. Request and response descriptions are proposals to agree before
-coding; they are not current Pydantic schemas or server behavior. Feature owners may begin
-independent page/component work against the shared contracts now; finalize endpoint details before
-implementing or consuming the dependent API.
+Base prefix: `/api/v1`. This page is the implementation ownership plan. Routes explicitly marked
+**IMPLEMENTED** are live; other feature endpoint rows remain proposed and are not current Pydantic
+schemas or server behavior. Feature owners may begin independent page/component work against the
+shared contracts; finalize endpoint details before implementing or consuming the dependent API.
 
 The [Phase 3 Business Rules](BUSINESS_RULES.md) are authoritative for eligibility, batch membership,
 state meanings, and feature ownership. Also read the
@@ -19,6 +18,9 @@ must be confirmed before dependent endpoint details are finalized.
 | `POST /api/v1/auth/login` | Public | Returns bearer access token |
 | `GET /api/v1/auth/me` | Bearer JWT | Current user, role, campus/restaurant IDs |
 | `POST /api/v1/auth/ws-ticket` | Bearer JWT | One-use WebSocket ticket |
+| `GET /api/v1/restaurants` | Student role | Platform-wide active restaurant summaries |
+| `GET /api/v1/restaurants/{restaurant_id}` | Student role | Active platform-wide restaurant details and student campus/pickup context |
+| `GET /api/v1/restaurants/{restaurant_id}/menu` | Student role | Menu items with price and availability state |
 | `GET /api/v1/operations/health` | Operations role | Health only, not dashboard data |
 | WebSocket `/api/v1/ws?ticket=...` | One-use ticket | Authorized room subscriptions and event delivery |
 
@@ -28,12 +30,12 @@ request/response summaries and earlier proposed route names.
 
 ## Student APIs - Member 1
 
-| Proposed endpoint (NOT IMPLEMENTED) | Role | Request -> response proposal | Validation and dependencies |
+| Endpoint | Role | Request -> response | Validation and dependencies |
 |---|---|---|---|
 | `GET /api/v1/campuses` | Public or authenticated: decide | Optional active filter -> list of `{id, name, code, pickup_point_name, is_active}` | Return active campuses by default; exposure policy needs agreement |
-| `GET /api/v1/restaurants` | Student | Optional search/cuisine filters -> `{id, campus_id, name, cuisine_type, base_delivery_fee, is_active}` summaries | Derive campus from current user; restaurant must be in that campus |
-| `GET /api/v1/restaurants/{restaurant_id}` | Student | None -> same restaurant fields plus agreed pickup context | Same-campus and active check |
-| `GET /api/v1/restaurants/{restaurant_id}/menu` | Student | None -> `{id, restaurant_id, name, description, price, is_available}` items | Restaurant must be active and in student's campus; menu has no category field |
+| `GET /api/v1/restaurants` (**IMPLEMENTED**) | Student | None -> all active platform restaurants with student campus/pickup context, derived description, and available menu count | Campus comes from authenticated user for fulfilment context; missing/inactive campus returns 403 |
+| `GET /api/v1/restaurants/{restaurant_id}` (**IMPLEMENTED**) | Student | Positive ID -> active platform restaurant details and student campus/pickup context | Inactive or missing restaurants return 404 |
+| `GET /api/v1/restaurants/{restaurant_id}/menu` (**IMPLEMENTED**) | Student | Positive ID -> menu items `{id, restaurant_id, name, description, price, is_available}` | Includes unavailable items with availability state; restaurant must be active |
 | `GET /api/v1/slots` | Student | Optional restaurant/status filters -> `SlotRead` fields: ids, status, duration, starts/expires, timestamps | Derive campus from user; filter status and expiry on server |
 | `POST /api/v1/slots` | Student | Proposed `{restaurant_id, duration_minutes?, starts_at}` -> `SlotRead` | Duration 30-60/default 45; derive `campus_id` and `creator_id`; verify active same-campus restaurant; existing `SlotCreateRequest` currently includes `campus_id`, so coordinate schema adjustment |
 | `GET /api/v1/slots/{slot_id}` | Student | None -> same `SlotRead` fields | Same campus; hide unrelated campus data |
@@ -57,6 +59,14 @@ model, accepts a caller-supplied fee, and does not persist membership; it needs 
 The per-order platform/delivery fee calculation and paid-order cancellation/refund mechanics are
 **PENDING**. Member 1 also owns reward eligibility calculation/integration from finalized eligible
 members; no rewards endpoint should be invented before reward terms are approved.
+
+Batch 1 implements the three restaurant discovery reads above. `GET /restaurants` returns all active
+participating restaurants regardless of the authenticated student's campus. Restaurant discovery is
+platform-wide. `GET /restaurants/{restaurant_id}` and `/menu` return 404 for missing or inactive
+restaurants only. Campus association remains relevant to fulfilment workflows. Restaurant descriptions
+are derived from cuisine; no restaurant bio/image columns were added. Menu reads include unavailable
+items with `is_available=false`.
+Remaining Member 1 routes in this table are **NOT IMPLEMENTED**.
 
 ## Restaurant APIs - Member 2
 

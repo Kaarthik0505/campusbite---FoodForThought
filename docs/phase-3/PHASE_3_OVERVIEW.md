@@ -16,9 +16,9 @@ until a reviewed pull request adds it.
 | Authentication | Password login, bearer JWT, current-user endpoint, server-side role guard |
 | Domain services | Slot create/join, individual order creation, batch finalization, legacy fee splitting, pickup verification |
 | Database | Eleven tables; revision `6d37725dbbfa` is the current Phase 1 head |
-| Frontend | Next App Router, login, guarded placeholder workspaces for the three roles, shared API and WebSocket clients |
+| Frontend | Next App Router, login, shared API/WebSocket clients, student restaurant discovery and menu pages, guarded restaurant/operations workspaces |
 | Real-time | One-use WebSocket tickets, subscription authorization, event envelope and constants, in-memory connection manager |
-| Feature APIs and screens | Not implemented; Phase 3 work |
+| Phase 3 feature work | Member 1 restaurant discovery/list/detail/menu reads are implemented; slots, orders, payment, batch, restaurant operations, delivery, and pickup workflows remain unimplemented |
 
 The [repository README](../../README.md), [system overview](../architecture/SYSTEM_OVERVIEW.md),
 [API contract](../../contracts/api/API_CONTRACT.md), and
@@ -90,11 +90,14 @@ All paths below are implemented under the `/api/v1` prefix:
 | `POST /api/v1/auth/login` | Public | Checks email/password and returns a JWT |
 | `GET /api/v1/auth/me` | Bearer JWT | Returns the signed-in user's profile and role |
 | `POST /api/v1/auth/ws-ticket` | Bearer JWT | Issues a single-use ticket, valid for 30 seconds |
+| `GET /api/v1/restaurants` | Student role | Lists all active participating restaurants across campuses |
+| `GET /api/v1/restaurants/{restaurant_id}` | Student role | Reads active platform-wide restaurant details |
+| `GET /api/v1/restaurants/{restaurant_id}/menu` | Student role | Reads menu items with availability state |
 | `GET /api/v1/operations/health` | Operations role | Role-protected health check only |
 
 The WebSocket transport is `/api/v1/ws?ticket=...`; it is not an HTTP REST endpoint. The only
-operations HTTP route is the health check. Restaurant listings, slots, orders, batch workflows,
-delivery workflows, and pickup HTTP routes are not implemented. Proposed routes are in
+operations HTTP route is the health check. Restaurant dashboard, slots, orders, batch workflows,
+delivery workflows, and pickup HTTP routes are not implemented. Remaining proposed routes are in
 [API ownership](API_OWNERSHIP.md).
 
 ### Authentication and roles

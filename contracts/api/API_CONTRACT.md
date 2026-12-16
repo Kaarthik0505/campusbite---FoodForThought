@@ -20,6 +20,16 @@ route below is not implemented merely because its behavior has been agreed.
 | `GET /health` | None | None | `{ "status": "ok", "database": "ok" }` | `503` database unavailable |
 | `POST /auth/login` | None | `LoginRequest`: `email`, `password` | `TokenResponse`: `access_token`, `token_type` | `401` invalid credentials; `422` invalid body |
 | `GET /auth/me` | Bearer JWT | None | `UserRead`: `id`, timestamps, `email`, `full_name`, `role`, nullable `campus_id`, nullable `restaurant_id` | `401` missing/invalid/expired token or deleted account |
+| `GET /restaurants` | Bearer JWT, `STUDENT` role | None | `RestaurantRead[]`: all active participating restaurants, with `id`, `campus_id`, `name`, `cuisine_type`, `base_delivery_fee` (decimal string), `is_active`, the student's campus and pickup context, derived `description`, `available_menu_item_count` | `401` missing/invalid token; `403` wrong role, missing/inactive student campus |
+| `GET /restaurants/{restaurant_id}` | Bearer JWT, `STUDENT` role | Positive restaurant ID | One active platform-wide `RestaurantRead` with the student's campus/pickup context | `401` missing/invalid token; `403` wrong role or unavailable student campus; `404` inactive or missing restaurant |
+| `GET /restaurants/{restaurant_id}/menu` | Bearer JWT, `STUDENT` role | Positive restaurant ID | `MenuItemRead[]`: `id`, `restaurant_id`, `name`, nullable `description`, `price` (decimal string), `is_available`; unavailable items remain visible with `is_available=false` and are display-only | `401` missing/invalid token; `403` wrong role or unavailable student campus; `404` inactive or missing restaurant |
+
+Restaurant discovery is platform-wide. All participating active restaurants are visible to
+authenticated students across campuses. Campus association applies to fulfilment workflows, not
+restaurant ownership or discovery.
+
+Unavailable menu items are returned for display but must not be selectable. Future order-creation
+APIs must re-check `is_available` on the server and reject unavailable items.
 | `POST /auth/ws-ticket` | Bearer JWT | None | `{ "ticket": "<opaque-one-time-ticket>", "expires_in": 30 }` | `401` missing/invalid/expired token |
 | `GET /operations/health` | Bearer JWT, `OPERATIONS` role | None | `{ "status": "ok" }` | `401` missing/invalid token; `403` wrong role |
 | WebSocket `/ws` | One-time ticket, see WS contract | Subscription/control messages | Connection control frames and typed event envelopes | Close `4401` invalid ticket, `4403` unsupported user association; subscription errors stay on socket |
@@ -42,8 +52,6 @@ implemented behavior.
 | Proposed method and path | Role | Intent | Proposed request/response |
 |---|---|---|---|
 | `GET /campuses` | Public or authenticated (decision pending) | List active campuses and central pickup point names | Query filters/pagination TBD; returns campus summaries |
-| `GET /restaurants` | Student | List active restaurants for the authenticated student's campus | Optional cuisine/search filters; returns restaurant summaries |
-| `GET /restaurants/{restaurant_id}/menu` | Student | Read available items for an in-campus restaurant | Returns menu-item summaries and current prices |
 | `GET /slots` | Student | Discover open, unexpired slots for the student's campus | Filter by restaurant; returns slot summaries |
 | `POST /slots` | Student | Create a restaurant/campus slot | Body carries `restaurant_id`, `duration_minutes` (30–60, default 45), `starts_at`; campus/creator come from authenticated user; returns slot |
 | `POST /slots/{slot_id}/participants` | Student | Join a same-campus open slot | No user id accepted from client; returns participant/slot summary; duplicate join is conflict |
@@ -62,6 +70,11 @@ selects successfully paid eligible orders at slot closure and persists their exa
 student pays their full individual amount; delivery fees are not shared. The current service accepts
 a caller-supplied delivery charge and does not persist membership. The full per-order delivery and
 platform fee composition, payment persistence, and refund mechanics remain pending.
+Restaurant list, detail, and menu read endpoints are implemented for the authenticated student's
+active campus. Restaurant descriptions are derived from existing cuisine and pickup-point data;
+the database does not store a restaurant bio or image. Menu responses include each item's
+availability state. The student discovery UI uses local illustrative assets rather than claiming
+real restaurant photography.
 No reward endpoint is proposed yet: Member 1's reward eligibility uses finalized paid eligible
 orders, but tiers, values, redemption, credit timing, persistence, and integration interface remain
 pending in the Business Rules.
