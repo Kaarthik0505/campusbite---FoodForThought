@@ -1525,6 +1525,18 @@
             "type": "integer",
             "exclusiveMinimum": 0.0,
             "title": "Quantity"
+          },
+          "special_instructions": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Special Instructions"
           }
         },
         "type": "object",
@@ -1566,6 +1578,17 @@
             "type": "integer",
             "title": "Quantity"
           },
+          "special_instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Special Instructions"
+          },
           "unit_price": {
             "type": "string",
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
@@ -1586,6 +1609,7 @@
           "menu_item_id",
           "menu_item_name",
           "quantity",
+          "special_instructions",
           "unit_price",
           "line_total"
         ],

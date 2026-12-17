@@ -14,8 +14,10 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
 from app.models.enums import (
+    BatchStatus,
     OrderStatus,
     PaymentAttemptStatus,
     PaymentAttemptType,
@@ -802,3 +804,30 @@ def test_payment_attempt_history_blocks_e4_downgrade_without_data_loss(
             "AND column_name = 'request_fingerprint'"
         )
     ).scalar_one() == 1
+
+
+def test_batch_membership_migration_downgrade_guard_preserves_history(db: Session) -> None:
+    order = _seed_order(db)
+    batch = DeliveryBatch(
+        slot_id=order.slot_id,
+        campus_id=order.campus_id,
+        restaurant_id=order.restaurant_id,
+        status=BatchStatus.CREATED,
+        total_delivery_charge=Decimal("10.00"),
+    )
+    db.add(batch)
+    db.flush()
+    order.batch_id = batch.id
+    db.commit()
+
+    with pytest.raises(RuntimeError, match="finalized order membership exists"):
+        _run_revision(
+            db,
+            "h7b3c9d1e4f6_finalize_slot_batches.py",
+            "h7_batch_membership_migration",
+            "downgrade",
+        )
+
+    db.rollback()
+    assert db.scalar(select(Order.batch_id).where(Order.id == order.id)) == batch.id
+    assert db.execute(text("SELECT batch_id FROM slot_event_outbox LIMIT 0")).all() == []

@@ -349,6 +349,8 @@ export interface components {
             menu_item_id: number;
             /** Quantity */
             quantity: number;
+            /** Special Instructions */
+            special_instructions?: string | null;
         };
         /** OrderItemRead */
         OrderItemRead: {
@@ -372,6 +374,8 @@ export interface components {
             menu_item_name: string;
             /** Quantity */
             quantity: number;
+            /** Special Instructions */
+            special_instructions: string | null;
             /** Unit Price */
             unit_price: string;
             /** Line Total */

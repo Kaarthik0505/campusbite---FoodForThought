@@ -1,9 +1,10 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from threading import Barrier, Event
 from typing import cast
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,10 +16,20 @@ from starlette.websockets import WebSocket
 from app.core.security import create_access_token
 from app.main import app
 from app.models.campus import Campus
-from app.models.enums import Role, SlotStatus
+from app.models.enums import (
+    OrderStatus,
+    PaymentAttemptStatus,
+    PaymentAttemptType,
+    PaymentStatus,
+    Role,
+    SlotStatus,
+)
+from app.models.order import Order
+from app.models.payment import PaymentAttempt
 from app.models.restaurant import Restaurant
 from app.models.slot import Slot, SlotEventOutbox, SlotParticipant, SlotReminder
 from app.models.user import User
+from app.services.batch_service import finalize_batch
 from app.services.slot_event_outbox import (
     claim_pending_events,
     dispatch_pending_events,
@@ -99,7 +110,7 @@ def _create_slot_fixture(
 
 
 def test_scheduler_delivers_private_reminder_without_slots_request(db: Session) -> None:
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     slot, participant, campus = _create_slot_fixture(
         db,
         now=now,
@@ -172,11 +183,104 @@ def test_scheduler_delivers_private_reminder_without_slots_request(db: Session) 
     ) == 1
 
 
+def test_batch_created_outbox_routes_only_authorized_batch_scopes(db: Session) -> None:
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
+    slot, participant, campus = _create_slot_fixture(
+        db,
+        now=now,
+        expires_in=timedelta(minutes=1),
+    )
+    order = Order(
+        slot_id=slot.id,
+        user_id=participant.id,
+        restaurant_id=slot.restaurant_id,
+        campus_id=slot.campus_id,
+        status=OrderStatus.CONFIRMED,
+        payment_status=PaymentStatus.PAID,
+        items_subtotal=Decimal("10.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
+        total_amount=Decimal("10.00"),
+    )
+    db.add(order)
+    db.flush()
+    db.add(
+        PaymentAttempt(
+            order_id=order.id,
+            attempt_type=PaymentAttemptType.PAYMENT,
+            amount=order.total_amount,
+            status=PaymentAttemptStatus.SUCCEEDED,
+            idempotency_key=uuid4(),
+            request_fingerprint="0" * 64,
+            simulation_reference=f"sim_{uuid4().hex}",
+            completed_at=now,
+        )
+    )
+    db.commit()
+    batch = finalize_batch(
+        db,
+        slot_id=slot.id,
+        now=slot.expires_at + timedelta(seconds=1),
+    )
+    assert batch is not None
+
+    other_campus = Campus(
+        name="Unrelated Campus",
+        code=f"UNRELATED-{uuid4().hex[:8]}",
+        pickup_point_name="Other Gate",
+        is_active=True,
+    )
+    db.add(other_campus)
+    db.commit()
+
+    session_factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+    socket_manager = ConnectionManager()
+    batch_socket = FakeSocket()
+    restaurant_socket = FakeSocket()
+    campus_socket = FakeSocket()
+    unrelated_socket = FakeSocket()
+    _register_socket(socket_manager, ("batch", str(batch.id)), batch_socket)
+    _register_socket(socket_manager, ("restaurant", str(slot.restaurant_id)), restaurant_socket)
+    _register_socket(socket_manager, ("campus", str(campus.id)), campus_socket)
+    _register_socket(socket_manager, ("campus", str(other_campus.id)), unrelated_socket)
+
+    delivered = asyncio.run(
+        dispatch_pending_events(
+            session_factory,
+            worker_id="batch-created-worker",
+            connection_manager=socket_manager,
+            now=slot.expires_at + timedelta(seconds=2),
+        )
+    )
+
+    created_messages = [
+        message
+        for socket in (batch_socket, restaurant_socket, campus_socket)
+        for message in socket.messages
+        if message["event_type"] == "batch.created"
+    ]
+    assert delivered >= 1
+    assert len(created_messages) == 3
+    assert {message["entity_id"] for message in created_messages} == {str(batch.id)}
+    assert all(
+        message["payload"]
+        == {
+            "slot_id": slot.id,
+            "campus_id": campus.id,
+            "restaurant_id": slot.restaurant_id,
+            "eligible_order_count": 1,
+        }
+        for message in created_messages
+    )
+    assert unrelated_socket.messages == []
+    assert order.batch_id == batch.id
+
+
 def test_reminder_timestamp_defaults_cover_sql_inserts_and_orm_updates(db: Session) -> None:
     if db.bind.dialect.name != "postgresql":
         pytest.skip("Reminder timestamp database defaults are validated on PostgreSQL")
 
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     slot, participant, _ = _create_slot_fixture(
         db,
         now=now,
@@ -224,7 +328,7 @@ def test_reminder_timestamp_defaults_cover_sql_inserts_and_orm_updates(db: Sessi
 
 
 def test_reminders_skip_outside_window_left_and_expired_participants(db: Session) -> None:
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     outside_slot, _, _ = _create_slot_fixture(
         db,
         now=now,
@@ -257,7 +361,7 @@ def test_reminders_skip_outside_window_left_and_expired_participants(db: Session
 
 
 def test_expiration_is_committed_and_queued_once(db: Session) -> None:
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     slot, _, campus = _create_slot_fixture(
         db,
         now=now,
@@ -300,7 +404,7 @@ def test_expiration_is_committed_and_queued_once(db: Session) -> None:
 def test_slot_expiration_does_not_leak_across_campuses_via_restaurant_room(
     db: Session,
 ) -> None:
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     north = Campus(
         name="North Campus",
         code="NORTH-ROOM-ISOLATION",
@@ -368,7 +472,7 @@ def test_slot_expiration_does_not_leak_across_campuses_via_restaurant_room(
 
 
 def test_integrity_error_rolls_back_reminder_and_outbox(db: Session, monkeypatch) -> None:
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     _create_slot_fixture(db, now=now, expires_in=timedelta(minutes=8))
 
     def fail_commit() -> None:
@@ -384,7 +488,7 @@ def test_integrity_error_rolls_back_reminder_and_outbox(db: Session, monkeypatch
 
 
 def test_integrity_error_rolls_back_expiration_and_outbox(db: Session, monkeypatch) -> None:
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     slot, _, _ = _create_slot_fixture(
         db,
         now=now,
@@ -411,7 +515,7 @@ def test_integrity_error_rolls_back_expiration_and_outbox(db: Session, monkeypat
 
 
 def test_failed_dispatch_is_retryable_with_stable_event_id(db: Session) -> None:
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     slot, participant, _ = _create_slot_fixture(
         db,
         now=now,
@@ -447,7 +551,7 @@ def test_failed_dispatch_is_retryable_with_stable_event_id(db: Session) -> None:
     assert outbox.claimed_by is None
     next_attempt_at = outbox.next_attempt_at
     if next_attempt_at.tzinfo is None:
-        next_attempt_at = next_attempt_at.replace(tzinfo=timezone.utc)
+        next_attempt_at = next_attempt_at.replace(tzinfo=UTC)
     assert next_attempt_at == now + timedelta(seconds=2)
     assert outbox.event_id == original_event_id
 
@@ -472,7 +576,7 @@ def test_postgres_workers_do_not_claim_the_same_outbox_event(db: Session) -> Non
     if db.bind.dialect.name != "postgresql":
         pytest.skip("Concurrent outbox claiming requires PostgreSQL row locks")
 
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     _, participant, _ = _create_slot_fixture(
         db,
         now=now,
@@ -503,7 +607,7 @@ def test_postgres_simultaneous_reminder_processors_create_one_logical_event(db: 
     if db.bind.dialect.name != "postgresql":
         pytest.skip("Concurrent reminder processing requires PostgreSQL row locks")
 
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     slot, participant, _ = _create_slot_fixture(
         db,
         now=now,
@@ -540,7 +644,7 @@ def test_postgres_concurrent_join_keeps_one_active_membership(db: Session) -> No
     if db.bind.dialect.name != "postgresql":
         pytest.skip("Concurrent membership requires PostgreSQL row locks")
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     slot, creator, _ = _create_slot_fixture(
         db,
         now=now,
@@ -590,7 +694,7 @@ def test_postgres_concurrent_leave_blocks_reminder_processing(db: Session) -> No
     if db.bind.dialect.name != "postgresql":
         pytest.skip("Concurrent slot locking requires PostgreSQL row locks")
 
-    now = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     slot, participant, _ = _create_slot_fixture(
         db,
         now=now,

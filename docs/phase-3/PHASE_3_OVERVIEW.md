@@ -13,11 +13,11 @@ This overview distinguishes the implemented student workflows from remaining pro
 |---|---|
 | Backend | FastAPI app, Pydantic v2 schemas, role dependency, SQLAlchemy 2 models, PostgreSQL 16, Alembic |
 | Authentication | Password login, bearer JWT, current-user endpoint, server-side role guard |
-| Domain services | Slot create/join, server-priced individual order creation, incomplete legacy batch finalization, pickup verification |
-| Database | Development database was observed at `b7d5f3a2c841`; repository migration head is `f5a1d9e7c432`; newer revisions are not assumed applied to development |
+| Domain services | Slot create/join/expiry, server-priced individual order creation, atomic slot finalization with permanent membership, pickup verification |
+| Database | Repository migration head is `h7b3c9d1e4f6`; the shared development database revision is not asserted here |
 | Frontend | Next App Router, login, shared API/WebSocket clients, student restaurant discovery/menu, campus slots, cart/order submission and order history/detail pages, guarded restaurant/operations workspaces |
-| Real-time | One-use WebSocket tickets, subscription authorization, in-memory connection manager; slot expiry/reminders use a PostgreSQL outbox |
-| Phase 3 feature work | Member 1 Batch 1/2 workflows and Batch 3A orders plus Batch 3B simulated payment/refunds are implemented in code; Batch 3C membership/finalization, restaurant operations, delivery, and pickup workflows remain unimplemented |
+| Real-time | One-use WebSocket tickets, subscription authorization, in-memory connection manager; slot expiry/reminders and `batch.created` use a PostgreSQL outbox |
+| Phase 3 feature work | Member 1 Batch 1/2, Batch 3A orders, Batch 3B simulated payment/refunds, and Batch 3C finalization/membership are implemented in code; restaurant operations and delivery workflows remain unimplemented |
 
 The [repository README](../../README.md), [system overview](../architecture/SYSTEM_OVERVIEW.md),
 [API contract](../../contracts/api/API_CONTRACT.md), and
@@ -32,9 +32,8 @@ application and mounts the versioned router at `/api/v1`. SQLAlchemy models are 
 `backend/app/models/`; Alembic history is in `backend/alembic/`. PostgreSQL is the source of truth
 for persistent state. The Compose database uses PostgreSQL 16.
 
-The table below summarizes repository application models. The development database is separately
-observed at `b7d5f3a2c841`; do not infer that repository migrations `d3c7b9a2e615`,
-`e4b8c6d1a930`, or `f5a1d9e7c432` have been applied there. The
+The table below summarizes repository application models. The development database was separately
+observed at `b7d5f3a2c841`; do not infer that current repository migrations have been applied there. The
 [ER diagram](../database/ER_DIAGRAM.md) documents the repository model target.
 
 | Table | Purpose |
@@ -46,11 +45,11 @@ observed at `b7d5f3a2c841`; do not infer that repository migrations `d3c7b9a2e61
 | `slots` | A campus-and-restaurant-specific group window and lifecycle |
 | `slot_participants` | Student participation history, including join and leave times |
 | `slot_reminders` | One persisted reminder per slot participant |
-| `slot_event_outbox` | Retryable slot expiry and reminder events |
-| `orders` | One student's order, payment state, per-order fee breakdown, totals, and lifecycle |
-| `order_items` | Menu item, name/price snapshots, quantity, and line total for one order |
+| `slot_event_outbox` | Retryable slot expiry, reminder, and batch-created events |
+| `orders` | One student's order, payment state, permanent nullable batch membership, per-order fee breakdown, totals, and lifecycle |
+| `order_items` | Menu item, name/price snapshots, quantity, optional special instructions, and line total for one order |
 | `payment_attempts` | Immutable individual simulated payment/refund attempts with retry/idempotency history |
-| `delivery_batches` | One consolidated batch per slot and its delivery charge/status |
+| `delivery_batches` | One consolidated batch per slot with permanent individual-order membership and lifecycle |
 | `delivery_assignments` | Simulated partner details and assignment/dispatched/arrival timestamps |
 | `pickup_records` | One OTP/QR record and collection state for one order |
 
@@ -76,9 +75,9 @@ Services are reusable backend functions, not HTTP endpoints. Existing service fi
   not initiate payment.
 - `backend/app/services/payment_service.py`: Batch 3B derives every simulated payment/refund amount
   from the persisted order, records immutable attempts, and serializes against slot closure.
-- `backend/app/services/batch_service.py`: the existing finalizer remains incomplete: it does not
-  persist exact order membership or coordinate slot closure. Batch 3C replaces it with the
-  membership-based workflow; it must not infer batch contents from slot-wide orders.
+- `backend/app/services/batch_service.py`: Batch 3C locks slot → orders → payment attempts, checks
+  successful persisted payment and refund history, persists exact membership, submits one batch,
+  and inserts transactional outbox events. Empty eligible sets expire without a batch.
 - `backend/app/services/pickup_service.py`: `verify_pickup` requires exactly one credential,
   matches it to the specified order after both order and batch have arrived, and prevents repeat
   collection.

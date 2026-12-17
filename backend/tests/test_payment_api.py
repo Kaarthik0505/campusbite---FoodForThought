@@ -32,7 +32,7 @@ from app.models.user import User
 from app.services.batch_service import finalize_batch
 from app.services.order_service import create_order
 from app.services.payment_service import PaymentSimulator, cancel_order, initiate_payment
-from app.services.slot_service import create_slot, leave_slot
+from app.services.slot_service import create_slot, join_slot, leave_slot
 
 
 def payment_context(db: Session) -> tuple[Slot, User, User, MenuItem]:
@@ -417,18 +417,51 @@ def test_paid_order_requires_successful_full_refund_before_cancellation(
 
 
 def test_finalizer_excludes_unpaid_and_refunded_orders(db: Session) -> None:
-    slot, student, _, item = payment_context(db)
-    order = create_payment_order(db, slot, student, item)
-    for status, payment_status in (
-        (OrderStatus.PENDING_PAYMENT, PaymentStatus.PENDING),
-        (OrderStatus.CANCELLED, PaymentStatus.REFUNDED),
-    ):
-        order.status = status
-        order.payment_status = payment_status
-        db.commit()
-        with pytest.raises(DomainError, match="requires at least one"):
-            finalize_batch(db, slot_id=slot.id, total_delivery_charge=Decimal("18.25"))
-        assert db.scalar(select(DeliveryBatch.id).where(DeliveryBatch.slot_id == slot.id)) is None
+    slot, student, other_student, item = payment_context(db)
+    unpaid_order = create_payment_order(db, slot, student, item)
+    join_slot(db, slot_id=slot.id, user_id=other_student.id)
+    refunded_order = create_payment_order(db, slot, other_student, item)
+    refunded_order.status = OrderStatus.CANCELLED
+    refunded_order.payment_status = PaymentStatus.REFUNDED
+    db.add_all(
+        [
+            PaymentAttempt(
+                order_id=refunded_order.id,
+                attempt_type=PaymentAttemptType.PAYMENT,
+                amount=refunded_order.total_amount,
+                status=PaymentAttemptStatus.SUCCEEDED,
+                idempotency_key=uuid4(),
+                request_fingerprint="0" * 64,
+                simulation_reference=f"sim_{uuid4().hex}",
+                completed_at=datetime.now(UTC),
+            ),
+            PaymentAttempt(
+                order_id=refunded_order.id,
+                attempt_type=PaymentAttemptType.REFUND,
+                amount=refunded_order.total_amount,
+                status=PaymentAttemptStatus.SUCCEEDED,
+                idempotency_key=uuid4(),
+                request_fingerprint="1" * 64,
+                simulation_reference=f"sim_{uuid4().hex}",
+                completed_at=datetime.now(UTC),
+            ),
+        ]
+    )
+    db.commit()
+
+    batch = finalize_batch(
+        db,
+        slot_id=slot.id,
+        now=slot.expires_at + timedelta(seconds=1),
+    )
+
+    db.refresh(unpaid_order)
+    db.refresh(refunded_order)
+    assert batch is None
+    assert unpaid_order.batch_id is None
+    assert refunded_order.batch_id is None
+    assert db.get(Slot, slot.id).status == SlotStatus.EXPIRED
+    assert db.scalar(select(DeliveryBatch.id).where(DeliveryBatch.slot_id == slot.id)) is None
 
 
 def test_postgres_concurrent_payment_cannot_create_two_successes(
@@ -776,8 +809,9 @@ def test_postgres_slot_finalization_serializes_with_payment(
             batch = finalize_batch(
                 session,
                 slot_id=slot.id,
-                total_delivery_charge=Decimal("18.25"),
+                now=slot.expires_at + timedelta(seconds=1),
             )
+            assert batch is not None
             return batch.id
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -793,4 +827,5 @@ def test_postgres_slot_finalization_serializes_with_payment(
     db.expire_all()
     assert db.get(Slot, slot.id).status == SlotStatus.LOCKED
     assert db.get(Order, order.id).payment_status == PaymentStatus.PAID
-    assert db.get(DeliveryBatch, batch_id).status == BatchStatus.CREATED
+    assert db.get(Order, order.id).batch_id == batch_id
+    assert db.get(DeliveryBatch, batch_id).status == BatchStatus.SUBMITTED

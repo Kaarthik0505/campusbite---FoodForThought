@@ -1,24 +1,32 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    JSON,
     CheckConstraint,
     DateTime,
-    Enum as SqlEnum,
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
     UniqueConstraint,
     Uuid,
     text,
 )
+from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.enums import SlotStatus
 from app.models.mixins import TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.batch import DeliveryBatch
+    from app.models.campus import Campus
+    from app.models.order import Order
+    from app.models.restaurant import Restaurant
+    from app.models.user import User
 
 
 class Slot(TimestampMixin, Base):
@@ -59,7 +67,10 @@ class Slot(TimestampMixin, Base):
 
     campus: Mapped["Campus"] = relationship(back_populates="slots")
     restaurant: Mapped["Restaurant"] = relationship(back_populates="slots")
-    creator: Mapped["User"] = relationship(back_populates="slots_created", foreign_keys=[creator_id])
+    creator: Mapped["User"] = relationship(
+        back_populates="slots_created",
+        foreign_keys=[creator_id],
+    )
     participants: Mapped[list["SlotParticipant"]] = relationship(back_populates="slot")
     orders: Mapped[list["Order"]] = relationship(
         back_populates="slot",
@@ -134,6 +145,10 @@ class SlotEventOutbox(TimestampMixin, Base):
     slot_id: Mapped[int] = mapped_column(ForeignKey("slots.id"), nullable=False, index=True)
     campus_id: Mapped[int] = mapped_column(ForeignKey("campuses.id"), nullable=False)
     restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"), nullable=False)
+    batch_id: Mapped[int | None] = mapped_column(
+        ForeignKey("delivery_batches.id", ondelete="RESTRICT"),
+        index=True,
+    )
     target_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     attempt_count: Mapped[int] = mapped_column(
         Integer,

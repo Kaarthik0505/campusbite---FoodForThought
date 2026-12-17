@@ -11,8 +11,8 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 - [ ] Read API, database, and WebSocket ownership plans.
 - [ ] Read the shared implementation contract; proceed with feature-owned work while respecting
       pending decisions and coordinating shared files.
-- [ ] Use `develop` as integration and `main` as stable; create `feature/student-app`,
-      `feature/restaurant-dashboard`, or `feature/operations-dashboard` from latest `develop`.
+- [ ] Use `main` as the sole integration branch. Do not create or use `develop`; base feature work
+      on the agreed current `main` baseline.
 - [ ] Copy `.env.example` to a local `.env`; keep secrets local and development-only.
 - [ ] Validate Compose configuration and confirm all ports are loopback-bound.
 - [ ] Apply migrations to the local development database.

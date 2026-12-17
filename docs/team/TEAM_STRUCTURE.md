@@ -17,10 +17,10 @@ The team assigns one named author for each shared change; a separate `feature/sh
 is not required. Feature owners propose shared-file changes rather than independently redefining the
 same model or status enum.
 
-The `develop` branch is the integration point and `main` is the stable branch. Feature work starts
-from the latest `develop` and reaches it through reviewed PRs:
-`feature/student-app`, `feature/restaurant-dashboard`, and
-`feature/operations-dashboard`. These names define code ownership, not separate services. See
+`main` is the sole integration branch. Feature work starts from the agreed current `main` baseline
+and reaches it through reviewed PRs. The current Batch 3C implementation is on
+`feature/student-batch-finalization`; do not create or use `develop` or merge stale feature branches.
+Feature branch names define code ownership, not separate services. See
 [CONTRIBUTING.md](../../CONTRIBUTING.md) for branch and migration procedures.
 
 ## Collaboration cadence
