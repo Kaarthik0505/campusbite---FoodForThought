@@ -1,7 +1,8 @@
 # Member 2: restaurant dashboard guide
 
-Member 2 owns the restaurant-side batch queue and preparation workflow. All work described here is
-proposed Phase 3 work and is **NOT IMPLEMENTED** unless called out as existing.
+Member 2 owns the restaurant-side batch queue and preparation workflow. The Batch 3C shared backend
+now provides submitted batches and immutable `orders.batch_id` membership; restaurant APIs and UI
+remain **NOT IMPLEMENTED** unless called out as existing.
 The [Business Rules](BUSINESS_RULES.md) are authoritative: a restaurant acknowledges valid submitted
 batches and cannot reject finalized batches.
 The [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) defines finalized member
@@ -15,10 +16,10 @@ queries, `batch.created`, and the `READY`-to-operations handoff.
   `OrderItem`, `MenuItem`, and their relationships exist.
 - `BatchStatus` includes `CREATED`, `SUBMITTED`, `ACCEPTED`, `PREPARING`, `READY`, `ASSIGNED`,
   `DISPATCHED`, `ARRIVED`, `COMPLETED`, and `CANCELLED`.
-- Batch 3A implements server-priced individual orders and Batch 3B adds payment attempt history.
-  The development database is still observed at `b7d5f3a2c841`; newer repository migrations are
-  not assumed applied. The existing finalizer does not persist permanent order membership; Member 2
-  must wait for Batch 3C and query only `orders.batch_id` members.
+- Batch 3A implements server-priced individual orders, Batch 3B adds payment attempt history, and
+  Batch 3C persists finalized membership through nullable `orders.batch_id`. The repository
+  migration head is `h7b3c9d1e4f6`; the shared development database revision is not asserted here.
+  Member 2 must query only `orders.batch_id` members.
 - Batch 3B records individual simulated payment/refund attempts. Only non-cancelled orders with
   `payment_status=PAID` are eligible for finalization; pending/failed attempts, refunded orders, and
   cancelled orders are not. Member 2 does not initiate or modify payment attempts.
@@ -193,9 +194,8 @@ and ownership behavior.
 
 ## 9. Branch, shared files, and known corrections
 
-Work on `feature/restaurant-dashboard`, based on latest `develop`; `develop` is the integration
-branch and `main` is stable. If `develop` does not exist, ask the project lead to establish it from
-the selected stable baseline before branching. Member 2 owns the restaurant dashboard route group
+Work on the team-approved restaurant feature branch based on `main`; `main` is the sole integration
+branch. Do not create or use `develop`. Member 2 owns the restaurant dashboard route group
 and restaurant endpoint/service modules: batch list/detail, acknowledgement, preparation, and READY.
 Consume Member 1's `batch.created`; publish restaurant acknowledgement/preparation/readiness events
 after commit. Reuse the existing `api/client.ts`, auth store, `RoleGuard`, common workspace

@@ -17,7 +17,7 @@ from app.schemas.payment import (
     PaymentAttemptRead,
     PaymentOperationRequest,
 )
-from app.services.order_service import create_order
+from app.services.order_service import OrderItemSelection, create_order
 from app.services.payment_service import (
     cancel_order,
     initiate_payment,
@@ -51,7 +51,14 @@ def create_order_endpoint(
         db,
         slot_id=request.slot_id,
         user_id=current_user.id,
-        items=[(item.menu_item_id, item.quantity) for item in request.items],
+        items=[
+            OrderItemSelection(
+                menu_item_id=item.menu_item_id,
+                quantity=item.quantity,
+                special_instructions=item.special_instructions,
+            )
+            for item in request.items
+        ],
     )
 
 

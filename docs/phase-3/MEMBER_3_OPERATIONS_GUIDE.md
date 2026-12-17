@@ -1,7 +1,8 @@
 # Member 3: operations dashboard guide
 
 Member 3 owns the operations view, simulated delivery assignment/dispatch/arrival, and pickup
-verification. Every feature described here is proposed Phase 3 work and is **NOT IMPLEMENTED**.
+verification. Batch 3C now provides submitted batches and immutable `orders.batch_id` membership;
+operations APIs and UI remain **NOT IMPLEMENTED** unless called out as existing.
 Follow the [authoritative Business Rules](BUSINESS_RULES.md): operations receives only submitted,
 permanently finalized batches that the restaurant has marked `READY`.
 Use the [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) for finalized membership,
@@ -14,10 +15,10 @@ the `READY` handoff, and event boundaries.
 - The placeholder page is
   [`frontend/app/(operations)/operations/dashboard/page.tsx`](../../frontend/app/(operations)/operations/dashboard/page.tsx).
 - Existing models are `DeliveryBatch`, `DeliveryAssignment`, `Order`, `PickupRecord`, and `Campus`.
-- Batch 3A introduces per-order fees and item snapshots and Batch 3B adds payment attempt history.
-  The development database is still observed at `b7d5f3a2c841`; newer repository migrations are
-  not assumed applied. Batch 3C must persist exact batch membership before operations queries
-  consume batches.
+- Batch 3A introduces per-order fees and item snapshots, Batch 3B adds payment attempt history, and
+  Batch 3C persists exact membership in nullable `orders.batch_id`. The repository migration head is
+  `h7b3c9d1e4f6`; the shared development database revision is not asserted here. Operations queries
+  must consume only this permanent membership.
 - Batch 3B persists individual simulated payment/refund attempts. Only non-cancelled orders with
   `payment_status=PAID` qualify for Batch 3C; pending/failed payment attempts, refunded orders, and
   cancelled orders remain ineligible. Operations does not initiate or mutate payment attempts.
@@ -187,9 +188,8 @@ PostgreSQL.
 
 ## 9. Branch and shared-file boundary
 
-Work on `feature/operations-dashboard`, based on latest `develop`; `develop` is the integration
-branch and `main` is stable. If `develop` does not exist, ask the project lead to establish it from
-the selected stable baseline before branching. Member 3 owns the operations route group, operational
+Work on the team-approved operations feature branch based on `main`; `main` is the sole integration
+branch. Do not create or use `develop`. Member 3 owns the operations route group, operational
 queues, simulated assignment/dispatch/arrival, pickup verification, and their post-commit events.
 Consume restaurant `batch.ready` and only the authorized batch/campus/order events needed by
 operations. Reuse the existing `api/client.ts`, auth store, `RoleGuard`, common workspace components,

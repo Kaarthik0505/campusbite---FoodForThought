@@ -9,12 +9,12 @@ details gate only dependent behavior.
 
 ## Branch workflow
 
-Use `develop` as the integration branch, `main` as stable, and the feature branches
-`feature/student-app`, `feature/restaurant-dashboard`, and `feature/operations-dashboard`. These
-instructions do not create or claim the branches exist. A separate shared-backend branch is not
-required; assign a named author for each shared contract/model/migration change.
+Use `main` as the sole integration branch. Batch 3C is implemented on
+`feature/student-batch-finalization`; do not create or use `develop` or merge stale feature branches.
+A separate shared-backend branch is not required; assign a named author for each shared
+contract/model/migration change.
 
-1. Start a feature branch from the agreed, up-to-date integration branch.
+1. Start a feature branch from the agreed, up-to-date `main` branch.
 2. Keep commits scoped to the owned feature files.
 3. Sync from the integration branch regularly using the team's agreed merge/rebase policy.
 4. Open a pull request early when a shared API, model, event, or router change is needed; do not
@@ -44,7 +44,8 @@ contract and test both workflows.
 ### Migration conflicts
 
 - Never edit an already-applied migration.
-- Batch 3C adds nullable `orders.batch_id` with slot/campus/restaurant consistency; queries must
+- Batch 3C migration `h7b3c9d1e4f6` adds nullable `orders.batch_id` with
+  slot/campus/restaurant consistency and PostgreSQL membership immutability protection. Queries must
   consume that permanent membership. Never backfill legacy membership by assigning every order in a
   slot to an old batch.
 - Batch 3A replaces the legacy `delivery_share` total formula with
@@ -108,6 +109,8 @@ Add focused tests with each behavior:
   unique.
 - Batch 3C slot-close finalization with immutable exact membership; unpaid, failed, pending, and
   cancelled orders must not appear as batch members; zero eligible orders close without a batch.
+  Finalization persists `batch.created` in the same transaction and submits the batch before
+  post-commit delivery through the outbox.
 - Full per-order Decimal amount composition with no delivery-fee split, and reward eligibility from
   finalized paid eligible orders without assuming pending coin values.
 - Restaurant acknowledgement (no rejection), preparation, and `READY` as restaurant pickup readiness,

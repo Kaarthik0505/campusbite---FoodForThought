@@ -1,19 +1,28 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
-    Enum as SqlEnum,
     ForeignKey,
     ForeignKeyConstraint,
     Numeric,
+    UniqueConstraint,
 )
+from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.enums import BatchStatus
 from app.models.mixins import TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.campus import Campus
+    from app.models.delivery import DeliveryAssignment
+    from app.models.order import Order
+    from app.models.restaurant import Restaurant
+    from app.models.slot import Slot
 
 
 class DeliveryBatch(TimestampMixin, Base):
@@ -24,6 +33,13 @@ class DeliveryBatch(TimestampMixin, Base):
             ["slot_id", "campus_id", "restaurant_id"],
             ["slots.id", "slots.campus_id", "slots.restaurant_id"],
             name="fk_delivery_batches_slot_campus_restaurant_slots",
+        ),
+        UniqueConstraint(
+            "id",
+            "slot_id",
+            "campus_id",
+            "restaurant_id",
+            name="uq_delivery_batches_membership_context",
         ),
     )
 
@@ -42,10 +58,14 @@ class DeliveryBatch(TimestampMixin, Base):
         nullable=False,
         default=BatchStatus.CREATED,
     )
-    total_delivery_charge: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    total_delivery_charge: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     slot: Mapped["Slot"] = relationship(back_populates="delivery_batch", foreign_keys=[slot_id])
     campus: Mapped["Campus"] = relationship()
     restaurant: Mapped["Restaurant"] = relationship(back_populates="delivery_batches")
     assignment: Mapped["DeliveryAssignment | None"] = relationship(back_populates="batch")
+    orders: Mapped[list["Order"]] = relationship(
+        back_populates="batch",
+        foreign_keys="Order.batch_id",
+    )

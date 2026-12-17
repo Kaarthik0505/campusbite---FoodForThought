@@ -145,7 +145,13 @@ def test_create_order_prices_on_server_and_preserves_item_snapshots(
         headers=auth_headers(student),
         json={
             "slot_id": slot.id,
-            "items": [{"menu_item_id": item.id, "quantity": 3}],
+            "items": [
+                {
+                    "menu_item_id": item.id,
+                    "quantity": 3,
+                    "special_instructions": "No onions",
+                }
+            ],
             "user_id": 999999,
             "items_subtotal": "0.01",
         },
@@ -161,6 +167,7 @@ def test_create_order_prices_on_server_and_preserves_item_snapshots(
     assert Decimal(order_data["platform_fee"]) == Decimal("2.35")
     assert Decimal(order_data["total_amount"]) == Decimal("57.05")
     assert order_data["items"][0]["menu_item_name"] == "Paneer bowl"
+    assert order_data["items"][0]["special_instructions"] == "No onions"
     assert Decimal(order_data["items"][0]["unit_price"]) == Decimal("12.40")
     assert Decimal(order_data["items"][0]["line_total"]) == Decimal("37.20")
 
@@ -174,6 +181,7 @@ def test_create_order_prices_on_server_and_preserves_item_snapshots(
 
     assert detail.status_code == 200
     assert detail.json()["items"][0]["menu_item_name"] == "Paneer bowl"
+    assert detail.json()["items"][0]["special_instructions"] == "No onions"
     assert Decimal(detail.json()["items"][0]["unit_price"]) == Decimal("12.40")
     assert Decimal(detail.json()["total_amount"]) == Decimal("57.05")
 

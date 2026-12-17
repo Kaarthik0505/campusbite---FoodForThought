@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
@@ -14,15 +15,26 @@ from app.models.user import User
 from app.services.slot_service import ensure_slot_accepts_members
 
 
+@dataclass(frozen=True)
+class OrderItemSelection:
+    menu_item_id: int
+    quantity: int
+    special_instructions: str | None = None
+
+
 def create_order(
     db: Session,
     *,
     slot_id: int,
     user_id: int,
-    items: Sequence[tuple[int, int]],
+    items: Sequence[OrderItemSelection | tuple[int, int]],
 ) -> Order:
     try:
         slot = ensure_slot_accepts_members(db, slot_id)
+        selections = [
+            item if isinstance(item, OrderItemSelection) else OrderItemSelection(*item)
+            for item in items
+        ]
         user = db.get(User, user_id)
         if user is None:
             raise DomainError("User not found", status_code=404)
@@ -43,11 +55,17 @@ def create_order(
         if not items:
             raise DomainError("An order must contain at least one menu item")
 
-        menu_item_ids = [menu_item_id for menu_item_id, _ in items]
+        menu_item_ids = [item.menu_item_id for item in selections]
         if len(menu_item_ids) != len(set(menu_item_ids)):
             raise DomainError("Each menu item may appear only once in an order")
-        if any(quantity <= 0 for _, quantity in items):
+        if any(item.quantity <= 0 for item in selections):
             raise DomainError("Item quantities must be positive")
+        if any(
+            item.special_instructions is not None
+            and len(item.special_instructions) > 500
+            for item in selections
+        ):
+            raise DomainError("Special instructions must be 500 characters or fewer")
 
         menu_items = {
             menu_item.id: menu_item
@@ -68,7 +86,9 @@ def create_order(
 
         order_items = []
         subtotal = Decimal("0.00")
-        for menu_item_id, quantity in items:
+        for selection in selections:
+            menu_item_id = selection.menu_item_id
+            quantity = selection.quantity
             menu_item = menu_items[menu_item_id]
             line_total = (menu_item.price * quantity).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
@@ -79,6 +99,7 @@ def create_order(
                     menu_item_id=menu_item.id,
                     menu_item_name=menu_item.name,
                     quantity=quantity,
+                    special_instructions=selection.special_instructions,
                     unit_price=menu_item.price,
                     line_total=line_total,
                 )

@@ -277,9 +277,9 @@ Test locking/constraints against PostgreSQL, not only SQLite. Do not weaken exis
 
 ## 8. Branch and shared-file boundary
 
-Work on `feature/student-app`, based on latest `develop`; `develop` is the integration branch and
-`main` is stable. If `develop` does not exist, ask the project lead to establish it from the selected
-stable baseline before branching. Member 1 owns student pages/components and student API/service
+Work on the team-approved student feature branch based on `main`; `main` is the sole integration
+branch. Do not create or use `develop`. Batch 3C is implemented on
+`feature/student-batch-finalization`. Member 1 owns student pages/components and student API/service
 modules, slot-close finalization, permanent membership writes, the `batch.created` publisher, and
 reward eligibility/integration. Consume the restaurant, delivery, pickup, and slot events required
 for the student's own campus/orders; use the existing `api/client.ts`, auth store, `RoleGuard`,

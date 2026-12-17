@@ -106,7 +106,8 @@ restaurant-visible submission. The batch lifecycle is documented in the authorit
 Currency is represented with PostgreSQL `Numeric(10, 2)` and Python `Decimal`. Each order remains
 individual and includes applicable item, full delivery, and platform fees. Delivery charges are not
 shared between orders, and there are no group-order discounts or promotional subsidies. Batch 3A
-implements server-side order pricing and snapshots; its migration is pending on the development
-database. Batch 3B records attempts and full refunds independently per order. Batch 3C must persist
-exact membership for successfully paid, non-cancelled orders at slot closure. See the
+implements server-side order pricing and snapshots; Batch 3B records attempts and full refunds
+independently per order. Batch 3C persists exact membership for successfully paid, non-cancelled
+orders at slot closure. The repository migration head is `h7b3c9d1e4f6`; this does not assert the
+shared development database revision. See the
 [shared implementation contract](../phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).

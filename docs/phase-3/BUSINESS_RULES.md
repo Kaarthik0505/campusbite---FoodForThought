@@ -141,9 +141,10 @@ An order is eligible for batch finalization only when:
 3. Its payment has succeeded before the slot closes.
 4. It has not been cancelled.
 
-Thus only orders with `payment_status=PAID` and a successful payment attempt, still in an eligible
-non-cancelled order state, can qualify. `PENDING`, failed payment attempts, and `REFUNDED` orders
-are ineligible. Batch 3C must use the final persisted state at slot closure.
+Thus only orders with `status=CONFIRMED`, `payment_status=PAID`, a persisted successful payment
+attempt, and no cancellation or successful refund can qualify. `PENDING`, failed payment attempts,
+and `REFUNDED` orders are ineligible. Batch 3C must use the final persisted state at slot closure;
+the order status fields alone are not proof of successful payment.
 
 The following must not enter a finalized batch:
 
@@ -259,6 +260,7 @@ Once finalized:
 - Reward eligibility is calculated from this exact paid eligible member set.
 - Each individual order must retain its own identity.
 - An order must not belong to multiple finalized batches.
+- Each order item retains its optional special instructions with its item and price snapshot.
 
 The backend must permanently persist exact order-to-batch membership in PostgreSQL. Batch 3C uses
 nullable `orders.batch_id`: each order can belong to at most one batch, and database constraints
@@ -376,25 +378,30 @@ These are operations responsibilities, not restaurant preparation responsibiliti
 
 ---
 
-## 8. Restaurant Rejection Policy
+## 8. Restaurant and Item Rejection Policy
 
-**Restaurants cannot reject finalized batches.**
+**Restaurants cannot reject a finalized batch.**
 
 This is an explicit CampusBite business decision.
 
 Consequently:
 
-- A restaurant rejection workflow is not required.
+- A whole-batch rejection workflow is not allowed.
 - The restaurant dashboard must not present a Reject Batch action.
-- A rejection reason is not required.
-- Rejection must not automatically cancel student orders.
-- Rejection must not introduce ambiguous payment or refund states.
-- Member 2 must not independently implement rejection semantics.
+- A batch cannot be rejected because one of its items is unavailable.
+- Member 2 must not independently implement whole-batch rejection semantics.
 
-The existing rejection endpoint, schema and service implementation in Member 2's branch must be reviewed and removed or retired as part of the coordinated correction.
+### Future individual unavailable-item handling
 
-These rules authorize no exceptional restaurant cancellation or rejection. Any future exception
-requires explicit approval and must not be silently implemented as a restaurant reject action.
+The approved future rule allows a restaurant to reject an individual unavailable item only when it
+provides a mandatory reason. Only the rejected item's amount and applicable attributable charges
+may be refunded. Other items in that student's order remain active. The original order and its
+payment/refund history must be preserved, and an unavailable item must never cause the batch itself
+to be rejected.
+
+This item-level rejection and partial-refund workflow is **NOT IMPLEMENTED** in Batch 3C. It requires
+a separately coordinated API, order-item lifecycle, refund calculation, and immutable payment-history
+design before implementation.
 
 ---
 
@@ -404,7 +411,9 @@ requires explicit approval and must not be silently implemented as a restaurant 
 
 **Publisher owner: Member 1, through the shared batch-finalization service.**
 
-The event must be published after:
+The event must be committed to the transactional outbox in the same transaction as finalization.
+The dispatcher publishes it after that transaction commits. The event must therefore be available
+only after:
 
 1. Successful payment verification for every eligible member.
 2. Successful batch creation.
@@ -528,8 +537,9 @@ payments, attempt/refund history, and active-slot cancellation; Batch 3C impleme
 finalization and permanent membership. Do not pull Batch 3B or 3C behavior into Batch 3A.
 
 The payment simulator uses a server setting with a development-only failure demonstration mode;
-retry and idempotency behavior is specified above. The meaning of
-`DeliveryBatch.total_delivery_charge` after per-order pricing remains to be agreed.
+retry and idempotency behavior is specified above. `DeliveryBatch.total_delivery_charge` is a
+nullable legacy field only; new batches do not populate it, and individual order fees remain
+authoritative.
 Reward tiers, values, redemption rules, credit timing, persistence, and future integration
 interface remain pending. The existing `CANCELLED` batch enum is not part of the finalized normal
 lifecycle; delivery retry and delay handling must not introduce new states without approval.

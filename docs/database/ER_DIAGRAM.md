@@ -1,11 +1,9 @@
 # Database ER diagram
 
-This diagram reflects the repository model after Batch 3B migrations `d3c7b9a2e615`,
-`e4b8c6d1a930`, and `f5a1d9e7c432`; it is not a claim about the live development database. The
-development database was read-only observed at `b7d5f3a2c841`, before these migrations. The diagram includes individual
-payment/refund attempt history, but no order-to-batch membership: Batch 3C still owns persistent
-membership. See the [database ownership contract](../phase-3/DATABASE_OWNERSHIP.md) and do not infer
-that these repository migrations have been applied to the development database.
+This diagram reflects the repository model through Batch 3C migration `h7b3c9d1e4f6`; it is not a
+claim about the live development database. The last documented read-only development revision was
+`b7d5f3a2c841`, before these migrations. See the [database ownership contract](../phase-3/DATABASE_OWNERSHIP.md)
+and do not infer that repository migrations have been applied to the development database.
 
 ```mermaid
 erDiagram
@@ -26,6 +24,7 @@ erDiagram
   slots ||--o{ slot_event_outbox : queues
   slots ||--o{ orders : groups
   users ||--o{ orders : places
+  delivery_batches o|--o{ orders : "permanent members"
   orders ||--o{ order_items : contains
   orders ||--o{ payment_attempts : records
   menu_items ||--o{ order_items : selected_as
@@ -114,6 +113,7 @@ erDiagram
     int slot_id FK
     int campus_id FK
     int restaurant_id FK
+    int batch_id FK "nullable for batch events"
     int target_user_id FK "nullable"
     int attempt_count
     datetime next_attempt_at
@@ -126,6 +126,7 @@ erDiagram
   }
   orders {
     int id PK
+    int batch_id FK "nullable; finalized membership"
     int slot_id FK "composite consistency FK"
     int user_id FK
     int restaurant_id FK "composite consistency FK"
@@ -144,6 +145,7 @@ erDiagram
     int order_id FK
     int menu_item_id FK
     int quantity
+    string special_instructions "nullable"
     decimal unit_price
     decimal line_total
     datetime created_at
@@ -169,7 +171,7 @@ erDiagram
     int campus_id FK "composite consistency FK"
     int restaurant_id FK "composite consistency FK"
     enum status
-    decimal total_delivery_charge
+    decimal total_delivery_charge "nullable; legacy only"
     datetime finalized_at
     datetime created_at
     datetime updated_at
@@ -206,8 +208,10 @@ Batch 3B adds attempt history; `orders.payment_status` remains `PENDING`, `PAID`
 New attempts use the globally unique `idempotency_key`; the `f5a1d9e7c432` migration stores
 historical scoped keys in `legacy_idempotency_key` so duplicate historical keys remain intact and
 replayable only in their original order/type scope.
-There is no credential or real-provider payment data in `payment_attempts`. Batch 3C membership is
-not represented yet. The legacy
+There is no credential or real-provider payment data in `payment_attempts`. Batch 3C migration
+`h7b3c9d1e4f6` persists exact order membership through `orders.batch_id`, adds composite consistency
+constraints, and protects membership from reassignment/removal in PostgreSQL. It also adds optional
+order-item instructions and links batch-created outbox events to their batch. The legacy
 `restaurants.campus_id` association does not restrict platform-wide discovery. Reminder timestamp
 defaults are provided by revision `b7d5f3a2c841`; reminder/outbox records are not deleted by that
 migration.

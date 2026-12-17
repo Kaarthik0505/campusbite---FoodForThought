@@ -2,10 +2,8 @@
 
 Base prefix: `/api/v1`. This page is the implementation ownership plan. Routes explicitly marked
 **IMPLEMENTED** exist in the current source; other feature endpoint rows remain proposed and are not
-current Pydantic schemas or server behavior. The development database is observed at
-`b7d5f3a2c841`; repository migrations `d3c7b9a2e615` and `e4b8c6d1a930` are not assumed applied.
-The current repository head also includes `f5a1d9e7c432`; it is not assumed applied to the
-development database.
+current Pydantic schemas or server behavior. The last documented read-only development database
+revision was `b7d5f3a2c841`; current repository head `h7b3c9d1e4f6` is not assumed applied to it.
 Feature owners may begin independent page/component work against the
 shared contracts; finalize endpoint details before implementing or consuming the dependent API.
 
@@ -56,21 +54,21 @@ request/response summaries and earlier proposed route names.
 | `GET /api/v1/slots/{slot_id}` (**IMPLEMENTED**) | Student | None -> campus-owned `SlotRead` | Other-campus and missing slots return 404 |
 | `POST /api/v1/slots/{slot_id}/join` (**IMPLEMENTED**) | Student | No body -> updated `SlotRead` | Same campus and active slot required; duplicate, closed, expired, or finalized joins return 409 |
 | `DELETE /api/v1/slots/{slot_id}/participants/me` (**IMPLEMENTED**) | Student | No body -> updated `SlotRead` | Allowed only while the slot is active; repeated leave is idempotent if no active membership; an uncancelled order must be cancelled/refunded before leaving |
-| `POST /api/v1/orders` (**BATCH 3A IMPLEMENTED**) | Student | `{slot_id, items:[{menu_item_id, quantity}]}` -> order with immutable item snapshots and fee breakdown | Active participant; available items from slot restaurant; derive user/campus/restaurant/prices server-side; multiple orders per user/slot allowed |
+| `POST /api/v1/orders` (**BATCH 3A IMPLEMENTED**) | Student | `{slot_id, items:[{menu_item_id, quantity, special_instructions?}]}` -> order with immutable item, price, and optional instruction snapshots plus fee breakdown | Active participant; available items from slot restaurant; derive user/campus/restaurant/prices server-side; multiple orders per user/slot allowed |
 | `GET /api/v1/orders/me` (**BATCH 3A IMPLEMENTED**) | Student | Bounded pagination/status filter -> caller's order summaries | Derive owner from auth; no cross-user IDs |
-| `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student | None -> owned order with item snapshots and fee breakdown | Must belong to caller; use 404 for another user's order |
+| `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student | None -> owned order with item, price, optional special-instruction snapshots, and fee breakdown | Must belong to caller; use 404 for another user's order |
 | `POST /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header; no payment fields -> attempt and current order | Server derives full amount from persisted order; exact key replay returns original result; another user/order/type/amount with same key returns `409`; historical colliding keys replay only in their original order/type scope; new key for retry; active slot and unpaid order required; outcome is controlled by backend simulator |
 | `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | None -> caller's payment/refund attempt history | Owner-only; never exposes idempotency keys or internal provider details |
 | `POST /api/v1/orders/{order_id}/cancel` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header, no payment fields -> cancellation result and optional refund attempt | Active slot only; refund key shares the global payment keyspace; mismatched reuse returns `409`; paid order becomes cancelled only after successful full refund; failed refund leaves order paid and confirmed |
 | `GET /api/v1/orders/{order_id}/pickup` | Student | None -> `{order_id, otp_code, qr_token}` or another agreed credential representation | Must belong to caller and be available after arrival; creation/read schema and credential protection are not implemented |
 
-Slot finalization is deliberately not a student HTTP action. Member 1 owns Batch 3C slot closure
-and finalization. It selects only already-successfully-paid, eligible, non-cancelled orders,
-persists exact `orders.batch_id` membership, and makes the batch available as `SUBMITTED`. It must
-not wait for post-closure payment, divide delivery charges, admit late payments, or create a batch
-when no eligible paid orders exist. The current finalizer does not persist membership and must be
-replaced in Batch 3C. Batch 3A implements server-priced order APIs; Batch 3B implements
-simulated payment and full-refund cancellation. Member 1 owns reward eligibility from finalized
+Slot finalization is deliberately not a student HTTP action. The Batch 3C internal finalization
+workflow closes expired slots, selects only `CONFIRMED`/`PAID` orders with a successful persisted
+payment attempt and no successful refund, persists exact `orders.batch_id` membership, and makes the
+batch available as `SUBMITTED`. It must not wait for post-closure payment, divide delivery charges,
+admit late payments, or create a batch when no eligible paid orders exist. Batch 3A implements
+server-priced order APIs; Batch 3B implements simulated payment and full-refund cancellation.
+Member 1 owns reward eligibility from finalized
 members; reward tiers and values remain pending. Only `PAID` orders with successful payment and
 non-cancelled status are eligible; refunded/cancelled orders are excluded.
 
@@ -84,7 +82,8 @@ individual order creation, history, and detail routes; Batch 3B implements indiv
 payment history, and order cancellation/refund routes. Finalization, reward, tracking, and pickup
 routes remain **NOT IMPLEMENTED**. Failed/refunded/cancelled orders are excluded from Batch 3C;
 restaurant and operations consumers must rely on the committed batch membership, not payment
-history or slot-wide queries.
+history or slot-wide queries. The finalization workflow exists, but no student-facing finalization
+endpoint is defined; restaurant and operations APIs and pickup credential routes remain unimplemented.
 
 ## Restaurant APIs - Member 2
 
@@ -164,8 +163,8 @@ endpoint unless the team identifies a separate legitimate workflow.
    item snapshots and the approved per-order fee breakdown.
 4. **Batch 3B:** implemented independent simulated payment attempt/refund history, idempotent
    success, retries while active, and active-slot cancellation.
-5. **Batch 3C:** implement slot-close/finalization, exact immutable `orders.batch_id` membership,
-   no-batch closure when no eligible orders exist, and post-commit `batch.created`.
+5. **Batch 3C implemented:** internal slot-close/finalization, exact immutable `orders.batch_id`
+   membership, no-batch closure when no eligible orders exist, and post-commit `batch.created`.
 6. Implement Member 2's submitted-batch queue, acknowledgement, preparation, and ready transitions.
 7. Implement operations queues, assignment, dispatch, arrival, and order pickup verification.
 8. **Implemented for slots:** slot events use the ticketed WebSocket infrastructure and publish

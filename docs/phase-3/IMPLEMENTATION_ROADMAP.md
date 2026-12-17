@@ -1,7 +1,7 @@
 # Phase 3 implementation roadmap
 
-This sequence keeps the three feature branches independent until their shared API, database, and
-event boundaries are agreed. Phase 3 remains one FastAPI application and one Next.js application.
+This sequence keeps feature ownership clear while shared API, database, and event boundaries are
+coordinated. Phase 3 remains one FastAPI application and one Next.js application.
 The [Business Rules](BUSINESS_RULES.md) are authoritative for lifecycle and ownership decisions.
 
 ## Stage 0 - Team preparation
@@ -11,10 +11,8 @@ Each member:
 1. Read the [Phase 3 overview](PHASE_3_OVERVIEW.md), assigned guide, [API ownership](API_OWNERSHIP.md),
    [database ownership](DATABASE_OWNERSHIP.md), and
    [WebSocket event ownership](WEBSOCKET_EVENT_OWNERSHIP.md).
-2. Use `develop` as the integration branch and `main` as stable. If `develop` is absent, have the
-   project lead establish it from the selected stable `main` baseline before feature branches are
-   created. Start on `feature/student-app`, `feature/restaurant-dashboard`, or
-   `feature/operations-dashboard`. These instructions do not create or claim the branches exist.
+2. Use `main` as the sole integration branch. Do not create or use `develop` or merge stale feature
+   branches. The current Batch 3C implementation is on `feature/student-batch-finalization`.
 3. Set up `.env` from `.env.example` for local Compose, and use non-placeholder secrets for any
    non-development environment.
 4. Check `docker compose config`, then start the local stack with `docker compose up --build`.
@@ -117,26 +115,26 @@ flowchart LR
 13. Each pickup record/order is updated independently.
 
 Batch 3A implements individual order creation/read APIs, cart/order UI, server-derived item prices,
-full per-order delivery/platform fee composition, and immutable item snapshots. Its forward
-migration is pending on the development database. Payment simulation and active-slot
-cancellation/refunds belong to Batch 3B. Batch 3C must replace the incomplete finalizer with
-slot-close selection and permanent exact membership; the current finalizer does not persist order
-membership and accepts a caller-supplied delivery charge. Reward calculation/crediting, delivery
-state service, pickup credential creation, and feature event publishing also remain unimplemented.
+full per-order delivery/platform fee composition, and immutable item snapshots. Batch 3B implements
+simulated payment, idempotent attempt history, and active-slot cancellation/refunds. Batch 3C now
+implements internal slot-close finalization, exact permanent membership, and transactional
+`batch.created` publication through the outbox. Restaurant and operations feature APIs, reward
+crediting, and pickup credential creation remain unimplemented. The repository head is
+`h7b3c9d1e4f6`; the shared development database revision is not asserted here.
 
 ### Edge cases to decide and implement
 
 | Situation | What the current code does | Team decision / safe integration behavior |
 |---|---|---|
-| Unpaid, failed, or pending payment | The finalizer selects paid/confirmed orders but cannot persist the exact selected set; payment service is absent | Exclude any order not successfully paid and eligible at slot closure; persist exact membership |
-| Individual amount | Existing `Order` total is subtotal plus legacy delivery share; platform fee is absent | Agree full individual delivery/platform fee composition and payment-result persistence; never split delivery fees |
+| Unpaid, failed, or pending payment | Batch 3C finalization checks order state and successful persisted payment/refund attempts | Exclude any order not successfully paid and eligible at slot closure; persist exact membership |
+| Individual amount | Batch 3A stores item subtotal, full per-order delivery fee, platform fee, and total; Batch 3B records attempts | Keep individual prices and fees authoritative; never split delivery fees |
 | CampusBite Coins | No reward model/service/API exists | Count only finalized paid eligible orders; tier/value/redemption/credit timing and interface are pending |
 | Restaurant rejects a batch | Rejection is prohibited by the authoritative business rules | Do not implement a reject action; any exception requires explicit future approval |
-| Batch becomes visible to restaurant | The current finalizer creates `CREATED`; no code transitions to `SUBMITTED` or publishes `batch.created` | Member 1 owns slot-close finalization, membership, `SUBMITTED`, and post-commit event |
-| Slot closes | Managed scheduler closes slots at/after `expires_at` and persists `slot.expired`; a final-window reminder and outbox event commit together and are privately dispatched | Automated PostgreSQL tests cover persistence, retry, recipient scoping, and concurrent claims; see the live acceptance limitations in the integration guide |
-| Student leaves/cancels | Active-slot leave service/API exists; order cancellation/refunds do not | Leave only while active; agree interaction with an existing order and refund mechanics for paid orders |
-| Slot closes with no eligible orders | Current code does not define this case | Decide whether there is no batch or an empty batch |
-| Order is cancelled | `CANCELLED` exists and the active-order index excludes it; no cancellation/refund service | Disable after closure; paid-order refund handling during active slot remains technically pending |
+| Batch becomes visible to restaurant | Batch 3C creates, assigns permanent members, submits, and queues `batch.created` in one transaction | Member 2 consumes only permanent batch members; restaurant APIs remain unimplemented |
+| Slot closes | Scheduler and service expiry paths share finalization; slot and batch outbox rows commit with state | PostgreSQL integration and concurrency validation remains required; see current validation record |
+| Student leaves/cancels | Active-slot leave service/API and Batch 3B cancellation/refund exist | Leave only while active; paid cancellation requires successful full refund |
+| Slot closes with no eligible orders | Finalizer expires the slot without creating a batch | Preserve no-batch closure and idempotent retries |
+| Order is cancelled | Active-slot cancellation/refund exists; late cancellation is denied after closure | Keep closed-slot and finalized membership immutable |
 | Delivery is delayed | No delay status/SLA field exists | Keep valid persisted state and show elapsed time only, or agree a model/API change; do not fabricate status |
 | Invalid pickup credential | `verify_pickup` rejects wrong order credential and does not collect it | Return a clear error; keep record/order unchanged; agree attempt throttling without weakening order check |
 | Duplicate event/request | Event has UUID; manager is best-effort; frontend hook does not persist dedupe state | Refetch authoritative state and make mutations safe; decide idempotency keys for retry-prone writes |
