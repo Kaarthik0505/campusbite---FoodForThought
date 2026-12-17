@@ -4,6 +4,10 @@ import type {
   TokenResponse,
   UserRead,
   WebSocketTicketResponse,
+  BatchStatus,
+  DeliveryAssignmentRead,
+  DeliveryBatchRead,
+  OperationsOverview,
 } from '@/types/api'
 
 export class ApiError extends Error {
@@ -81,3 +85,62 @@ export const authQueries = {
 }
 
 export const healthQuery = () => apiRequest<HealthResponse>('/health')
+
+export const operationsApi = {
+  overview: (accessToken: string) =>
+    apiRequest<OperationsOverview>('/operations/overview', {}, accessToken),
+  batches: (accessToken: string, status?: BatchStatus) =>
+    apiRequest<DeliveryBatchRead[]>(
+      `/operations/batches${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+      {},
+      accessToken,
+    ),
+  batch: (accessToken: string, batchId: number) =>
+    apiRequest<DeliveryBatchRead>(
+      `/operations/batches/${batchId}`,
+      {},
+      accessToken,
+    ),
+  assign: (
+    accessToken: string,
+    batchId: number,
+    partnerName: string,
+    partnerPhone: string,
+  ) =>
+    apiRequest<DeliveryAssignmentRead>(
+      `/operations/batches/${batchId}/assignment`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          partner_name: partnerName,
+          partner_phone: partnerPhone,
+        }),
+      },
+      accessToken,
+    ),
+  dispatch: (accessToken: string, batchId: number) =>
+    apiRequest<DeliveryAssignmentRead>(
+      `/operations/batches/${batchId}/dispatch`,
+      { method: 'POST' },
+      accessToken,
+    ),
+  arrive: (accessToken: string, batchId: number) =>
+    apiRequest<DeliveryAssignmentRead>(
+      `/operations/batches/${batchId}/arrival`,
+      { method: 'POST' },
+      accessToken,
+    ),
+  verifyPickup: (
+    accessToken: string,
+    orderId: number,
+    credential: { otp_code?: string; qr_token?: string },
+  ) =>
+    apiRequest<unknown>(
+      `/operations/orders/${orderId}/pickup/verify`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ order_id: orderId, ...credential }),
+      },
+      accessToken,
+    ),
+}

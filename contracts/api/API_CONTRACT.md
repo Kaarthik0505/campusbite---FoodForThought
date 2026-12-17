@@ -80,11 +80,13 @@ pending in the Business Rules.
 
 | Proposed method and path | Role | Intent | Proposed request/response |
 |---|---|---|---|
-| `GET /operations/overview` | Operations | Read campus-level live counts and queues | Query campus/status filters and response metrics TBD |
-| `POST /operations/batches/{batch_id}/assignment` | Operations | Assign simulated delivery partner details | Partner name/phone request; no external partner API |
-| `POST /operations/batches/{batch_id}/dispatch` | Operations | Mark assignment/batch dispatched | No body; only after restaurant `READY` and valid assignment; transition guarded by current state |
-| `POST /operations/batches/{batch_id}/arrival` | Operations | Record arrival at the campus pickup point | No body or arrival timestamp policy TBD |
-| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Verify an order-specific OTP or QR credential | Exactly one credential; rate limit, expiry, authorization, and audit requirements must be specified |
+| `GET /operations/overview` | Operations | Read persisted global batch counts and queues | Implemented; no campus scope |
+| `GET /operations/batches` | Operations | List persisted batches, optionally filtered by status | Implemented |
+| `GET /operations/batches/{batch_id}` | Operations | Read one persisted batch | Implemented; missing IDs return `404` |
+| `POST /operations/batches/{batch_id}/assignment` | Operations | Assign simulated delivery partner details | Implemented only for `READY`; one assignment per batch |
+| `POST /operations/batches/{batch_id}/dispatch` | Operations | Mark a valid assigned batch dispatched | Implemented with committed server timestamps |
+| `POST /operations/batches/{batch_id}/arrival` | Operations | Record campus pickup-point arrival | Implemented for a dispatched batch |
+| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Verify an order-specific OTP or QR credential | Implemented using the existing secure service; path/body `order_id` must match |
 
 ## Shared HTTP behavior to retain
 

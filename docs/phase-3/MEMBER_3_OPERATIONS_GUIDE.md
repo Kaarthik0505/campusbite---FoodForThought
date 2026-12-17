@@ -1,7 +1,8 @@
 # Member 3: operations dashboard guide
 
 Member 3 owns the operations view, simulated delivery assignment/dispatch/arrival, and pickup
-verification. Every feature described here is proposed Phase 3 work and is **NOT IMPLEMENTED**.
+verification. The operations route group is implemented, while permanent batch membership,
+credential creation, and batch-completion policy remain shared pending decisions.
 Follow the [authoritative Business Rules](BUSINESS_RULES.md): operations receives only submitted,
 permanently finalized batches that the restaurant has marked `READY`.
 Use the [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) for finalized membership,

@@ -273,6 +273,33 @@ def test_student_cannot_access_operations_endpoint(client, db: Session) -> None:
     assert response.status_code == 403
 
 
+def test_restaurant_cannot_access_operations_endpoint(client, db: Session) -> None:
+    _, _, restaurant_a, _, _, _ = create_domain_entities(db)
+    restaurant_user = User(
+        email="restaurant.operations.test@campusbite.local",
+        full_name="Restaurant Test User",
+        hashed_password="not-used",
+        role=Role.RESTAURANT,
+        restaurant_id=restaurant_a.id,
+    )
+    db.add(restaurant_user)
+    db.commit()
+
+    token = create_access_token(str(restaurant_user.id))
+    response = client.get(
+        "/api/v1/operations/health",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_operations_health_requires_authentication(client) -> None:
+    response = client.get("/api/v1/operations/health")
+
+    assert response.status_code == 401
+
+
 def test_pickup_credential_cannot_be_used_for_another_order(db: Session) -> None:
     campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
     slot = create_test_slot(db, campus_a, restaurant_a, student_a)
@@ -318,3 +345,160 @@ def test_pickup_credential_cannot_be_used_for_another_order(db: Session) -> None
     )
     assert first_record is not None
     assert first_record.is_collected is False
+
+
+@pytest.mark.parametrize(
+    ("otp_code", "qr_token", "detail"),
+    [
+        (None, None, "exactly one"),
+        ("111111", "qr-first", "exactly one"),
+    ],
+)
+def test_pickup_requires_exactly_one_credential(
+    db: Session,
+    otp_code: str | None,
+    qr_token: str | None,
+    detail: str,
+) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    order = add_order(db, slot, student_a, restaurant_a.id, status=OrderStatus.ARRIVED)
+    db.add(
+        PickupRecord(
+            order_id=order.id,
+            otp_code="111111",
+            qr_token="qr-first",
+            is_collected=False,
+        )
+    )
+    db.commit()
+
+    with pytest.raises(DomainError, match=detail):
+        verify_pickup(
+            db,
+            order_id=order.id,
+            otp_code=otp_code,
+            qr_token=qr_token,
+        )
+
+
+def test_pickup_before_arrival_does_not_mutate_records(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    order = add_order(db, slot, student_a, restaurant_a.id, status=OrderStatus.DISPATCHED)
+    record = PickupRecord(
+        order_id=order.id,
+        otp_code="111111",
+        qr_token="qr-first",
+        is_collected=False,
+    )
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=campus_a.id,
+        restaurant_id=restaurant_a.id,
+        status=BatchStatus.DISPATCHED,
+        total_delivery_charge=Decimal("50.00"),
+        finalized_at=datetime.now(timezone.utc),
+    )
+    db.add_all([record, batch])
+    db.commit()
+
+    with pytest.raises(DomainError, match="has not arrived"):
+        verify_pickup(db, order_id=order.id, otp_code="111111")
+
+    db.refresh(order)
+    db.refresh(record)
+    assert order.status == OrderStatus.DISPATCHED
+    assert record.is_collected is False
+    assert record.collected_at is None
+    assert record.verified_by_id is None
+
+
+def test_repeated_pickup_is_rejected_without_mutation(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    order = add_order(db, slot, student_a, restaurant_a.id, status=OrderStatus.ARRIVED)
+    record = PickupRecord(
+        order_id=order.id,
+        otp_code="111111",
+        qr_token="qr-first",
+        is_collected=True,
+        collected_at=datetime.now(timezone.utc),
+        verified_by_id=student_b.id,
+    )
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=campus_a.id,
+        restaurant_id=restaurant_a.id,
+        status=BatchStatus.ARRIVED,
+        total_delivery_charge=Decimal("50.00"),
+        finalized_at=datetime.now(timezone.utc),
+    )
+    db.add_all([record, batch])
+    db.commit()
+
+    with pytest.raises(DomainError, match="already been collected"):
+        verify_pickup(db, order_id=order.id, otp_code="111111")
+
+    db.refresh(order)
+    db.refresh(record)
+    assert order.status == OrderStatus.ARRIVED
+    assert record.is_collected is True
+    assert record.collected_at is not None
+    assert record.verified_by_id == student_b.id
+
+
+def test_successful_pickup_marks_only_the_exact_order_collected(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    collected_order = add_order(
+        db, slot, student_a, restaurant_a.id, status=OrderStatus.ARRIVED
+    )
+    other_order = add_order(
+        db, slot, student_b, restaurant_a.id, status=OrderStatus.ARRIVED
+    )
+    collected_record = PickupRecord(
+        order_id=collected_order.id,
+        otp_code="111111",
+        qr_token="qr-first",
+        is_collected=False,
+    )
+    other_record = PickupRecord(
+        order_id=other_order.id,
+        otp_code="222222",
+        qr_token="qr-second",
+        is_collected=False,
+    )
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=campus_a.id,
+        restaurant_id=restaurant_a.id,
+        status=BatchStatus.ARRIVED,
+        total_delivery_charge=Decimal("50.00"),
+        finalized_at=datetime.now(timezone.utc),
+    )
+    operations_user = User(
+        email="operations.pickup.test@campusbite.local",
+        full_name="Operations Pickup Test",
+        hashed_password="not-used",
+        role=Role.OPERATIONS,
+    )
+    db.add_all([collected_record, other_record, batch, operations_user])
+    db.commit()
+
+    record = verify_pickup(
+        db,
+        order_id=collected_order.id,
+        qr_token="qr-first",
+        verified_by_id=operations_user.id,
+    )
+
+    db.refresh(collected_order)
+    db.refresh(other_order)
+    db.refresh(other_record)
+    assert record.is_collected is True
+    assert record.verified_by_id == operations_user.id
+    assert record.collected_at is not None
+    assert collected_order.status == OrderStatus.COLLECTED
+    assert other_record.is_collected is False
+    assert other_order.status == OrderStatus.ARRIVED

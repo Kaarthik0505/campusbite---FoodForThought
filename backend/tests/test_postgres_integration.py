@@ -1,23 +1,32 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from threading import Event
+from threading import Barrier, BrokenBarrierError, Event
 import time
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.exceptions import DomainError
 from app.models.campus import Campus
-from app.models.enums import BatchStatus, OrderStatus, PaymentStatus, Role
+from app.models.enums import (
+    AssignmentStatus,
+    BatchStatus,
+    OrderStatus,
+    PaymentStatus,
+    Role,
+)
 from app.models.batch import DeliveryBatch
+from app.models.delivery import DeliveryAssignment
 from app.models.order import Order
+from app.models.pickup import PickupRecord
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot, SlotParticipant
 from app.models.user import User
 from app.services.batch_service import finalize_batch
+from app.services.pickup_service import verify_pickup
 from app.services.slot_service import create_slot, join_slot
 
 
@@ -287,3 +296,122 @@ def test_postgres_rejects_incorrect_order_total(db: Session) -> None:
     with pytest.raises(IntegrityError):
         db.flush()
     db.rollback()
+
+
+def test_postgres_rejects_duplicate_delivery_assignment(db: Session) -> None:
+    slot, _, _ = create_slot_with_users(db)
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=slot.campus_id,
+        restaurant_id=slot.restaurant_id,
+        status=BatchStatus.READY,
+        total_delivery_charge=Decimal("10.00"),
+        finalized_at=datetime.now(timezone.utc),
+    )
+    db.add(batch)
+    db.commit()
+    db.add(
+        DeliveryAssignment(
+            batch_id=batch.id,
+            partner_name="Campus Driver",
+            partner_phone="+10000000000",
+            status=AssignmentStatus.ASSIGNED,
+            assigned_at=datetime.now(timezone.utc),
+        )
+    )
+    db.commit()
+
+    db.add(
+        DeliveryAssignment(
+            batch_id=batch.id,
+            partner_name="Second Driver",
+            partner_phone="+10000000001",
+            status=AssignmentStatus.ASSIGNED,
+            assigned_at=datetime.now(timezone.utc),
+        )
+    )
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+
+
+def test_postgres_concurrent_pickup_verification_allows_one_winner(db: Session) -> None:
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("Concurrent row locking semantics require PostgreSQL")
+
+    slot, first_student, _ = create_slot_with_users(db)
+    order = Order(
+        slot_id=slot.id,
+        user_id=first_student.id,
+        campus_id=slot.campus_id,
+        restaurant_id=slot.restaurant_id,
+        status=OrderStatus.ARRIVED,
+        payment_status=PaymentStatus.PAID,
+        items_subtotal=Decimal("10.00"),
+        delivery_share=Decimal("0.00"),
+        total_amount=Decimal("10.00"),
+    )
+    db.add(order)
+    db.flush()
+    record = PickupRecord(
+        order_id=order.id,
+        otp_code="111111",
+        qr_token="qr-concurrent",
+        is_collected=False,
+    )
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=slot.campus_id,
+        restaurant_id=slot.restaurant_id,
+        status=BatchStatus.ARRIVED,
+        total_delivery_charge=Decimal("10.00"),
+        finalized_at=datetime.now(timezone.utc),
+    )
+    db.add_all([record, batch])
+    db.commit()
+
+    session_factory = sessionmaker(bind=db.get_bind())
+    barrier = Barrier(2)
+    outcomes: list[str] = []
+
+    def verify_with_otp() -> None:
+        worker_db = session_factory()
+        try:
+            barrier.wait(timeout=5)
+            verify_pickup(worker_db, order_id=order.id, otp_code="111111")
+            outcomes.append("otp")
+        except (DomainError, BrokenBarrierError):
+            outcomes.append("otp-rejected")
+        finally:
+            worker_db.close()
+
+    def verify_with_qr() -> None:
+        worker_db = session_factory()
+        try:
+            barrier.wait(timeout=5)
+            verify_pickup(worker_db, order_id=order.id, qr_token="qr-concurrent")
+            outcomes.append("qr")
+        except (DomainError, BrokenBarrierError):
+            outcomes.append("qr-rejected")
+        finally:
+            worker_db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(verify_with_otp), pool.submit(verify_with_qr)]
+        for future in futures:
+            future.result(timeout=10)
+
+    db.expire_all()
+    refreshed_record = db.scalar(
+        select(PickupRecord).where(PickupRecord.order_id == order.id)
+    )
+    refreshed_order = db.get(Order, order.id)
+    assert refreshed_record is not None
+    assert refreshed_record.is_collected is True
+    assert refreshed_record.collected_at is not None
+    assert refreshed_order is not None
+    assert refreshed_order.status == OrderStatus.COLLECTED
+    assert sorted(outcomes) in (
+        ["otp", "qr-rejected"],
+        ["otp-rejected", "qr"],
+    )

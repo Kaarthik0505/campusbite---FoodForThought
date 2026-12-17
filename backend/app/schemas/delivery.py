@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import AssignmentStatus
 from app.schemas.common import TimestampedRead
@@ -17,5 +17,5 @@ class DeliveryAssignmentRead(TimestampedRead):
 
 
 class DeliveryAssignmentUpdate(BaseModel):
-    partner_name: str
-    partner_phone: str
+    partner_name: str = Field(min_length=1, max_length=160)
+    partner_phone: str = Field(min_length=1, max_length=32)
