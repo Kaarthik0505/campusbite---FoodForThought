@@ -15,19 +15,16 @@ from app.models.enums import (
     OrderStatus,
     PaymentStatus,
     Role,
-    SlotStatus,
 )
-from app.models.restaurant import MenuItem
 from app.models.order import Order
 from app.models.pickup import PickupRecord
-from app.models.restaurant import Restaurant
+from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
 from app.models.user import User
 from app.services.batch_service import finalize_batch
-from app.services.delivery_charge import calculate_delivery_shares
 from app.services.order_service import create_order
 from app.services.pickup_service import verify_pickup
-from app.services.slot_service import create_slot, join_slot
+from app.services.slot_service import create_slot, join_slot, leave_slot
 
 
 def create_domain_entities(db: Session):
@@ -118,7 +115,8 @@ def add_order(
         status=status,
         payment_status=payment_status,
         items_subtotal=Decimal("20.00"),
-        delivery_share=Decimal("0.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
         total_amount=Decimal("20.00"),
     )
     db.add(order)
@@ -203,13 +201,16 @@ def test_order_creation_keeps_items_individual_and_requires_active_slot(db: Sess
     )
 
     assert order.items_subtotal == Decimal("25.00")
-    assert order.total_amount == Decimal("25.00")
+    assert order.delivery_fee == Decimal("50.00")
+    assert order.platform_fee == Decimal("0.00")
+    assert order.total_amount == Decimal("75.00")
     assert order.status == OrderStatus.PENDING_PAYMENT
     assert len(order.items) == 1
     assert order.items[0].quantity == 2
+    assert order.items[0].menu_item_name == "Rice bowl"
 
 
-def test_unpaid_orders_are_excluded_from_finalized_batch(db: Session) -> None:
+def test_legacy_batch_finalizer_does_not_reallocate_order_delivery_fees(db: Session) -> None:
     campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
     slot = create_test_slot(db, campus_a, restaurant_a, student_a)
     paid_order = add_order(db, slot, student_a, restaurant_a.id)
@@ -227,9 +228,65 @@ def test_unpaid_orders_are_excluded_from_finalized_batch(db: Session) -> None:
     db.refresh(paid_order)
     db.refresh(unpaid_order)
     assert batch.status == BatchStatus.CREATED
-    assert paid_order.delivery_share == Decimal("12.00")
-    assert unpaid_order.delivery_share == Decimal("0.00")
+    assert paid_order.delivery_fee == Decimal("0.00")
+    assert unpaid_order.delivery_fee == Decimal("0.00")
     assert unpaid_order.status == OrderStatus.PENDING_PAYMENT
+
+
+def test_multiple_orders_are_allowed_for_same_participant_and_slot(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    menu_item = MenuItem(
+        restaurant_id=restaurant_a.id,
+        name="Rice bowl",
+        description="A single student meal",
+        price=Decimal("12.50"),
+        is_available=True,
+    )
+    db.add(menu_item)
+    db.commit()
+
+    first_order = create_order(
+        db, slot_id=slot.id, user_id=student_a.id, items=[(menu_item.id, 1)]
+    )
+    second_order = create_order(
+        db, slot_id=slot.id, user_id=student_a.id, items=[(menu_item.id, 2)]
+    )
+
+    assert first_order.id != second_order.id
+
+
+def test_participant_cannot_leave_with_uncancelled_order(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    add_order(
+        db,
+        slot,
+        student_a,
+        restaurant_a.id,
+        status=OrderStatus.PENDING_PAYMENT,
+        payment_status=PaymentStatus.PENDING,
+    )
+
+    with pytest.raises(DomainError, match="Cancel your order"):
+        leave_slot(db, slot_id=slot.id, user_id=student_a.id)
+
+
+def test_participant_can_leave_after_unpaid_order_is_cancelled(db: Session) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    order = add_order(
+        db,
+        slot,
+        student_a,
+        restaurant_a.id,
+        status=OrderStatus.CANCELLED,
+        payment_status=PaymentStatus.PENDING,
+    )
+
+    assert leave_slot(db, slot_id=slot.id, user_id=student_a.id)
+    db.refresh(order)
+    assert order.status == OrderStatus.CANCELLED
 
 
 def test_batch_finalization_locks_membership(db: Session) -> None:
@@ -240,24 +297,6 @@ def test_batch_finalization_locks_membership(db: Session) -> None:
 
     with pytest.raises(DomainError, match="not open"):
         join_slot(db, slot_id=slot.id, user_id=student_b.id)
-
-
-def test_delivery_charge_split_is_exact_and_cancellation_is_excluded() -> None:
-    shares = calculate_delivery_shares(Decimal("50.00"), [101, 102, 103])
-    assert shares == {
-        101: Decimal("16.68"),
-        102: Decimal("16.66"),
-        103: Decimal("16.66"),
-    }
-    assert sum(shares.values(), Decimal("0.00")) == Decimal("50.00")
-
-    after_cancellation = calculate_delivery_shares(
-        Decimal("50.00"),
-        [101, 102, 103],
-        cancelled_order_ids=[102],
-    )
-    assert after_cancellation == {101: Decimal("25.00"), 103: Decimal("25.00")}
-    assert sum(after_cancellation.values(), Decimal("0.00")) == Decimal("50.00")
 
 
 def test_student_cannot_access_operations_endpoint(client, db: Session) -> None:
