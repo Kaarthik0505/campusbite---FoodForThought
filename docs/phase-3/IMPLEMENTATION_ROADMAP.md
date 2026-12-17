@@ -116,13 +116,13 @@ flowchart LR
 12. Each student collects their own order using its own pickup credential.
 13. Each pickup record/order is updated independently.
 
-The current service supports individual order creation, confirmed/paid order selection, legacy
-Decimal fee splitting, and order-specific pickup verification. It does not implement immediate
-payment simulation, active-slot cancellation/refunds, automatic slot closure/reminders, full
-per-order delivery/platform fee composition, permanent order membership, restaurant-visible
-submission, reward calculation/crediting, delivery state service, pickup credential creation, or
-feature event publishing. The finalizer accepts a caller-supplied delivery charge; coordinate its
-replacement with the membership and pricing changes.
+Batch 3A implements individual order creation/read APIs, cart/order UI, server-derived item prices,
+full per-order delivery/platform fee composition, and immutable item snapshots. Its forward
+migration is pending on the development database. Payment simulation and active-slot
+cancellation/refunds belong to Batch 3B. Batch 3C must replace the incomplete finalizer with
+slot-close selection and permanent exact membership; the current finalizer does not persist order
+membership and accepts a caller-supplied delivery charge. Reward calculation/crediting, delivery
+state service, pickup credential creation, and feature event publishing also remain unimplemented.
 
 ### Edge cases to decide and implement
 

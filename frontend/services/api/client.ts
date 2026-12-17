@@ -3,6 +3,9 @@ import type {
   HealthResponse,
   LoginRequest,
   MenuItemRead,
+  OrderCreateRequest,
+  OrderRead,
+  OrderStatus,
   RestaurantRead,
   SlotCreateRequest,
   SlotRead,
@@ -120,6 +123,28 @@ export const slotsApi = {
     ),
 }
 
+export const ordersApi = {
+  create: (accessToken: string, request: OrderCreateRequest) =>
+    apiRequest<OrderRead>(
+      '/orders',
+      { method: 'POST', body: JSON.stringify(request) },
+      accessToken,
+    ),
+  list: (
+    accessToken: string,
+    options: { limit?: number; offset?: number; status?: OrderStatus } = {},
+  ) => {
+    const params = new URLSearchParams()
+    if (options.limit !== undefined) params.set('limit', String(options.limit))
+    if (options.offset !== undefined) params.set('offset', String(options.offset))
+    if (options.status) params.set('status', options.status)
+    const query = params.size ? `?${params.toString()}` : ''
+    return apiRequest<OrderRead[]>(`/orders/me${query}`, {}, accessToken)
+  },
+  get: (accessToken: string, orderId: number) =>
+    apiRequest<OrderRead>(`/orders/${orderId}`, {}, accessToken),
+}
+
 export const restaurantQueryKeys = {
   all: ['restaurants'] as const,
   list: (userId: number | null | undefined) =>
@@ -144,6 +169,18 @@ export const slotQueryKeys = {
 
 export function clearSlotQueries(queryClient: QueryClient): void {
   queryClient.removeQueries({ queryKey: slotQueryKeys.all })
+}
+
+export const orderQueryKeys = {
+  all: ['orders'] as const,
+  list: (userId: number | null, status?: OrderStatus) =>
+    [...orderQueryKeys.all, 'list', userId, status] as const,
+  detail: (userId: number | null, orderId: number) =>
+    [...orderQueryKeys.all, 'detail', userId, orderId] as const,
+}
+
+export function clearOrderQueries(queryClient: QueryClient): void {
+  queryClient.removeQueries({ queryKey: orderQueryKeys.all })
 }
 
 export const healthQuery = () => apiRequest<HealthResponse>('/health')

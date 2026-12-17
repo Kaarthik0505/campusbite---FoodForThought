@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 from urllib.parse import urlsplit
 
@@ -24,6 +25,12 @@ class Settings(BaseSettings):
     environment: str = "development"
     cors_allowed_origins: list[str] = Field(default_factory=list)
     slot_scheduler_interval_seconds: int = Field(default=15, ge=1, le=300)
+    platform_fee: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=Decimal("0.00"),
+        max_digits=10,
+        decimal_places=2,
+    )
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":

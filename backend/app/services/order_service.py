@@ -1,14 +1,14 @@
 from collections.abc import Sequence
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.exceptions import DomainError
 from app.models.enums import OrderStatus, PaymentStatus, Role
 from app.models.order import Order, OrderItem
-from app.models.restaurant import MenuItem
+from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import SlotParticipant
 from app.models.user import User
 from app.services.slot_service import ensure_slot_accepts_members
@@ -28,6 +28,9 @@ def create_order(
             raise DomainError("User not found", status_code=404)
         if user.role != Role.STUDENT or user.campus_id != slot.campus_id:
             raise DomainError("Student and slot must belong to the same campus", status_code=403)
+        restaurant = db.get(Restaurant, slot.restaurant_id)
+        if restaurant is None or not restaurant.is_active:
+            raise DomainError("Slot restaurant is unavailable", status_code=409)
         participant = db.scalar(
             select(SlotParticipant.id).where(
                 SlotParticipant.slot_id == slot.id,
@@ -58,23 +61,35 @@ def create_order(
             not menu_item.is_available or menu_item.restaurant_id != slot.restaurant_id
             for menu_item in menu_items.values()
         ):
-            raise DomainError("All menu items must be available from the slot restaurant")
+            raise DomainError(
+                "All menu items must be available from the slot restaurant",
+                status_code=409,
+            )
 
         order_items = []
         subtotal = Decimal("0.00")
         for menu_item_id, quantity in items:
             menu_item = menu_items[menu_item_id]
-            line_total = (menu_item.price * quantity).quantize(Decimal("0.01"))
+            line_total = (menu_item.price * quantity).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
             subtotal += line_total
             order_items.append(
                 OrderItem(
                     menu_item_id=menu_item.id,
+                    menu_item_name=menu_item.name,
                     quantity=quantity,
                     unit_price=menu_item.price,
                     line_total=line_total,
                 )
             )
 
+        delivery_fee = restaurant.base_delivery_fee.quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        platform_fee = get_settings().platform_fee.quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
         order = Order(
             slot_id=slot.id,
             user_id=user.id,
@@ -83,17 +98,15 @@ def create_order(
             status=OrderStatus.PENDING_PAYMENT,
             payment_status=PaymentStatus.PENDING,
             items_subtotal=subtotal,
-            delivery_share=Decimal("0.00"),
-            total_amount=subtotal,
+            delivery_fee=delivery_fee,
+            platform_fee=platform_fee,
+            total_amount=subtotal + delivery_fee + platform_fee,
             items=order_items,
         )
         db.add(order)
         db.commit()
         db.refresh(order)
         return order
-    except IntegrityError as exc:
-        db.rollback()
-        raise DomainError("Student already has an active order for this slot", status_code=409) from exc
     except Exception:
         db.rollback()
         raise

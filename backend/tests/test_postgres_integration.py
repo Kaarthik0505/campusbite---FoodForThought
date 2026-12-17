@@ -1,8 +1,8 @@
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from threading import Event
-import time
 
 import pytest
 from sqlalchemy import select
@@ -10,9 +10,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
+from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
 from app.models.enums import BatchStatus, OrderStatus, PaymentStatus, Role
-from app.models.batch import DeliveryBatch
 from app.models.order import Order
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot, SlotParticipant
@@ -64,7 +64,7 @@ def create_slot_with_users(db: Session) -> tuple[Slot, User, User]:
     return slot, first_student, second_student
 
 
-def test_partial_indexes_enforce_only_active_participant_and_order(db: Session) -> None:
+def test_partial_index_enforces_active_participant_but_allows_multiple_orders(db: Session) -> None:
     slot, first_student, second_student = create_slot_with_users(db)
     participant = join_slot(db, slot_id=slot.id, user_id=second_student.id)
 
@@ -92,7 +92,8 @@ def test_partial_indexes_enforce_only_active_participant_and_order(db: Session) 
         status=OrderStatus.PENDING_PAYMENT,
         payment_status=PaymentStatus.PENDING,
         items_subtotal=Decimal("10.00"),
-        delivery_share=Decimal("0.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
         total_amount=Decimal("10.00"),
     )
     db.add(active_order)
@@ -105,19 +106,17 @@ def test_partial_indexes_enforce_only_active_participant_and_order(db: Session) 
         status=OrderStatus.CONFIRMED,
         payment_status=PaymentStatus.PAID,
         items_subtotal=Decimal("10.00"),
-        delivery_share=Decimal("0.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
         total_amount=Decimal("10.00"),
     )
     db.add(duplicate_order)
-    with pytest.raises(IntegrityError):
-        db.commit()
-    db.rollback()
+    db.commit()
+    assert duplicate_order.id != active_order.id
 
     active_order = db.get(Order, active_order.id)
     assert active_order is not None
     active_order.status = OrderStatus.CANCELLED
-    db.commit()
-    db.add(duplicate_order)
     db.commit()
 
 
@@ -134,7 +133,8 @@ def test_postgres_slot_lock_serializes_join_with_batch_finalization(db: Session)
         status=OrderStatus.CONFIRMED,
         payment_status=PaymentStatus.PAID,
         items_subtotal=Decimal("10.00"),
-        delivery_share=Decimal("0.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
         total_amount=Decimal("10.00"),
     )
     db.add(order)
@@ -217,7 +217,8 @@ def test_postgres_rejects_slot_campus_or_restaurant_mismatches(
             status=OrderStatus.CONFIRMED,
             payment_status=PaymentStatus.PAID,
             items_subtotal=Decimal("10.00"),
-            delivery_share=Decimal("0.00"),
+            delivery_fee=Decimal("0.00"),
+            platform_fee=Decimal("0.00"),
             total_amount=Decimal("10.00"),
         )
     else:
@@ -279,7 +280,8 @@ def test_postgres_rejects_incorrect_order_total(db: Session) -> None:
             status=OrderStatus.CONFIRMED,
             payment_status=PaymentStatus.PAID,
             items_subtotal=Decimal("10.00"),
-            delivery_share=Decimal("1.00"),
+            delivery_fee=Decimal("1.00"),
+            platform_fee=Decimal("0.00"),
             total_amount=Decimal("10.00"),
         )
     )

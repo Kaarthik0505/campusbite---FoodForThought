@@ -44,14 +44,17 @@ contract and test both workflows.
 ### Migration conflicts
 
 - Never edit an already-applied migration.
-- Current models do not persist exact order-to-batch membership. This is a required coordinated
-  migration before feature queries rely on finalized membership.
-- `Order` currently stores `delivery_share` and constrains total to item subtotal plus that share;
-  this is the prior fee-sharing model. Coordinate a reviewed order amount/payment schema for full
-  per-order item, delivery, and platform fees.
-- There is no failed payment state/history, refund service, coin persistence, or reward interface.
-  Keep payment/refund implementation and coin crediting behind the pending decisions in the shared
-  contract.
+- Batch 3C adds nullable `orders.batch_id` with slot/campus/restaurant consistency; queries must
+  consume that permanent membership. Never backfill legacy membership by assigning every order in a
+  slot to an old batch.
+- Batch 3A replaces the legacy `delivery_share` total formula with
+  `items_subtotal + delivery_fee + platform_fee`; preserve existing order totals during migration.
+  Delivery fee is the restaurant's full configured base fee per order; platform fee is configured
+  server-side and defaults to ₹0.00.
+- Batch 3B must preserve failed payment attempts, successful idempotency, retries while active, and
+  full refund history. Do not introduce a real payment provider or implement payment in Batch 3A.
+- No coin ledger or reward interface exists. Keep reward values and tiers pending; reward eligibility
+  uses the exact successfully paid members in a finalized batch.
 - Coordinate one migration author and one revision branch at a time.
 - If independent feature branches both need schema work, agree the merge order and regenerate a new
   migration from the integrated model state.
@@ -89,9 +92,11 @@ Add focused tests with each behavior:
 
 - Service/unit tests for transitions and validation.
 - API tests for status codes, response schemas, role guards, and owner scoping.
-- Immediate individual payment result, active-slot cancellation/refund, and slot-close finalization
-  with immutable exact membership; unpaid, failed, pending, and cancelled orders must not appear as
-  batch members.
+- Batch 3A order creation/read ownership, price/name snapshots, fee calculation, and multiple orders
+  per participant/slot.
+- Batch 3B payment attempt/refund history, idempotency, active-slot cancellation, and closure races.
+- Batch 3C slot-close finalization with immutable exact membership; unpaid, failed, pending, and
+  cancelled orders must not appear as batch members; zero eligible orders close without a batch.
 - Full per-order Decimal amount composition with no delivery-fee split, and reward eligibility from
   finalized paid eligible orders without assuming pending coin values.
 - Restaurant acknowledgement (no rejection), preparation, and `READY` as restaurant pickup readiness,
@@ -159,6 +164,35 @@ When backend routes/schemas change:
 Do not manually add planned routes to OpenAPI. WebSocket is not a REST path in OpenAPI; keep its
 message and event contract in `contracts/websocket/WS_CONTRACT.md`.
 
+## Batch 3A implementation validation — 2026-12-17
+
+These results apply to the current uncommitted Batch 3A worktree and do not imply live browser
+acceptance or payment/finalization implementation.
+
+### Automated validation
+
+- Backend suite against PostgreSQL 16 using the test harness's temporary schema: **99 passed**.
+- SQLite fallback suite: **93 passed, 6 PostgreSQL-only tests skipped**.
+- Order API tests cover server-derived pricing, fee arithmetic, immutable item snapshots, active
+  participation, locked/expired slots, cross-campus access, unavailable/mixed-restaurant items,
+  owner-only reads, multiple orders, role guards, and rollback.
+- Frontend ESLint, TypeScript check, and production build passed.
+- OpenAPI export and generated TypeScript API types passed.
+- Migration `d3c7b9a2e615` upgrade, legacy-data backfill, downgrade, re-upgrade, and `alembic check`
+  passed in a disposable PostgreSQL schema. The shared development schema was not migrated or
+  downgraded.
+- The development database remains at `b7d5f3a2c841`; code head is `d3c7b9a2e615`. It contains
+  10 slots, 0 orders, 0 batches, 3 reminder rows, and 7 outbox rows. Expired slot #39 remains.
+- Docker Compose validation and `git diff --check` passed.
+
+### Live browser acceptance
+
+- Batch 3A order/cart workflows were not tested in a live browser.
+- No live order creation or fee display should be reported as passed.
+
+Batch 1/2 live-browser observations and their unverified multi-account scenarios remain in the
+separate acceptance snapshot below; automated PostgreSQL/WebSocket coverage does not replace them.
+
 ## Keep one feature from breaking another
 
 - Keep route ownership clear using [API ownership](API_OWNERSHIP.md).
@@ -170,9 +204,9 @@ message and event contract in `contracts/websocket/WS_CONTRACT.md`.
   slot-wide order reads.
 - Treat restaurant `READY` as packed and ready for delivery-partner collection at the restaurant;
   campus arrival is the later operations `ARRIVED` state.
-- Member 1 owns immediate individual payment, active-slot cancellation/refund integration,
-  slot-close finalization, permanent membership, reward eligibility/integration, and post-commit
-  `batch.created`; Member 2 owns
+- Member 1 owns Batch 3A individual orders, Batch 3B simulated payment/active-slot cancellation and
+  full refunds, and Batch 3C slot-close finalization, permanent membership, reward eligibility, and
+  post-commit `batch.created`; Member 2 owns
   restaurant acknowledgement/preparation events; Member 3 owns delivery/pickup events.
 - Make batch/order status changes transactional and cover rollback behavior.
 - Publish WebSocket messages only after commit; subscribers refetch the server state.

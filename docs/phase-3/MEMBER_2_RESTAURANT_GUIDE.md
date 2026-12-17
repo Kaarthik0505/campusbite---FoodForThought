@@ -15,8 +15,9 @@ queries, `batch.created`, and the `READY`-to-operations handoff.
   `OrderItem`, `MenuItem`, and their relationships exist.
 - `BatchStatus` includes `CREATED`, `SUBMITTED`, `ACCEPTED`, `PREPARING`, `READY`, `ASSIGNED`,
   `DISPATCHED`, `ARRIVED`, `COMPLETED`, and `CANCELLED`.
-- `finalize_batch` currently uses the former shared-delivery-fee calculation; no route exposes batch
-  data. That pricing behavior is not the finalized Phase 3 rule.
+- Batch 3A implements server-priced individual orders, but the development database migration is
+  pending. The existing finalizer does not persist permanent order membership; Member 2 must wait
+  for Batch 3C and query only `orders.batch_id` members.
 - No restaurant dashboard, batch API, acknowledgement API, menu management API, or preparation API
   exists. No restaurant rejection workflow is part of the business rules.
 
@@ -46,13 +47,14 @@ invent analytics metrics that are not backed by data.
 
 ### C. Batch detail and preparation quantities
 
-Batch detail can use the existing relationships:
+Batch detail uses the persisted order membership:
 
-`DeliveryBatch -> Slot -> Orders -> OrderItems -> MenuItem`
+`DeliveryBatch -> Orders (orders.batch_id) -> OrderItems -> MenuItem`
 
 Aggregate `OrderItem.quantity` by menu item for kitchen preparation, while preserving the original
-order identities and per-order item details when appropriate. `OrderItem.unit_price` is the stored
-price snapshot; do not silently reprice an existing order from a current menu price.
+order identities and per-order item details when appropriate. `OrderItem` name and price fields are
+immutable snapshots; do not silently reprice or rename an existing order item from the current menu.
+Never use every order sharing the batch's slot as the batch membership.
 
 There is no restaurant/menu category model and no `OrderRead` item list schema. Build the batch
 response schema explicitly and agree what student details are visible. A restaurant needs
@@ -67,8 +69,8 @@ The restaurant workflow has acknowledgement, preparation update, and ready actio
   finalization transaction commits.
 - Acknowledge only a batch assigned to this restaurant and in `SUBMITTED`. Acknowledgement is not
   a discretionary approval.
-- Query only the permanent order membership recorded for the batch. Never infer membership by
-  selecting every order with the batch's `slot_id`.
+- Query only the permanent `orders.batch_id` membership recorded for the batch. Never infer
+  membership by selecting every order with the batch's `slot_id`.
 - The existing lifecycle has `ACCEPTED`, `PREPARING`, and `READY`; there is no finer-grained
   preparation-progress model. Keep the first implementation to supported states unless the team
   approves more.
@@ -163,9 +165,10 @@ and ownership behavior.
 
 - Member 1 owns discovery and order creation. Agree with Member 1 what order and student data the
   restaurant can see.
-- Member 1 owns immediate individual payment, slot-close finalization, permanent membership,
-  reward eligibility/integration, and `batch.created`; fee composition and payment/refund persistence
-  have pending technical details in the shared contract.
+- Member 1 owns Batch 3A individual orders, Batch 3B payment/cancellation, and Batch 3C slot-close
+  finalization, permanent membership, reward eligibility/integration, and `batch.created`. Orders
+  contain their full per-order restaurant delivery fee and configured platform fee; do not allocate
+  `DeliveryBatch.total_delivery_charge` across members.
 - Member 3 may assign only after `READY`; this is readiness at the restaurant, not campus arrival.
 - Coordinate all enum, model, schema, API router, and WebSocket contract changes with affected
   owners and the technical lead.

@@ -14,6 +14,8 @@ the `READY` handoff, and event boundaries.
 - The placeholder page is
   [`frontend/app/(operations)/operations/dashboard/page.tsx`](../../frontend/app/(operations)/operations/dashboard/page.tsx).
 - Existing models are `DeliveryBatch`, `DeliveryAssignment`, `Order`, `PickupRecord`, and `Campus`.
+- Batch 3A introduces per-order fees and item snapshots; the development database migration is
+  pending. Batch 3C must persist exact batch membership before operations queries consume batches.
 - `AssignmentStatus` covers `UNASSIGNED`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `ARRIVED`, and
   `COMPLETED`. `BatchStatus` and `OrderStatus` also include delivery/arrival/collection states.
 - `verify_pickup` validates exactly one OTP/QR against the specified order, requires both order and
@@ -62,8 +64,9 @@ representable by the model, but the code does not currently define the workflow.
 
 The assignment enum also has `PICKED_UP` and `IN_TRANSIT`. Operations needs a proposed status-update
 action for these simulated progress states, in addition to dispatch and arrival. Only allow
-`READY` → `ASSIGNED` → `DISPATCHED` → `ARRIVED` → `COMPLETED` in the agreed order. Update the assignment, batch, and
-relevant individual order statuses in one database transaction. Do not allow direct client-supplied
+`READY` → `ASSIGNED` → `DISPATCHED` → `ARRIVED` → `COMPLETED` in the agreed order. Update the assignment, batch, and only the individual orders permanently assigned through
+`orders.batch_id` in one database transaction. Do not advance other orders merely because they share
+the slot. Do not allow direct client-supplied
 timestamps or statuses to skip transitions unless the contract explicitly allows it.
 
 `DeliveryAssignment` stores assigned/dispatched/arrived timestamps; it has no delay/SLA state.
@@ -158,7 +161,8 @@ PostgreSQL.
 ## 7. Coordinate with the team
 
 - Member 2 owns restaurant readiness; agree the exact batch status that makes a batch assignable.
-- Member 1 owns student order display; agree order status propagation and credential retrieval.
+- Member 1 owns student order display and Batch 3C membership. Delivery/arrival/pickup updates must
+  operate only on persisted batch members; agree order status propagation and credential retrieval.
 - Shared backend must confirm that `batch` and `order` events target only permitted recipients.
 - Agree global operations scope vs future campus-scoped operations before changing `User`.
 - Coordinate all model, schema, router, migration, and event changes.
@@ -181,6 +185,10 @@ queues, simulated assignment/dispatch/arrival, pickup verification, and their po
 Consume restaurant `batch.ready` and only the authorized batch/campus/order events needed by
 operations. Reuse the existing `api/client.ts`, auth store, `RoleGuard`, common workspace components,
 and ticketed WebSocket client.
+
+Batch 3A adds individual order fee and item snapshots; Batch 3B adds payment/refund history; Batch
+3C establishes immutable `orders.batch_id` membership. Operations may consume only that persisted
+membership and must not infer batch contents from `slot_id`.
 
 Do not independently modify shared models, Alembic revisions, shared schemas, router registration,
 WebSocket definitions/authorization, common frontend components, API/OpenAPI/generated types, or
