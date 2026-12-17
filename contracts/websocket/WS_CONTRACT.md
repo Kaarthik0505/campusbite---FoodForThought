@@ -1,9 +1,9 @@
 # CampusBite WebSocket contract
 
 Transport path: `ws://localhost:8000/api/v1/ws` in local development. Use `wss://` behind TLS in
-deployed environments. This shared infrastructure is implemented; event publishers are not yet
-connected to feature workflows. Payload shapes below are event-specific contract guidance, not
-proof that a REST workflow exists.
+deployed environments. This shared infrastructure is implemented. Slot creation/join/leave, expiry, and reminder events
+are connected; other payload shapes below remain event-specific contract guidance, not proof that
+a REST workflow exists.
 For business ownership and state meanings, the
 [Phase 3 Business Rules](../../docs/phase-3/BUSINESS_RULES.md) and
 [shared implementation contract](../../docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md) are authoritative.
@@ -20,6 +20,9 @@ For business ownership and state meanings, the
 The ticket store and connection manager are in-memory and support the current single-backend
 instance only. Do not deploy multiple workers/replicas expecting shared ticket consumption or
 cross-process broadcasts. Phase 2 intentionally adds no Redis, Kafka, or other broker.
+After authentication, the server attaches the socket to an internal private user room. This room
+is not an accepted client subscription scope; a client cannot name or subscribe to another user's
+private room. Slot reminders use this route.
 
 ## Subscription messages
 
@@ -51,6 +54,8 @@ Every entity subscription is looked up against PostgreSQL. Publishers must route
 rooms, not broadcast private order/payment payloads to broad role or campus rooms. Events should
 contain only the fields needed by authorized consumers; never place passwords, JWTs, OTP/QR
 credentials, or simulated payment secrets in general events.
+Slot events use the owning campus and slot rooms only. Do not route them through restaurant rooms:
+restaurants are platform-wide, but each slot remains campus-scoped.
 
 ## Envelope
 
@@ -66,14 +71,16 @@ Every domain event uses this Pydantic envelope:
 }
 ```
 
-`event_id` is unique per emitted event; `event_type` is one of the values below; `occurred_at` is
-UTC ISO-8601; `entity_id` is the canonical string identifier; `payload` is an event-specific JSON
-object. Receivers should tolerate unknown payload fields and ignore duplicate `event_id` values.
-Broadcast is best-effort: a send failure removes that socket without interrupting other recipients.
-Publishers must emit only after the state transaction commits; a rolled-back operation emits no
-event. The process-local manager has no durable event log, replay, or outbox, so consumers refetch
-authoritative API state after reconnect. Deduplicating observed `event_id` values does not provide
-HTTP mutation idempotency or exactly-once delivery; those remain separate pending contracts.
+`event_id` is stable for retries of one persisted event; `event_type` is one of the values below;
+`occurred_at` is UTC ISO-8601; `entity_id` is the canonical string identifier; `payload` is an
+event-specific JSON object. Receivers should tolerate unknown payload fields and ignore duplicate
+`event_id` values. Broadcast is best-effort: a send failure removes that socket without interrupting
+other recipients. Slot reminder and expiry events use a PostgreSQL outbox written in the same
+transaction as their state change. Delivery is at-least-once: a failed dispatch remains retryable,
+and a crash after send but before acknowledgement may cause the same `event_id` to be sent again.
+Other domain events retain their documented post-commit, process-local behavior. Consumers refetch
+authoritative API state after reconnect; event-ID deduplication does not provide HTTP mutation
+idempotency or exactly-once network delivery.
 
 ## Event catalogue and ownership
 
@@ -89,6 +96,7 @@ operations dashboard.
 | `slot.participant_left` | slot | `participant_count`; no student contact details | Member 1 | Members 1, 2 |
 | `slot.locked` | slot | lock timestamp | Member 1 after the slot-close transaction commits | Members 1, 2 |
 | `slot.expired` | slot | expiry timestamp and final slot status | Member 1/shared slot service | Members 1, 2 |
+| `slot.reminder` | slot | `expires_at`, `reminder_window_minutes`; no participant identity or contact data | Member 1 scheduler | Intended active participant only, through private user room |
 | `batch.created` | batch | `slot_id`, `campus_id`, `restaurant_id`, `eligible_order_count` | Member 1 through the shared slot-close/finalization service, after paid eligible membership and `SUBMITTED` state commit | Member 2; Members 1/3 only as needed |
 | `batch.updated` | batch | `status`, changed timestamp | Member 1, 2, or 3 after its owned state transition commits | Members 1, 2, 3 |
 | `restaurant.batch_accepted` | batch | `restaurant_id`, acknowledged status, timestamp | Member 2 after acknowledging a submitted batch | Members 1, 3 |
@@ -100,20 +108,22 @@ operations dashboard.
 | `pickup.available` | order | order id and availability timestamp; credential fetched via authorized REST route | Member 3/shared pickup workflow | Member 1 |
 | `pickup.completed` | order | order id, collected timestamp, current order status | Member 3 | Members 1, 2, 3 |
 
-The payload table is a versioned contract proposal. Before wiring publishers, owners must settle
-nullable fields, exact status enums, whether private events use order rooms only, and the delivery
-ordering/idempotency policy. Room subscriptions are authorization scopes; the event producer must
-also select the correct recipient rooms for each emitted record.
+The payload table is a versioned contract proposal. For remaining event publishers, owners must
+settle nullable fields, exact status enums, whether private events use order rooms only, and the
+delivery ordering/idempotency policy. Room subscriptions are authorization scopes; the event
+producer must also select the correct recipient rooms for each emitted record.
 
-The finalized reminder during the last 5–10 minutes before slot closure has no matching event in the
-existing event catalogue. Its channel and whether a shared WebSocket event is needed remain pending;
-do not describe a reminder event as implemented or add an event type without review. Member 2 must
-consume `batch.created` to refresh its submitted queue. Member 3 consumes relevant downstream
-restaurant/delivery events. All Phase 3 publishers remain **NOT IMPLEMENTED**.
+The in-app reminder is emitted as `slot.reminder` during the final 10-minute window. A unique
+`slot_reminders` row and its outbox event commit together, one per slot participant. The event is
+sent only to the intended active participant's private user room and contains no participant
+identity or credential. Expiry status and `slot.expired` outbox event also commit together. The
+outbox uses database row locks and expiring claims across scheduler workers; network I/O occurs
+after the claim transaction closes. Member 2 must consume `batch.created` to refresh its submitted
+queue. Member 3 consumes relevant downstream restaurant/delivery events.
 
 ## Reconnection
 
 Frontend clients request a fresh ticket for every connection attempt. The shared hook uses
-exponential backoff capped at 30 seconds and replays its active subscriptions after reconnecting.
-Applications must refetch authoritative resource state after reconnect; WebSocket delivery is not a
-durable event log.
+exponential backoff capped at 30 seconds, replays its active subscriptions, and deduplicates
+recently observed event IDs within the current authenticated session. Applications refetch
+authoritative resource state after reconnect; WebSocket delivery is not a general durable event log.

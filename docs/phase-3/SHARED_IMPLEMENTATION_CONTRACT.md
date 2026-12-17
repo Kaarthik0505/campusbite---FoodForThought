@@ -9,16 +9,20 @@ implementation contract and impact record, not a claim that the listed Phase 3 f
 
 | Area | Existing code | Gap against finalized rules |
 |---|---|---|
-| Slots | `Slot` stores `OPEN`, duration, start, and expiry; `create_slot` defaults to 45 minutes and validates 30–60; join/order services reject non-open or expired slots | No automatic close worker, final-window reminder, participant-leave service, or cancellation service |
+| Slots | `Slot` stores `OPEN`, duration, start, and expiry; creation defaults to 45 minutes and validates 30–60; students can discover, create, join, and leave campus slots; a managed scheduler closes expired slots and queues `slot.expired`; final-window reminders are persisted once per active participant and delivered privately through the WebSocket manager | Order cancellation/refunds and their interaction with participation leave remain pending |
 | Orders and payment | `create_order` persists an individual `Order` in `PENDING_PAYMENT` with `PaymentStatus.PENDING`; item prices are snapshotted | No payment endpoint/service, failed-payment state/record, active-slot refund workflow, or payment attempt history |
 | Order price | `Order` stores `items_subtotal`, `delivery_share`, and `total_amount`; the database constrains total to subtotal plus delivery share | No platform-fee field or per-order full delivery-fee contract; `delivery_share` reflects the old shared-fee model |
 | Batch membership | `DeliveryBatch` has one unique `slot_id`; `Order` has no batch reference or association | The exact eligible order set cannot be persisted; coordinated migration required |
 | Finalization | `finalize_batch` locks the slot, selects confirmed/paid orders, accepts `total_delivery_charge` from its caller, calculates shared delivery shares, creates `CREATED`, and commits | It does not own slot closure/payment, price each order's full fees, persist membership, transition to restaurant-visible `SUBMITTED`, or publish `batch.created` |
-| WebSockets | Phase 2 envelope, ticketing, authorization, manager, and event constants exist | No Phase 3 feature publisher is connected; delivery is in-memory and best-effort |
+| WebSockets | Phase 2 envelope, ticketing, authorization, manager, and event constants exist; slot expiry and reminder events use a PostgreSQL outbox with stable event IDs and retryable delivery | The socket manager remains process-local; general domain events have no durable replay or cross-process broadcast |
 | Rewards | No coin model, ledger, service, endpoint, or event exists | Reward tiers, values, redemption, credit timing, persistence, and interface are pending |
 
 These are source-code observations, not proposed behavior. Feature owners must reuse the existing
 auth, service, and WebSocket infrastructure and coordinate changes to shared files.
+
+Restaurant discovery is platform-wide. All participating active restaurants are visible to
+authenticated students across campuses. Campus association applies to fulfilment workflows, not
+restaurant ownership or discovery.
 
 ## 1. Slot closure, payment, and cancellation
 
@@ -31,8 +35,9 @@ auth, service, and WebSocket infrastructure and coordinate changes to shared fil
   for that order and includes applicable item, delivery, and platform fees.
 - Participation and cancellation are allowed only while the slot is active. Paid order cancellation
   during that time requires corresponding refund handling. No cancellation is allowed after closure.
-- The slot closes at its scheduled expiry. A reminder must be sent during the final 5–10 minutes;
-  exact timing/channel and delivery mechanism remain **PENDING**.
+- The slot closes at its scheduled expiry. A reminder is sent in-app during the final 5–10 minutes.
+  The current scheduler uses a configurable 15-second polling interval and a final 10-minute
+  window; reminder persistence and its private WebSocket event use the same PostgreSQL transaction.
 
 ### Required transaction boundary
 

@@ -1,6 +1,6 @@
 # Phase 3 database ownership and change control
 
-The database has eleven SQLAlchemy tables. This document distinguishes **feature data ownership**
+The database has thirteen SQLAlchemy tables. This document distinguishes **feature data ownership**
 (who may implement a reviewed endpoint that reads/writes rows) from **schema ownership** (who may
 change shared models or migrations). Feature ownership never grants permission to edit shared
 models unilaterally. The [Phase 3 Business Rules](BUSINESS_RULES.md) are authoritative for the
@@ -9,19 +9,22 @@ membership, and reward eligibility basis. The
 [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) records current model gaps.
 
 The source of truth is `backend/app/models/` plus Alembic revisions
-`1974890c3e40` and `6d37725dbbfa`. The diagram is in
+`1974890c3e40`, `6d37725dbbfa`, `8f2c1d4e5a60`, `a6c4e2f1b930`, and
+`b7d5f3a2c841`. The current head is `b7d5f3a2c841`. The diagram is in
 [`docs/database/ER_DIAGRAM.md`](../database/ER_DIAGRAM.md).
 
 ## Table responsibilities
 
 | Table | Purpose and relationships | Feature data owner / readers | Important constraints and coordination |
 |---|---|---|---|
-| `campuses` | Campus name/code, active state, pickup-point name; parents of restaurants, students, slots, and orders | Shared seed/platform data; Member 1 reads campus context; Member 3 reads operational summaries | `code` unique; no campus administration endpoint exists; campus changes are shared |
+| `campuses` | Campus name/code, active state, pickup-point name; parent of students, slots, and orders, with a legacy restaurant association | Shared seed/platform data; Member 1 reads campus context; Member 3 reads operational summaries | `code` unique; no campus administration endpoint exists; campus changes are shared |
 | `users` | Auth identity, password hash, role, nullable `campus_id` and `restaurant_id`; linked to slots, participation, orders, pickup verification | Shared auth owns writes; each member reads only the needed authenticated identity; Member 3 is `verified_by` | Email normalized lowercase with unique `lower(email)` index; do not expose hash; auth/role/ownership changes require shared review |
-| `restaurants` | Belongs to a campus; has menu items, users, slots, orders, and delivery batches | Shared data steward; Member 1 reads active campus restaurants; Member 2 operates only its assigned restaurant; Member 3 reads operational context | Unique `(campus_id, name)`; non-negative `base_delivery_fee`; no restaurant CRUD endpoint exists |
+| `restaurants` | Legacy seed/schema campus association plus menu items, users, slots, orders, and delivery batches; discovery is platform-wide and does not use this association to restrict students | Shared data steward; Member 1 lists all active participating restaurants; Member 2 operates only its assigned restaurant; Member 3 reads operational context | Unique `(campus_id, name)`; non-negative `base_delivery_fee`; no restaurant CRUD endpoint exists |
 | `menu_items` | Belongs to restaurant; referenced by order items | Member 1 reads available items and submits selected IDs/quantities; Member 2 may read for preparation | Non-negative `price`; no category attribute/table and no menu-management endpoint |
 | `slots` | Belongs to one campus/restaurant and creator; parent to participants/orders; one batch | Member 1 creates and manages participation lifecycle; Member 2 reads restaurant slot context; Member 3 reads operational context | Duration 30-60; `starts_at < expires_at`; unique `(id,campus_id,restaurant_id)` supports consistency FKs; one delivery batch per slot |
 | `slot_participants` | Join/leave history connecting user and slot | Member 1 owns join/leave behavior; Member 2 may read aggregate counts; Member 3 may read counts for operations | Partial unique index permits one active row per `(slot_id,user_id)` where `left_at IS NULL`; no contact details in broad event payloads |
+| `slot_reminders` | One persisted reminder record per slot participant | Member 1 sends in-app reminder once and prevents duplicates across retries/restarts | Unique `(slot_id,user_id)`; no credential or contact data |
+| `slot_event_outbox` | Durable pending/delivered event records for slot expiry and participant reminders | Member 1 scheduler claims and dispatches; authorized clients receive only scoped events | Unique event and dedupe IDs; expiring row claims; reminder targets one user; timestamp defaults are supplied by the database |
 | `orders` | One student's order in a slot, with campus/restaurant, status/payment status and totals; parent to items and pickup | Member 1 creates, pays, cancels while active, reads own, and finalizes; Member 2 reads permanent batch members; Member 3 updates delivery/collection lifecycle with reviewed service | Composite FK enforces slot/campus/restaurant match; partial unique index allows one non-cancelled order per student/slot. Current `total_amount = items_subtotal + delivery_share` is the old pricing formula; platform fee/full individual delivery fee and permanent batch membership are not represented and need coordinated schema review |
 | `order_items` | Individual menu item, quantity, and price snapshot for one order | Member 1 creates line items; Member 2 reads and aggregates kitchen quantities; Member 3 only reads what a delivery/pickup workflow needs | Quantity > 0; unit price/line total non-negative; never combine order identity or overwrite historical item price |
 | `delivery_batches` | One consolidated batch for a slot, campus and restaurant; parent to one assignment and exact finalized order membership | Member 1 owns payment/finalization; Member 2 acknowledges and prepares; Member 3 handles dispatch/arrival; Member 1 follows its individual orders | Unique slot; composite FK enforces slot/campus/restaurant match; non-negative `total_delivery_charge`. Its meaning under full individual delivery fees is pending; permanent order membership needs a coordinated migration |
@@ -30,7 +33,8 @@ The source of truth is `backend/app/models/` plus Alembic revisions
 
 ### Relationships in plain language
 
-- One campus has many restaurants, student accounts, slots, and orders.
+- A legacy restaurant `campus_id` remains in the schema, but it does not represent restaurant
+  ownership or restrict platform-wide discovery. A campus has many student accounts, slots, and orders.
 - One restaurant has many menu items, slots, orders, and batches; restaurant users are associated
   with their assigned restaurant.
 - A slot belongs to exactly one campus and restaurant, and many students can have participation

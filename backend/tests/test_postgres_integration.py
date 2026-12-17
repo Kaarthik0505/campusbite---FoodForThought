@@ -65,13 +65,13 @@ def create_slot_with_users(db: Session) -> tuple[Slot, User, User]:
 
 
 def test_partial_indexes_enforce_only_active_participant_and_order(db: Session) -> None:
-    slot, first_student, _ = create_slot_with_users(db)
-    participant = join_slot(db, slot_id=slot.id, user_id=first_student.id)
+    slot, first_student, second_student = create_slot_with_users(db)
+    participant = join_slot(db, slot_id=slot.id, user_id=second_student.id)
 
     db.add(
         SlotParticipant(
             slot_id=slot.id,
-            user_id=first_student.id,
+            user_id=second_student.id,
             joined_at=datetime.now(timezone.utc),
         )
     )
@@ -81,7 +81,7 @@ def test_partial_indexes_enforce_only_active_participant_and_order(db: Session) 
 
     participant.left_at = datetime.now(timezone.utc)
     db.commit()
-    rejoined = join_slot(db, slot_id=slot.id, user_id=first_student.id)
+    rejoined = join_slot(db, slot_id=slot.id, user_id=second_student.id)
     assert rejoined.id != participant.id
 
     active_order = Order(

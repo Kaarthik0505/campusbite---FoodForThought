@@ -1,4 +1,5 @@
 from datetime import datetime
+from uuid import UUID, uuid4
 
 from sqlalchemy import (
     CheckConstraint,
@@ -7,7 +8,10 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
+    String,
     UniqueConstraint,
+    Uuid,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -88,3 +92,57 @@ class SlotParticipant(TimestampMixin, Base):
 
     slot: Mapped[Slot] = relationship(back_populates="participants")
     user: Mapped["User"] = relationship(back_populates="participants")
+
+
+class SlotReminder(TimestampMixin, Base):
+    __tablename__ = "slot_reminders"
+    __table_args__ = (
+        UniqueConstraint("slot_id", "user_id", name="uq_slot_reminders_slot_user"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slot_id: Mapped[int] = mapped_column(ForeignKey("slots.id"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    reminded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class SlotEventOutbox(TimestampMixin, Base):
+    __tablename__ = "slot_event_outbox"
+    __table_args__ = (
+        UniqueConstraint("dedupe_key", name="uq_slot_event_outbox_dedupe_key"),
+        Index(
+            "ix_slot_event_outbox_pending",
+            "next_attempt_at",
+            "claim_expires_at",
+            postgresql_where=text("delivered_at IS NULL AND discarded_at IS NULL"),
+            sqlite_where=text("delivered_at IS NULL AND discarded_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        nullable=False,
+        unique=True,
+        default=uuid4,
+    )
+    dedupe_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
+    slot_id: Mapped[int] = mapped_column(ForeignKey("slots.id"), nullable=False, index=True)
+    campus_id: Mapped[int] = mapped_column(ForeignKey("campuses.id"), nullable=False)
+    restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"), nullable=False)
+    target_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    attempt_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_by: Mapped[str | None] = mapped_column(String(36))
+    claim_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    discarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

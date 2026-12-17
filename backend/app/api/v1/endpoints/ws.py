@@ -116,6 +116,7 @@ async def websocket_endpoint(
         return
 
     await manager.connect(websocket)
+    manager.subscribe(("user", str(user.id)), websocket)
     try:
         await websocket.send_json({"type": "connected"})
         while True:
