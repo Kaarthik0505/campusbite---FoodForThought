@@ -78,6 +78,13 @@ python -m pytest -q
 not point the test URL at the persistent development database. PostgreSQL is required for partial
 indexes, composite constraints, and `SELECT ... FOR UPDATE` behavior.
 
+The managed slot-event scheduler starts with the FastAPI lifespan and polls every
+`CAMPUSBITE_SLOT_SCHEDULER_INTERVAL_SECONDS` (default 15 seconds). Tests using `TestClient` disable
+the production scheduler unless a lifecycle test explicitly exercises it. The scheduler persists
+reminders and expiry events to the same PostgreSQL transaction as the corresponding state change;
+the WebSocket dispatcher claims pending outbox rows in short transactions and performs network
+broadcasts only after releasing database locks.
+
 Add focused tests with each behavior:
 
 - Service/unit tests for transitions and validation.
@@ -90,6 +97,9 @@ Add focused tests with each behavior:
 - Restaurant acknowledgement (no rejection), preparation, and `READY` as restaurant pickup readiness,
   distinct from operations arrival at campus.
 - PostgreSQL integration tests for constraints, locking, and transactions.
+- PostgreSQL concurrency tests for reminder creation, outbox claims, join/leave locking, and retry
+  behavior; test migration downgrade/re-upgrade only in a dedicated disposable schema, never the
+  persistent development schema.
 - WebSocket tests for envelope, recipient rooms, no pre-commit publish, and dead-socket cleanup.
 
 ## Run frontend independently
@@ -170,6 +180,51 @@ message and event contract in `contracts/websocket/WS_CONTRACT.md`.
 - Review the full changed-file list before merge. Avoid broad formatting or unrelated refactors.
 - If a dependency is not merged, keep the page in an explicit placeholder/unavailable state instead
   of inventing a fake success response.
+
+## Member 1 Batch 1/2 acceptance snapshot — 2026-12-17
+
+This status distinguishes automated coverage from live browser acceptance. A passing test suite is
+not full multi-account website acceptance.
+
+### Automated validation
+
+- Full backend suite against PostgreSQL 16 in a disposable test schema: **87 passed**, with one
+  Starlette/httpx deprecation warning.
+- Coverage includes platform-wide restaurant/menu access, availability and role checks; campus
+  slot isolation, duration bounds, creator participation, duplicate/concurrent membership,
+  active-slot leave/expiry, campus-scoped event routing, transactional expiry/reminder persistence,
+  private reminder delivery, retry/idempotency, and concurrent outbox claims.
+- Frontend ESLint, `npx tsc --noEmit`, and production build passed.
+- OpenAPI export and generated TypeScript regeneration passed.
+- Alembic current/head: `b7d5f3a2c841`; `alembic check` reported no new upgrade operations.
+- The reminder/outbox migration upgrade, downgrade, and re-upgrade were tested in a disposable
+  PostgreSQL schema; the persistent development database was not downgraded.
+- Docker Compose configuration and `git diff --check` passed.
+
+### Live browser observations
+
+- The North Student browser session showed both active restaurant cards. The development database
+  contains 24 menu items for each demo restaurant; this is not a full item-by-item multi-account
+  menu acceptance.
+- A live slot detail showed the final-window reminder. For slot #41, the scheduler persisted the
+  reminder/outbox row while the browser was on the home page and no slot API request followed the
+  test-window start. The pending event survived a backend restart and was delivered after the
+  North Student reconnected; the reminder and outbox target IDs matched. Slot #39 remains preserved
+  as `EXPIRED`.
+
+### Live multi-account scenarios not verified
+
+- A second same-campus student joining and leaving a slot.
+- Browser-level duplicate-join behavior.
+- Live notification isolation for nonparticipants.
+- Full multi-account reminder visibility.
+- Duplicate-notification behavior after reconnect beyond the single verified reminder delivery
+  case.
+
+The corresponding authorization, duplicate/concurrency, private-room, retry, and idempotency
+behaviors have automated PostgreSQL/WebSocket coverage, but these tests do not replace the live
+browser checks above. No standalone acceptance report was present; this section is the current
+record. Do not mark the unverified scenarios as passed.
 
 For complete stage-by-stage work see the [roadmap](IMPLEMENTATION_ROADMAP.md) and
 [development checklist](DEVELOPMENT_CHECKLIST.md).

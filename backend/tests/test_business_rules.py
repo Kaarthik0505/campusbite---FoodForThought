@@ -185,7 +185,6 @@ def test_expired_slot_rejects_new_participants(db: Session) -> None:
 def test_order_creation_keeps_items_individual_and_requires_active_slot(db: Session) -> None:
     campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
     slot = create_test_slot(db, campus_a, restaurant_a, student_a)
-    join_slot(db, slot_id=slot.id, user_id=student_a.id)
     menu_item = MenuItem(
         restaurant_id=restaurant_a.id,
         name="Rice bowl",

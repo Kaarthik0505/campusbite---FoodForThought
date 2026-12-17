@@ -7,7 +7,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { UtensilsCrossed } from 'lucide-react'
 import { BackendHealthBadge } from '@/components/common/BackendHealthBadge'
 import { ErrorState } from '@/components/common/ErrorState'
-import { authApi, ApiError, clearRestaurantQueries } from '@/services/api/client'
+import {
+  authApi,
+  ApiError,
+  clearRestaurantQueries,
+  clearSlotQueries,
+} from '@/services/api/client'
 import { roleHome, useAuthStore } from '@/store/useAuthStore'
 
 const loginSchema = z.object({
@@ -45,6 +50,7 @@ export default function LoginPage() {
       const token = await authApi.login(parsed.data)
       const user = await authApi.me(token.access_token)
       clearRestaurantQueries(queryClient)
+      clearSlotQueries(queryClient)
       setSession(token.access_token, user)
       router.replace(roleHome[user.role])
     } catch (reason) {

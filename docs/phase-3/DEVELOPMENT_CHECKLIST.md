@@ -25,10 +25,11 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 - [ ] Reuse existing login, `/auth/me`, role guard, auth store, and shared workspace shell.
 - [x] Build platform-wide restaurant discovery and active menu-item listing.
 - [ ] Do not invent menu categories; use a flat menu or obtain an approved schema change.
-- [ ] Build slot discovery/create/join and show the actual 30-60 minute expiry.
+- [x] Build slot discovery/create/join and show the actual 30-60 minute expiry.
 - [ ] Enforce no fixed participant limit; do not add a capacity field or cap.
-- [ ] Implement the reminder during the final 5–10 minutes; exact timing/channel remains pending.
-- [ ] Implement participant leave and order cancellation only while the slot is active.
+- [x] Implement the in-app reminder during the final 5–10 minutes using the managed scheduler and outbox.
+- [x] Implement participant leave only while the slot is active.
+- [ ] Implement order cancellation/refunds only while the slot is active, after refund details are agreed.
 - [ ] Extend the cart only for item selection/quantity; keep prices and fee calculations on the backend.
 - [ ] Create and display the student's individual order and server-priced item details.
 - [ ] Allow immediate simulated payment after order placement; each student pays their full individual
@@ -126,3 +127,10 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 - [ ] Review OpenAPI, generated TypeScript, docs, changed files, and migration rollback.
 - [ ] Confirm no feature route is described as implemented before it is merged and tested.
 - [ ] Prepare a demonstration and list any remaining limitations or team decisions.
+
+## Member 1 Batch 1/2 acceptance record
+
+Automated PostgreSQL tests, live single-account browser observations, and multi-account acceptance
+are separate evidence. See [Integration and testing](INTEGRATION_AND_TESTING.md) for the dated
+verification snapshot and the live scenarios that remain unverified. Do not treat the checked
+implementation items above as full multi-account browser acceptance.

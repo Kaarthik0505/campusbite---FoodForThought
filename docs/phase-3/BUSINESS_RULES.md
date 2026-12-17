@@ -47,7 +47,7 @@ the central campus pickup point.
 - A student starts a group order by selecting a restaurant and creating a slot.
 - The first student becomes the slot creator.
 - The slot is associated with one restaurant and one campus.
-- Any student may create a slot for a restaurant on their campus.
+- Any student may create a slot for an active platform restaurant for their campus.
 - Other students from the same campus can discover and join the slot.
 - There is no fixed participant limit.
 
@@ -57,8 +57,10 @@ the central campus pickup point.
 - Configurable duration: 30–60 minutes.
 - The slot creator's start time determines when the slot begins.
 - The slot closes automatically when its duration expires.
-- Send a reminder sometime during the final 5–10 minutes before closure. The exact point in that
-  interval, delivery channel, and reminder implementation remain **PENDING**.
+- Send a reminder during the final 5–10 minutes before closure. The current implementation queues
+  one in-app reminder on the first scheduler pass in the final 10-minute window; its polling
+  interval is configurable and defaults to 15 seconds. The reminder and its outbox event commit
+  together and are delivered to the intended active participant's private WebSocket room.
 - `ACTIVE` in these rules means the existing open, unexpired slot state; it is not a new persisted
   enum value unless a coordinated schema change is approved.
 - When the slot closes, participation and cancellation are locked.
@@ -481,7 +483,6 @@ The following implementation details require an explicit team decision before th
 - Platform-fee source/calculation and the per-order delivery-fee calculation/persistence contract.
 - Meaning of the existing `DeliveryBatch.total_delivery_charge` under full individual delivery fees.
 - Paid-order refund handling during active-slot cancellation: amount, operation, timing, failure/retry.
-- Exact timing/channel and delivery mechanism for the reminder in the final 5–10 minutes.
 - Relationship between participation leave and cancellation of an existing individual order.
 - Behavior when a slot closes with no eligible paid orders.
 - Whether `CREATED` is separately persisted before the batch becomes `SUBMITTED`.

@@ -4,6 +4,8 @@ import type {
   LoginRequest,
   MenuItemRead,
   RestaurantRead,
+  SlotCreateRequest,
+  SlotRead,
   TokenResponse,
   UserRead,
   WebSocketTicketResponse,
@@ -92,6 +94,32 @@ export const restaurantsApi = {
     apiRequest<MenuItemRead[]>(`/restaurants/${restaurantId}/menu`, {}, accessToken),
 }
 
+export const slotsApi = {
+  list: (accessToken: string, restaurantId?: number, status?: string) => {
+    const params = new URLSearchParams()
+    if (restaurantId) params.set('restaurant_id', String(restaurantId))
+    if (status) params.set('status', status)
+    const query = params.size ? `?${params.toString()}` : ''
+    return apiRequest<SlotRead[]>(`/slots${query}`, {}, accessToken)
+  },
+  get: (accessToken: string, slotId: number) =>
+    apiRequest<SlotRead>(`/slots/${slotId}`, {}, accessToken),
+  create: (accessToken: string, request: SlotCreateRequest) =>
+    apiRequest<SlotRead>(
+      '/slots',
+      { method: 'POST', body: JSON.stringify(request) },
+      accessToken,
+    ),
+  join: (accessToken: string, slotId: number) =>
+    apiRequest<SlotRead>(`/slots/${slotId}/join`, { method: 'POST' }, accessToken),
+  leave: (accessToken: string, slotId: number) =>
+    apiRequest<SlotRead>(
+      `/slots/${slotId}/participants/me`,
+      { method: 'DELETE' },
+      accessToken,
+    ),
+}
+
 export const restaurantQueryKeys = {
   all: ['restaurants'] as const,
   list: (userId: number | null | undefined) =>
@@ -104,6 +132,18 @@ export const restaurantQueryKeys = {
 
 export function clearRestaurantQueries(queryClient: QueryClient): void {
   queryClient.removeQueries({ queryKey: restaurantQueryKeys.all })
+}
+
+export const slotQueryKeys = {
+  all: ['slots'] as const,
+  list: (userId: number | null, campusId: number | null) =>
+    [...slotQueryKeys.all, 'list', userId, campusId] as const,
+  detail: (userId: number | null, campusId: number | null, slotId: number) =>
+    [...slotQueryKeys.all, 'detail', userId, campusId, slotId] as const,
+}
+
+export function clearSlotQueries(queryClient: QueryClient): void {
+  queryClient.removeQueries({ queryKey: slotQueryKeys.all })
 }
 
 export const healthQuery = () => apiRequest<HealthResponse>('/health')

@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
 import type { Role } from '@/types/api'
 import { BackendHealthBadge } from '@/components/common/BackendHealthBadge'
 import { RoleGuard } from '@/components/common/RoleGuard'
-import { clearRestaurantQueries } from '@/services/api/client'
+import { clearRestaurantQueries, clearSlotQueries } from '@/services/api/client'
 import { useAuthStore } from '@/store/useAuthStore'
 
 const workspaceInfo: Record<Role, { name: string; href: string; title: string }> = {
@@ -52,6 +52,7 @@ export function WorkspaceShell({
               className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-background"
               onClick={() => {
                 clearRestaurantQueries(queryClient)
+                clearSlotQueries(queryClient)
                 clearSession()
                 router.replace('/login')
               }}
@@ -73,6 +74,14 @@ export function WorkspaceShell({
             >
               {info.title}
             </Link>
+            {role === 'STUDENT' ? (
+              <Link
+                className="mt-2 block rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-emerald-50 hover:text-primary"
+                href="/student/slots"
+              >
+                Campus slots
+              </Link>
+            ) : null}
           </aside>
           <main className="p-5 sm:p-8">{children}</main>
         </div>

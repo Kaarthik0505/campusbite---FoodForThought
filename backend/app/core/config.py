@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=60, gt=0)
     environment: str = "development"
     cors_allowed_origins: list[str] = Field(default_factory=list)
+    slot_scheduler_interval_seconds: int = Field(default=15, ge=1, le=300)
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":

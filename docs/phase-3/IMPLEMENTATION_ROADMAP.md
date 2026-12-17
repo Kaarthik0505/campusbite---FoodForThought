@@ -133,8 +133,8 @@ replacement with the membership and pricing changes.
 | CampusBite Coins | No reward model/service/API exists | Count only finalized paid eligible orders; tier/value/redemption/credit timing and interface are pending |
 | Restaurant rejects a batch | Rejection is prohibited by the authoritative business rules | Do not implement a reject action; any exception requires explicit future approval |
 | Batch becomes visible to restaurant | The current finalizer creates `CREATED`; no code transitions to `SUBMITTED` or publishes `batch.created` | Member 1 owns slot-close finalization, membership, `SUBMITTED`, and post-commit event |
-| Slot closes | Join/order service rejects requests at/after `expires_at`, but no worker closes the slot or sends a reminder | Implement closure at expiry and a reminder during the final 5–10 minutes; exact reminder timing/channel remain pending |
-| Student leaves/cancels | Participant model has `left_at`; no leave/cancel service/API | Permit only while active; agree interaction with an existing order and refund mechanics for paid orders |
+| Slot closes | Managed scheduler closes slots at/after `expires_at` and persists `slot.expired`; a final-window reminder and outbox event commit together and are privately dispatched | Automated PostgreSQL tests cover persistence, retry, recipient scoping, and concurrent claims; see the live acceptance limitations in the integration guide |
+| Student leaves/cancels | Active-slot leave service/API exists; order cancellation/refunds do not | Leave only while active; agree interaction with an existing order and refund mechanics for paid orders |
 | Slot closes with no eligible orders | Current code does not define this case | Decide whether there is no batch or an empty batch |
 | Order is cancelled | `CANCELLED` exists and the active-order index excludes it; no cancellation/refund service | Disable after closure; paid-order refund handling during active slot remains technically pending |
 | Delivery is delayed | No delay status/SLA field exists | Keep valid persisted state and show elapsed time only, or agree a model/API change; do not fabricate status |
