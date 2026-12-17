@@ -109,8 +109,7 @@ def ensure_slot_accepts_members(
     if slot is None:
         raise DomainError("Slot not found", status_code=404)
     current_time = _as_utc(now)
-    expires_at = _as_utc(slot.expires_at)
-    if current_time >= expires_at:
+    if current_time >= _as_utc(slot.expires_at):
         slot.status = SlotStatus.EXPIRED
         _queue_expiration_event(db, slot, current_time)
         try:
@@ -124,6 +123,20 @@ def ensure_slot_accepts_members(
     if slot.delivery_batch is not None:
         raise DomainError("Slot membership is finalized", status_code=409)
     return slot
+
+
+def expire_open_slot_if_due(
+    db: Session,
+    slot: Slot,
+    *,
+    now: datetime | None = None,
+) -> bool:
+    current_time = _as_utc(now)
+    if slot.status != SlotStatus.OPEN or current_time < _as_utc(slot.expires_at):
+        return False
+    slot.status = SlotStatus.EXPIRED
+    _queue_expiration_event(db, slot, current_time)
+    return True
 
 
 def join_slot(

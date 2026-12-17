@@ -3,6 +3,9 @@ import type {
   HealthResponse,
   LoginRequest,
   MenuItemRead,
+  OrderCancellationRead,
+  PaymentActionRead,
+  PaymentAttemptRead,
   OrderCreateRequest,
   OrderRead,
   OrderStatus,
@@ -143,6 +146,20 @@ export const ordersApi = {
   },
   get: (accessToken: string, orderId: number) =>
     apiRequest<OrderRead>(`/orders/${orderId}`, {}, accessToken),
+  payment: (accessToken: string, orderId: number, idempotencyKey: string) =>
+    apiRequest<PaymentActionRead>(
+      `/orders/${orderId}/payments`,
+      { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } },
+      accessToken,
+    ),
+  paymentHistory: (accessToken: string, orderId: number) =>
+    apiRequest<PaymentAttemptRead[]>(`/orders/${orderId}/payments`, {}, accessToken),
+  cancel: (accessToken: string, orderId: number, idempotencyKey: string) =>
+    apiRequest<OrderCancellationRead>(
+      `/orders/${orderId}/cancel`,
+      { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } },
+      accessToken,
+    ),
 }
 
 export const restaurantQueryKeys = {
@@ -177,6 +194,8 @@ export const orderQueryKeys = {
     [...orderQueryKeys.all, 'list', userId, status] as const,
   detail: (userId: number | null, orderId: number) =>
     [...orderQueryKeys.all, 'detail', userId, orderId] as const,
+  payments: (userId: number | null, orderId: number) =>
+    [...orderQueryKeys.all, 'payments', userId, orderId] as const,
 }
 
 export function clearOrderQueries(queryClient: QueryClient): void {

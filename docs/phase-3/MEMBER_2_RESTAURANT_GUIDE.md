@@ -15,9 +15,18 @@ queries, `batch.created`, and the `READY`-to-operations handoff.
   `OrderItem`, `MenuItem`, and their relationships exist.
 - `BatchStatus` includes `CREATED`, `SUBMITTED`, `ACCEPTED`, `PREPARING`, `READY`, `ASSIGNED`,
   `DISPATCHED`, `ARRIVED`, `COMPLETED`, and `CANCELLED`.
-- Batch 3A implements server-priced individual orders, but the development database migration is
-  pending. The existing finalizer does not persist permanent order membership; Member 2 must wait
-  for Batch 3C and query only `orders.batch_id` members.
+- Batch 3A implements server-priced individual orders and Batch 3B adds payment attempt history.
+  The development database is still observed at `b7d5f3a2c841`; newer repository migrations are
+  not assumed applied. The existing finalizer does not persist permanent order membership; Member 2
+  must wait for Batch 3C and query only `orders.batch_id` members.
+- Batch 3B records individual simulated payment/refund attempts. Only non-cancelled orders with
+  `payment_status=PAID` are eligible for finalization; pending/failed attempts, refunded orders, and
+  cancelled orders are not. Member 2 does not initiate or modify payment attempts.
+- Payment/refund attempt history is append-only. Idempotency keys and fingerprints are managed by
+  Member 1's API; Member 2 must not read or modify keys, fingerprints, or attempt outcomes. A paid,
+  non-cancelled order is eligible only after its successful payment; refunded/cancelled orders are
+  excluded. New keys are globally unique; pre-existing scoped duplicate keys remain preserved for
+  Member 1's exact legacy replay and are not an operations concern.
 - No restaurant dashboard, batch API, acknowledgement API, menu management API, or preparation API
   exists. No restaurant rejection workflow is part of the business rules.
 

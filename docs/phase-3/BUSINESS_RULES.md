@@ -95,10 +95,42 @@ A student creates a slot at 9:00 AM with a 45-minute duration. The slot closes a
 - No shared delivery-fee reduction, group-order discount, or promotional subsidy applies.
 - The payment flow is simulated; do not claim a real payment-provider integration.
 
-Payment is implemented in Batch 3B, not Batch 3A. The payment model must preserve each order's
-attempt and refund history, record failed attempts, allow retries only while the slot is active, and
-make a successful payment idempotent. A paid-order cancellation requires a full simulated refund.
-Do not integrate or claim a real payment provider.
+Batch 3B implements payment as a backend-controlled simulation, not a real payment-provider
+integration. Each payment/refund attempt is persisted with its own immutable outcome; failures
+remain in history and a retry is a new attempt. The simulator outcome is controlled by backend
+configuration (failure mode is development-only), never by a client success flag. A repeated
+request with the same idempotency key returns its original attempt; a new key is required for a
+retry. A successful payment is not duplicated by subsequent requests.
+
+Every payment and refund attempt requires a UUID `Idempotency-Key` header. Keys for new attempts
+are globally unique across orders and attempt types. The server stores a deterministic SHA-256
+request fingerprint over the authenticated user ID, order ID, attempt type, and server-derived
+amount normalized to two decimal places. Repeating the same operation with the same key returns the
+original attempt. Reusing a key for another user, order, operation type, or amount returns
+`409 Conflict`. Payment and cancellation endpoints reject extra JSON fields (including `amount`,
+`success`, and `outcome`) with `422`; clients cannot set prices or simulator results. A failed
+payment retry must use a new key. Database uniqueness and slot → order → attempt locking serialize
+concurrent requests.
+
+The legacy schema allowed the same key in different order/type scopes. Migration
+`f5a1d9e7c432` preserves those existing rows and their keys in `legacy_idempotency_key`; legacy
+replay is recognized only for its original order and attempt type, with the backfilled fingerprint
+still checked. Historical keys remain reserved: they cannot be used to create a different new
+operation. Migration `g6c1d2e3f4a5b` adds a PostgreSQL trigger with transaction-level advisory
+serialization so direct SQL and ORM inserts cannot place a new current key equal to an existing
+historical legacy key. The trigger reserves both key namespaces without prohibiting duplicate
+legacy keys in separate valid order/type scopes. The public header contract is unchanged.
+
+Payment and refund attempts are append-only. The forward migration backfills fingerprints without
+changing existing attempt outcomes or merging attempts. Downgrading `f5a1d9e7c432` restores the
+legacy key column without removing attempts; downgrading the original payment-history migration is
+refused while any attempt exists, preserving failed, successful, and refund history. An empty table
+is required before removing the payment schema.
+
+The order continues to use `PENDING_PAYMENT` / `PENDING` on creation. A successful payment sets
+`CONFIRMED` / `PAID`; a failed attempt leaves it `PENDING_PAYMENT` / `PENDING`. A successful full
+refund keeps the successful payment attempt, adds a successful refund attempt, and sets
+`CANCELLED` / `REFUNDED`. Failed refund attempts leave the order confirmed and paid.
 
 ### 3.2 Payment eligibility
 
@@ -108,6 +140,10 @@ An order is eligible for batch finalization only when:
 2. The individual order is eligible under the approved order lifecycle.
 3. Its payment has succeeded before the slot closes.
 4. It has not been cancelled.
+
+Thus only orders with `payment_status=PAID` and a successful payment attempt, still in an eligible
+non-cancelled order state, can qualify. `PENDING`, failed payment attempts, and `REFUNDED` orders
+are ineligible. Batch 3C must use the final persisted state at slot closure.
 
 The following must not enter a finalized batch:
 
@@ -491,8 +527,9 @@ Batch 3A implements individual order creation and reads; Batch 3B implements ind
 payments, attempt/refund history, and active-slot cancellation; Batch 3C implements slot-close
 finalization and permanent membership. Do not pull Batch 3B or 3C behavior into Batch 3A.
 
-Remaining implementation decisions include payment simulator outcome details, payment/refund retry
-mechanics, and the meaning of `DeliveryBatch.total_delivery_charge` after per-order pricing.
+The payment simulator uses a server setting with a development-only failure demonstration mode;
+retry and idempotency behavior is specified above. The meaning of
+`DeliveryBatch.total_delivery_charge` after per-order pricing remains to be agreed.
 Reward tiers, values, redemption rules, credit timing, persistence, and future integration
 interface remain pending. The existing `CANCELLED` batch enum is not part of the finalized normal
 lifecycle; delivery retry and delay handling must not introduce new states without approval.

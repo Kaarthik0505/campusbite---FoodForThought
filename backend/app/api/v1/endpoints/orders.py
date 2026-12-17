@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from uuid import UUID
+
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -9,7 +11,18 @@ from app.models.order import Order
 from app.models.user import User
 from app.schemas.common import ErrorResponse
 from app.schemas.order import OrderCreateRequest, OrderRead
+from app.schemas.payment import (
+    OrderCancellationRead,
+    PaymentActionRead,
+    PaymentAttemptRead,
+    PaymentOperationRequest,
+)
 from app.services.order_service import create_order
+from app.services.payment_service import (
+    cancel_order,
+    initiate_payment,
+    list_payment_attempts,
+)
 
 router = APIRouter()
 
@@ -88,3 +101,73 @@ def get_my_order(
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
     return order
+
+
+@router.post(
+    "/{order_id}/payments",
+    response_model=PaymentActionRead,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Order not found"},
+        409: {"model": ErrorResponse, "description": "Order or slot is not eligible"},
+    },
+)
+def initiate_order_payment(
+    order_id: int = Path(gt=0),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+    request: PaymentOperationRequest | None = Body(default=None),
+    current_user: User = Depends(require_role(Role.STUDENT)),
+    db: Session = Depends(get_db),
+) -> PaymentActionRead:
+    del request
+    action = initiate_payment(
+        db,
+        order_id=order_id,
+        user_id=current_user.id,
+        idempotency_key=idempotency_key,
+    )
+    if action.attempt is None:
+        raise RuntimeError("Payment service returned no payment attempt")
+    return PaymentActionRead(attempt=action.attempt, order=action.order)
+
+
+@router.get(
+    "/{order_id}/payments",
+    response_model=list[PaymentAttemptRead],
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Order not found"},
+    },
+)
+def get_order_payment_history(
+    order_id: int = Path(gt=0),
+    current_user: User = Depends(require_role(Role.STUDENT)),
+    db: Session = Depends(get_db),
+) -> list[PaymentAttemptRead]:
+    return list_payment_attempts(db, order_id=order_id, user_id=current_user.id)
+
+
+@router.post(
+    "/{order_id}/cancel",
+    response_model=OrderCancellationRead,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Order not found"},
+        409: {"model": ErrorResponse, "description": "Order or slot is not eligible"},
+    },
+)
+def cancel_student_order(
+    order_id: int = Path(gt=0),
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+    request: PaymentOperationRequest | None = Body(default=None),
+    current_user: User = Depends(require_role(Role.STUDENT)),
+    db: Session = Depends(get_db),
+) -> OrderCancellationRead:
+    del request
+    action = cancel_order(
+        db,
+        order_id=order_id,
+        user_id=current_user.id,
+        idempotency_key=idempotency_key,
+    )
+    return OrderCancellationRead(order=action.order, refund_attempt=action.attempt)

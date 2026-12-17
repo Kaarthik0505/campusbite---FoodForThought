@@ -29,15 +29,15 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 - [ ] Enforce no fixed participant limit; do not add a capacity field or cap.
 - [x] Implement the in-app reminder during the final 5–10 minutes using the managed scheduler and outbox.
 - [x] Implement participant leave only while the slot is active.
-- [ ] Implement order cancellation/refunds only while the slot is active, after refund details are agreed.
+- [x] Implement active-slot unpaid cancellation and paid cancellation only after a full simulated refund.
 - [ ] Extend the cart only for item selection/quantity; keep prices and fee calculations on the backend.
 - [ ] Create and display the student's individual order and server-priced item details.
-- [ ] Allow immediate simulated payment after order placement; each student pays their full individual
+- [x] Allow immediate simulated payment after order placement; each student pays their full individual
       item, delivery, and platform fees.
 - [ ] Exclude failed, pending, unpaid, and cancelled orders at slot closure.
 - [ ] Own slot-close finalization, permanent order membership, reward eligibility/integration, and
       post-commit `batch.created`.
-- [ ] Coordinate full per-order fee composition, payment failure representation, and paid-order
+- [x] Coordinate full per-order fee composition, payment failure representation, and paid-order
       refund mechanics; do not split the delivery fee or invent pending details.
 - [ ] Calculate reward eligibility from finalized paid eligible orders; do not implement pending
       reward tiers/values/redemption/credit timing.
@@ -93,14 +93,16 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 - [ ] Use existing models and services unless a documented gap requires a change.
 - [ ] Get agreement before changing a shared model or schema.
 - [ ] Add a coordinated persistent batch-to-order membership relation before any feature relies on finalized membership.
-- [ ] Coordinate order amount/payment persistence for full individual item, delivery, and platform
-      fees; the current model encodes the prior delivery-share formula.
+- [x] Add forward-only order pricing and payment-attempt migrations; preserve existing order totals
+      and snapshots. Add globally bound payment idempotency fingerprints and guarded history
+      downgrade. Repository head is `f5a1d9e7c432`; the development database remains at
+      `b7d5f3a2c841` and has not been migrated.
 - [ ] Agree the future reward persistence/interface before any coin credit is implemented; values
       and credit timing remain pending.
 - [ ] Assign one migration author and avoid editing applied revisions.
 - [ ] Review constraints, backfill, upgrade, downgrade, and re-upgrade behavior.
-- [ ] Test migrations and PostgreSQL-specific behavior in a disposable database/schema.
-- [ ] Run `alembic check` and PostgreSQL tests.
+- [x] Test migrations and PostgreSQL-specific behavior in a disposable database/schema.
+- [x] Run `alembic check` and PostgreSQL tests.
 - [ ] Preserve individual orders, items, payment state, assignment, and pickup records.
 
 ## WebSocket integration
@@ -115,14 +117,15 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 
 ## Final system testing
 
-- [ ] Run the complete backend suite against PostgreSQL 16.
+- [x] Run the complete backend suite against PostgreSQL 16.
 - [ ] Test the student-to-restaurant-to-operations-to-pickup workflow end to end.
 - [ ] Test concurrent slot membership/finalization and invalid status transitions.
 - [ ] Test full individual Decimal amounts with no delivery-fee splitting or reduction.
 - [ ] Test reward eligibility against paid eligible batch membership without assuming pending values.
 - [ ] Test individual pickup credentials and duplicate collection rejection.
-- [ ] Run frontend lint, `npx tsc --noEmit`, and production build.
-- [ ] Run `docker compose config` and build/start the agreed stack.
+- [x] Run frontend lint, `npx tsc --noEmit`, and production build.
+- [x] Run `docker compose config`.
+- [ ] Build/start the agreed Compose stack and verify live browser workflows.
 - [ ] Check all service ports remain bound to `127.0.0.1`.
 - [ ] Review OpenAPI, generated TypeScript, docs, changed files, and migration rollback.
 - [ ] Confirm no feature route is described as implemented before it is merged and tested.

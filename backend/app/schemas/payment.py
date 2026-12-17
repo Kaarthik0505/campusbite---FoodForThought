@@ -1,0 +1,34 @@
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+from app.models.enums import PaymentAttemptStatus, PaymentAttemptType
+from app.schemas.common import ORMModel
+from app.schemas.order import OrderRead
+
+
+class PaymentOperationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PaymentAttemptRead(ORMModel):
+    id: UUID
+    order_id: int
+    attempt_type: PaymentAttemptType
+    amount: Decimal
+    status: PaymentAttemptStatus
+    completed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PaymentActionRead(BaseModel):
+    attempt: PaymentAttemptRead
+    order: OrderRead
+
+
+class OrderCancellationRead(BaseModel):
+    order: OrderRead
+    refund_attempt: PaymentAttemptRead | None

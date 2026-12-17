@@ -1,15 +1,11 @@
 # Database ER diagram
 
-This diagram reflects the development database schema through Alembic revision
-`b7d5f3a2c841`; it is the pre-Batch-3A schema snapshot. It does not imply that missing feature routes
-or payment records exist. In particular, the diagram has no order-to-batch membership relationship;
-Batch 3C must persist exact membership before restaurant/operations batch queries are implemented.
-The displayed `delivery_share` field and total constraint are legacy storage only, not the current
-pricing rule. The Batch 3A migration adds per-order `delivery_fee` and `platform_fee` components and
-immutable menu-name snapshots, and removes the old one-order-per-slot index. The development
-database has not yet been migrated. See the
-[shared implementation contract](../phase-3/SHARED_IMPLEMENTATION_CONTRACT.md) before proposing a
-migration; do not treat Batch 3B/3C fields or relationships as already present.
+This diagram reflects the repository model after Batch 3B migrations `d3c7b9a2e615`,
+`e4b8c6d1a930`, and `f5a1d9e7c432`; it is not a claim about the live development database. The
+development database was read-only observed at `b7d5f3a2c841`, before these migrations. The diagram includes individual
+payment/refund attempt history, but no order-to-batch membership: Batch 3C still owns persistent
+membership. See the [database ownership contract](../phase-3/DATABASE_OWNERSHIP.md) and do not infer
+that these repository migrations have been applied to the development database.
 
 ```mermaid
 erDiagram
@@ -31,6 +27,7 @@ erDiagram
   slots ||--o{ orders : groups
   users ||--o{ orders : places
   orders ||--o{ order_items : contains
+  orders ||--o{ payment_attempts : records
   menu_items ||--o{ order_items : selected_as
   slots ||--o| delivery_batches : finalizes_to
   delivery_batches ||--o| delivery_assignments : simulates
@@ -136,7 +133,8 @@ erDiagram
     enum status
     enum payment_status
     decimal items_subtotal
-    decimal delivery_share
+    decimal delivery_fee
+    decimal platform_fee
     decimal total_amount
     datetime created_at
     datetime updated_at
@@ -148,6 +146,20 @@ erDiagram
     int quantity
     decimal unit_price
     decimal line_total
+    datetime created_at
+    datetime updated_at
+  }
+  payment_attempts {
+    uuid id PK
+    int order_id FK
+    enum attempt_type
+    decimal amount
+    enum status
+    uuid idempotency_key UK "nullable for legacy attempts"
+    uuid legacy_idempotency_key "nullable; scoped legacy uniqueness"
+    string request_fingerprint
+    string simulation_reference UK
+    datetime completed_at
     datetime created_at
     datetime updated_at
   }
@@ -188,10 +200,14 @@ erDiagram
 ```
 
 `slots(id, campus_id, restaurant_id)` is unique to support composite foreign keys from orders and
-delivery batches. This pre-Batch-3A revision permits only one non-cancelled order per user and slot;
-the Batch 3A migration removes that restriction. The database has no separate payment-history table;
-payment is currently represented by `orders.payment_status`. The legacy `delivery_share` column is
-not permission to split delivery fees under the finalized Phase 3 rules. The legacy
+delivery batches. The Batch 3A migration removes the one-order-per-user/slot restriction and
+replaces legacy `delivery_share` with individual fee components while preserving existing totals.
+Batch 3B adds attempt history; `orders.payment_status` remains `PENDING`, `PAID`, or `REFUNDED`.
+New attempts use the globally unique `idempotency_key`; the `f5a1d9e7c432` migration stores
+historical scoped keys in `legacy_idempotency_key` so duplicate historical keys remain intact and
+replayable only in their original order/type scope.
+There is no credential or real-provider payment data in `payment_attempts`. Batch 3C membership is
+not represented yet. The legacy
 `restaurants.campus_id` association does not restrict platform-wide discovery. Reminder timestamp
 defaults are provided by revision `b7d5f3a2c841`; reminder/outbox records are not deleted by that
 migration.

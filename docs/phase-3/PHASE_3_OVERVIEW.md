@@ -5,8 +5,7 @@ application. The work is split by feature, but it remains one application: one N
 one FastAPI backend, and one PostgreSQL database. Follow the
 [authoritative business rules](BUSINESS_RULES.md) whenever another Phase 3 proposal differs.
 
-This is a plan, not a feature release. Anything described below as proposed is **NOT IMPLEMENTED**
-until a reviewed pull request adds it.
+This overview distinguishes the implemented student workflows from remaining proposed work.
 
 ## What exists today
 
@@ -15,10 +14,10 @@ until a reviewed pull request adds it.
 | Backend | FastAPI app, Pydantic v2 schemas, role dependency, SQLAlchemy 2 models, PostgreSQL 16, Alembic |
 | Authentication | Password login, bearer JWT, current-user endpoint, server-side role guard |
 | Domain services | Slot create/join, server-priced individual order creation, incomplete legacy batch finalization, pickup verification |
-| Database | Development database remains at `b7d5f3a2c841`; Batch 3A migration `d3c7b9a2e615` is pending |
+| Database | Development database was observed at `b7d5f3a2c841`; repository migration head is `f5a1d9e7c432`; newer revisions are not assumed applied to development |
 | Frontend | Next App Router, login, shared API/WebSocket clients, student restaurant discovery/menu, campus slots, cart/order submission and order history/detail pages, guarded restaurant/operations workspaces |
 | Real-time | One-use WebSocket tickets, subscription authorization, in-memory connection manager; slot expiry/reminders use a PostgreSQL outbox |
-| Phase 3 feature work | Member 1 Batch 1/2 workflows and Batch 3A order flows are implemented in code; Batch 3B payment and Batch 3C membership/finalization, restaurant operations, delivery, and pickup workflows remain unimplemented |
+| Phase 3 feature work | Member 1 Batch 1/2 workflows and Batch 3A orders plus Batch 3B simulated payment/refunds are implemented in code; Batch 3C membership/finalization, restaurant operations, delivery, and pickup workflows remain unimplemented |
 
 The [repository README](../../README.md), [system overview](../architecture/SYSTEM_OVERVIEW.md),
 [API contract](../../contracts/api/API_CONTRACT.md), and
@@ -33,9 +32,10 @@ application and mounts the versioned router at `/api/v1`. SQLAlchemy models are 
 `backend/app/models/`; Alembic history is in `backend/alembic/`. PostgreSQL is the source of truth
 for persistent state. The Compose database uses PostgreSQL 16.
 
-The table below summarizes the application models. The development database remains at the
-pre-Batch-3A schema until migration `d3c7b9a2e615` is applied; the
-[ER diagram](../database/ER_DIAGRAM.md) documents that current database snapshot.
+The table below summarizes repository application models. The development database is separately
+observed at `b7d5f3a2c841`; do not infer that repository migrations `d3c7b9a2e615`,
+`e4b8c6d1a930`, or `f5a1d9e7c432` have been applied there. The
+[ER diagram](../database/ER_DIAGRAM.md) documents the repository model target.
 
 | Table | Purpose |
 |---|---|
@@ -49,14 +49,16 @@ pre-Batch-3A schema until migration `d3c7b9a2e615` is applied; the
 | `slot_event_outbox` | Retryable slot expiry and reminder events |
 | `orders` | One student's order, payment state, per-order fee breakdown, totals, and lifecycle |
 | `order_items` | Menu item, name/price snapshots, quantity, and line total for one order |
+| `payment_attempts` | Immutable individual simulated payment/refund attempts with retry/idempotency history |
 | `delivery_batches` | One consolidated batch per slot and its delivery charge/status |
 | `delivery_assignments` | Simulated partner details and assignment/dispatched/arrival timestamps |
 | `pickup_records` | One OTP/QR record and collection state for one order |
 
 The relationships and database constraints are shown in the
-[ER diagram](../database/ER_DIAGRAM.md). There is no separate payment-history table and no menu-category table. Payment is currently
-represented by `orders.payment_status`; Batch 3B will add the simulated attempt/refund history. The
-app has no real payment provider. A menu category requires a team-approved model/migration change.
+[ER diagram](../database/ER_DIAGRAM.md). `orders.payment_status` remains `PENDING`, `PAID`, or
+`REFUNDED`, while `payment_attempts` preserves per-attempt success/failure/refund history. There is
+no menu-category table. The app has no real payment provider. A menu category requires a
+team-approved model/migration change.
 
 ### Business rules already implemented in services
 
@@ -72,6 +74,8 @@ Services are reusable backend functions, not HTTP endpoints. Existing service fi
   using server-read prices and immutable item name/price snapshots. It calculates the full
   per-order restaurant delivery fee and configured platform fee, marks payment pending, and does
   not initiate payment.
+- `backend/app/services/payment_service.py`: Batch 3B derives every simulated payment/refund amount
+  from the persisted order, records immutable attempts, and serializes against slot closure.
 - `backend/app/services/batch_service.py`: the existing finalizer remains incomplete: it does not
   persist exact order membership or coordinate slot closure. Batch 3C replaces it with the
   membership-based workflow; it must not infer batch contents from slot-wide orders.
@@ -80,7 +84,7 @@ Services are reusable backend functions, not HTTP endpoints. Existing service fi
   collection.
 
 Do not duplicate business rules in frontend code or build a competing service. Batch 3A creates
-orders without processing payment; Batch 3B adds independent simulated payments; when the slot
+orders without processing payment; Batch 3B processes independent simulated payments; when the slot
 closes, Member 1 selects successfully paid eligible orders and finalizes their permanent batch
 membership in Batch 3C. See the
 [Business Rules](BUSINESS_RULES.md) and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
@@ -106,11 +110,14 @@ All paths below are implemented under the `/api/v1` prefix:
 | `POST /api/v1/orders` | Student role | Creates a server-priced order for an active slot participant |
 | `GET /api/v1/orders/me` | Student role | Returns the authenticated student's paginated order history |
 | `GET /api/v1/orders/{order_id}` | Student role | Returns only the authenticated student's order and item snapshots |
+| `POST /api/v1/orders/{order_id}/payments` | Student role | Initiates or replays an individual simulated payment attempt |
+| `GET /api/v1/orders/{order_id}/payments` | Student role | Returns the authenticated student's attempt history |
+| `POST /api/v1/orders/{order_id}/cancel` | Student role | Cancels an unpaid order or simulates a full refund before cancelling a paid order |
 | `GET /api/v1/operations/health` | Operations role | Role-protected health check only |
 
 The WebSocket transport is `/api/v1/ws?ticket=...`; it is not an HTTP REST endpoint. The only
-operations HTTP route is the health check. Order creation/read routes are implemented for Batch 3A.
-Restaurant dashboard, payment, batch finalization, delivery workflows, and pickup HTTP routes are
+operations HTTP route is the health check. Order and payment routes are implemented for Batch 3A/3B.
+Restaurant dashboard, batch finalization, delivery workflows, rewards, and pickup HTTP routes are
 not implemented. Remaining proposed routes are in
 [API ownership](API_OWNERSHIP.md).
 
@@ -200,8 +207,8 @@ selection.
    10-minute reminders/outbox events. Automated tests cover retry, privacy, and transaction behavior;
    the remaining live multi-account browser scenarios are listed in
    [Integration and testing](INTEGRATION_AND_TESTING.md).
-2. **Payments and refunds (Batch 3B):** implement durable attempts/refunds and retry/idempotency
-    under the finalized rules; no real payment gateway.
+2. **Payments and refunds (Batch 3B):** implemented as durable attempts/refunds and
+    retry/idempotency under the finalized rules; no real payment gateway.
 3. **Permanent batch membership (Batch 3C):** add nullable `orders.batch_id` with slot/campus/
     restaurant consistency, make membership immutable, coordinate slot closure, and emit events only
     after commit. Zero eligible orders close without a batch.
