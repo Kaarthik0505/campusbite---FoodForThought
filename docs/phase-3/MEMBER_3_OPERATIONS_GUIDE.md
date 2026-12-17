@@ -14,8 +14,17 @@ the `READY` handoff, and event boundaries.
 - The placeholder page is
   [`frontend/app/(operations)/operations/dashboard/page.tsx`](../../frontend/app/(operations)/operations/dashboard/page.tsx).
 - Existing models are `DeliveryBatch`, `DeliveryAssignment`, `Order`, `PickupRecord`, and `Campus`.
-- Batch 3A introduces per-order fees and item snapshots; the development database migration is
-  pending. Batch 3C must persist exact batch membership before operations queries consume batches.
+- Batch 3A introduces per-order fees and item snapshots and Batch 3B adds payment attempt history.
+  The development database is still observed at `b7d5f3a2c841`; newer repository migrations are
+  not assumed applied. Batch 3C must persist exact batch membership before operations queries
+  consume batches.
+- Batch 3B persists individual simulated payment/refund attempts. Only non-cancelled orders with
+  `payment_status=PAID` qualify for Batch 3C; pending/failed payment attempts, refunded orders, and
+  cancelled orders remain ineligible. Operations does not initiate or mutate payment attempts.
+- Payment/refund history is append-only and owned by Member 1. Operations must not alter payment
+  attempts, idempotency keys, or fingerprints; only successfully paid, non-cancelled orders are
+  eligible for future Batch 3C membership. New idempotency keys are globally unique; historical
+  scoped collisions remain preserved for exact replay through Member 1's API.
 - `AssignmentStatus` covers `UNASSIGNED`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `ARRIVED`, and
   `COMPLETED`. `BatchStatus` and `OrderStatus` also include delivery/arrival/collection states.
 - `verify_pickup` validates exactly one OTP/QR against the specified order, requires both order and

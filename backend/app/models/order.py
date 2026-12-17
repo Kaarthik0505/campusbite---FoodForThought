@@ -17,6 +17,7 @@ from app.models.mixins import TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.campus import Campus
+    from app.models.payment import PaymentAttempt
     from app.models.pickup import PickupRecord
     from app.models.restaurant import MenuItem, Restaurant
     from app.models.slot import Slot
@@ -80,6 +81,7 @@ class Order(TimestampMixin, Base):
     restaurant: Mapped["Restaurant"] = relationship(back_populates="orders")
     campus: Mapped["Campus"] = relationship()
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order")
+    payment_attempts: Mapped[list["PaymentAttempt"]] = relationship(back_populates="order")
     pickup_record: Mapped["PickupRecord | None"] = relationship(back_populates="order")
 
 

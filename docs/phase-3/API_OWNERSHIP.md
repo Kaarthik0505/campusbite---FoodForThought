@@ -2,8 +2,11 @@
 
 Base prefix: `/api/v1`. This page is the implementation ownership plan. Routes explicitly marked
 **IMPLEMENTED** exist in the current source; other feature endpoint rows remain proposed and are not
-current Pydantic schemas or server behavior. The Batch 3A PostgreSQL migration is pending on the
-shared development database. Feature owners may begin independent page/component work against the
+current Pydantic schemas or server behavior. The development database is observed at
+`b7d5f3a2c841`; repository migrations `d3c7b9a2e615` and `e4b8c6d1a930` are not assumed applied.
+The current repository head also includes `f5a1d9e7c432`; it is not assumed applied to the
+development database.
+Feature owners may begin independent page/component work against the
 shared contracts; finalize endpoint details before implementing or consuming the dependent API.
 
 The [Phase 3 Business Rules](BUSINESS_RULES.md) are authoritative for eligibility, batch membership,
@@ -30,6 +33,9 @@ remain proposals; do not treat them as current server behavior.
 | `POST /api/v1/orders` (**BATCH 3A IMPLEMENTED**) | Student role | Create an individually priced order for an active slot participant |
 | `GET /api/v1/orders/me` (**BATCH 3A IMPLEMENTED**) | Student role | Paginated, owner-scoped order history |
 | `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student role | Owner-scoped order detail and immutable item/price snapshots |
+| `POST /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student role | Create or idempotently replay a backend-simulated payment attempt; new `Idempotency-Key` values are globally unique and bound to the user/order/type/server amount; valid historical scoped keys remain replayable |
+| `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student role | Read only the caller's payment/refund attempt history for that order |
+| `POST /api/v1/orders/{order_id}/cancel` (**BATCH 3B IMPLEMENTED**) | Student role | Cancel unpaid order or simulate full refund before cancelling paid order; refund attempt keys use the same global idempotency contract |
 | `GET /api/v1/operations/health` | Operations role | Health only, not dashboard data |
 | WebSocket `/api/v1/ws?ticket=...` | One-use ticket | Authorized room subscriptions and event delivery |
 
@@ -53,8 +59,9 @@ request/response summaries and earlier proposed route names.
 | `POST /api/v1/orders` (**BATCH 3A IMPLEMENTED**) | Student | `{slot_id, items:[{menu_item_id, quantity}]}` -> order with immutable item snapshots and fee breakdown | Active participant; available items from slot restaurant; derive user/campus/restaurant/prices server-side; multiple orders per user/slot allowed |
 | `GET /api/v1/orders/me` (**BATCH 3A IMPLEMENTED**) | Student | Bounded pagination/status filter -> caller's order summaries | Derive owner from auth; no cross-user IDs |
 | `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student | None -> owned order with item snapshots and fee breakdown | Must belong to caller; use 404 for another user's order |
-| `POST /api/v1/orders/{order_id}/payment/confirm` (**BATCH 3B**) | Student | Proposed no-body action -> updated individual order/payment result | Full individual amount is item subtotal + restaurant base delivery fee + configured platform fee; simulated attempt/refund history and retry semantics |
-| `POST /api/v1/orders/{order_id}/cancel` (**BATCH 3B**) | Student | Proposed no-body action -> updated individual order and full simulated refund result | Active slot only; do not allow participant leave before cancellation/refund completes |
+| `POST /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header; no payment fields -> attempt and current order | Server derives full amount from persisted order; exact key replay returns original result; another user/order/type/amount with same key returns `409`; historical colliding keys replay only in their original order/type scope; new key for retry; active slot and unpaid order required; outcome is controlled by backend simulator |
+| `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | None -> caller's payment/refund attempt history | Owner-only; never exposes idempotency keys or internal provider details |
+| `POST /api/v1/orders/{order_id}/cancel` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header, no payment fields -> cancellation result and optional refund attempt | Active slot only; refund key shares the global payment keyspace; mismatched reuse returns `409`; paid order becomes cancelled only after successful full refund; failed refund leaves order paid and confirmed |
 | `GET /api/v1/orders/{order_id}/pickup` | Student | None -> `{order_id, otp_code, qr_token}` or another agreed credential representation | Must belong to caller and be available after arrival; creation/read schema and credential protection are not implemented |
 
 Slot finalization is deliberately not a student HTTP action. Member 1 owns Batch 3C slot closure
@@ -64,7 +71,8 @@ not wait for post-closure payment, divide delivery charges, admit late payments,
 when no eligible paid orders exist. The current finalizer does not persist membership and must be
 replaced in Batch 3C. Batch 3A implements server-priced order APIs; Batch 3B implements
 simulated payment and full-refund cancellation. Member 1 owns reward eligibility from finalized
-members; reward tiers and values remain pending.
+members; reward tiers and values remain pending. Only `PAID` orders with successful payment and
+non-cancelled status are eligible; refunded/cancelled orders are excluded.
 
 Batch 1 implements the three restaurant discovery reads above. `GET /restaurants` returns all active
 participating restaurants regardless of the authenticated student's campus. Restaurant discovery is
@@ -72,8 +80,11 @@ platform-wide. `GET /restaurants/{restaurant_id}` and `/menu` return 404 for mis
 restaurants only. Campus association remains relevant to fulfilment workflows. Restaurant descriptions
 are derived from cuisine; no restaurant bio/image columns were added. Menu reads include unavailable
 items with `is_available=false`. Batch 2 implements the five slot routes above. Batch 3A implements
-individual order creation, history, and detail routes. Payment, cancellation/refund, finalization,
-reward, tracking, and pickup routes remain **NOT IMPLEMENTED**.
+individual order creation, history, and detail routes; Batch 3B implements individual payment,
+payment history, and order cancellation/refund routes. Finalization, reward, tracking, and pickup
+routes remain **NOT IMPLEMENTED**. Failed/refunded/cancelled orders are excluded from Batch 3C;
+restaurant and operations consumers must rely on the committed batch membership, not payment
+history or slot-wide queries.
 
 ## Restaurant APIs - Member 2
 
@@ -119,6 +130,10 @@ endpoint unless the team identifies a separate legitimate workflow.
   `409` invalid/duplicate lifecycle action, `422` invalid request, and explicit `5xx` for unexpected
   failures. Agree on a consistent resource-enumeration policy.
 - FastAPI validation and domain errors use a `detail` envelope; validation `detail` may be a list.
+- Payment/refund endpoints reject unexpected JSON fields such as `amount`, `success`, or `outcome`
+  with `422`. A globally reused new key with a different operation fingerprint returns
+  `409 Conflict`; retained historical keys are matched only by their original order/type scope.
+  A retry after a failed payment requires a new UUID key.
 - Use `Decimal` and PostgreSQL `Numeric(10, 2)` for money. The server calculates each individual
   order's item, delivery, and platform fee amount; do not divide delivery fees between orders.
 - Preserve one order and payment per student identity; a batch groups eligible orders for delivery
@@ -147,8 +162,8 @@ endpoint unless the team identifies a separate legitimate workflow.
    slot reads/create/join/leave are implemented with campus-isolation tests.
 3. **Batch 3A:** implement individual cart/order creation and owner-scoped reads with immutable
    item snapshots and the approved per-order fee breakdown.
-4. **Batch 3B:** implement independent simulated payment attempt/refund history, idempotent success,
-   retries while active, and active-slot cancellation.
+4. **Batch 3B:** implemented independent simulated payment attempt/refund history, idempotent
+   success, retries while active, and active-slot cancellation.
 5. **Batch 3C:** implement slot-close/finalization, exact immutable `orders.batch_id` membership,
    no-batch closure when no eligible orders exist, and post-commit `batch.created`.
 6. Implement Member 2's submitted-batch queue, acknowledgement, preparation, and ready transitions.

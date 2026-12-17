@@ -16,17 +16,18 @@ transaction, event, and reward boundaries.
 - Login and `/auth/me` are implemented. The user profile includes `role` and nullable `campus_id`.
 - The existing role-protected student workspace home is
   [`frontend/app/(student)/student/home/page.tsx`](../../frontend/app/(student)/student/home/page.tsx).
-- `Campus`, `Restaurant`, `MenuItem`, `Slot`, `SlotParticipant`, `Order`, `OrderItem`, and
-  `PickupRecord` models exist, as do `SlotReminder` and `SlotEventOutbox` for scheduled events.
+- `Campus`, `Restaurant`, `MenuItem`, `Slot`, `SlotParticipant`, `Order`, `OrderItem`,
+  `PaymentAttempt`, and `PickupRecord` models exist, as do `SlotReminder` and `SlotEventOutbox` for
+  scheduled events.
 - `create_slot`, `join_slot`, and `create_order` already enforce important ownership and lifecycle
   rules in backend services.
 - Batch 3A removed `calculate_delivery_shares`. The existing `finalize_batch` is still incomplete:
   it does not persist membership or coordinate slot closure and must be replaced in Batch 3C.
 - Batch 1 implements platform-wide active restaurant discovery, restaurant details, and menu reads.
   Batch 2 implements campus-scoped slot discovery, creation, joining, leaving, expiry, and reminders.
-- Batch 3A implements individual cart/order creation and owner-scoped order history/detail. Payment,
-  cancellation/refund, and finalization/membership remain separate Batch 3B/3C work and are not
-  implied by the Batch 3A order UI.
+- Batch 3A implements individual cart/order creation and owner-scoped order history/detail. Batch
+  3B implements simulated payments, attempt history, full-refund cancellation, and retry rules.
+  Finalization/membership remains Batch 3C work.
 - `SlotCreateRequest` and `SlotRead` back implemented slot routes. Order schemas include item
   snapshots and the per-order fee breakdown.
 
@@ -132,15 +133,27 @@ Batch 3A has no payment UI.
 
 ### E. Checkout and individual payment
 
-Batch 3B allows students to initiate simulated payment immediately after placing their own order,
-while the slot is active. Each student pays their full order amount; do not share delivery fees or
-combine payment records. No real payment integration is permitted.
+Batch 3B provides `POST /api/v1/orders/{order_id}/payments`,
+`GET /api/v1/orders/{order_id}/payments`, and `POST /api/v1/orders/{order_id}/cancel`. Every
+mutation carries an `Idempotency-Key` UUID header and no amount or outcome in the request. The
+backend derives the persisted order total and controls the simulated outcome. The student UI labels
+the action as simulated, renders payment-attempt history, and only displays success after the
+backend response confirms it. No real payment integration is permitted.
 
 The backend is authoritative for immutable item name/price snapshots, `items_subtotal`,
 `delivery_fee`, `platform_fee`, and total. Use `Decimal`/`Numeric(10, 2)`. The delivery fee is the
 restaurant's full `base_delivery_fee`; the platform fee is server-configured and defaults to
-₹0.00. Batch 3B must record failed attempts, permit retries only while active, make successful
-payment idempotent, and preserve payment/refund history.
+₹0.00. Failed attempts remain in history and can be retried with a new key only while the slot is
+active. Repeated keys replay the original attempt, and successful payments are not duplicated.
+New UUID `Idempotency-Key` values are globally unique and bound server-side to the authenticated
+user, order, operation type, and server-derived amount. Exact retries replay the original result;
+reusing a key for another operation or amount returns `409 Conflict`. Legacy keys that collided
+under the old per-order/type rule are preserved and replay only within their original order/type
+scope. Send no `amount`, `success`, or `outcome` fields; unexpected fields are rejected.
+Payment/refund attempts are append-only, including failed attempts, and concurrent requests
+serialize with slot closure.
+The demonstration outcome is a backend setting; failure mode is allowed only in development. It is
+never an input to the public API.
 
 Batch 3C selects only successfully paid, eligible, non-cancelled orders at slot closure and stores
 exact membership in nullable `orders.batch_id`. Publish `batch.created` only after commit with the
@@ -148,9 +161,11 @@ batch available as `SUBMITTED`. Zero eligible orders close/expire without a batc
 closure cannot add membership. Restaurant/operations queries use `batch_id`, never all slot orders.
 The lifecycle persists `CREATED` then `SUBMITTED`.
 
-Batch 3B cancellation is permitted only while the slot is active. A paid order requires a full
-simulated refund before the participant may leave. After slot closure, cancellation and payment
-retries are rejected.
+Batch 3B cancellation is permitted only while the slot is active. An unpaid order is cancelled
+without deleting it; a paid order requires a successful full simulated refund before it becomes
+cancelled or the participant may leave. A failed refund leaves the order confirmed and paid.
+After slot closure, cancellation and payment retries are rejected. Only `PAID`, non-cancelled
+orders are eligible for Batch 3C; pending, failed, refunded, and cancelled orders are excluded.
 
 ### CampusBite Coins
 
@@ -180,8 +195,8 @@ Member 1 owns student-facing read/write routes listed in
 [API ownership](API_OWNERSHIP.md): platform-wide restaurant/menu discovery, campus-scoped slot
 listing and participation, student slot creation, personal orders, simulated payment action, and
 own pickup credential read. Restaurant reads and the five slot routes are implemented. Batch 3A
-implements personal order routes. Batch 3B payment/cancellation, Batch 3C finalization, and rewards,
-tracking, and pickup routes remain separate work.
+implements personal order routes and Batch 3B implements payment/cancellation. Batch 3C
+finalization, rewards, tracking, and pickup routes remain separate work.
 
 Implement endpoint modules/schemas under `backend/app/api/v1/endpoints/` and
 `backend/app/schemas/`; reuse `slot_service.py`, `order_service.py`, and read-only model queries.
@@ -241,8 +256,8 @@ Test locking/constraints against PostgreSQL, not only SQLite. Do not weaken exis
   operational order reads must be restricted to the persisted batch members.
 - Follow the finalized slot-close batch trigger and shared event payload. Coordinate the batch
   membership migration and order lifecycle propagation with Members 2/3 and the shared backend
-  owner. Batch 3A fee rules are finalized; implement payment/refund in Batch 3B and finalization in
-  Batch 3C only.
+  owner. Batch 3A fee rules are finalized. Payment/refund is implemented in Batch 3B; finalization
+  remains Batch 3C only.
 - Model/schema/router/OpenAPI changes follow [CONTRIBUTING.md](../../CONTRIBUTING.md) and
   [database ownership](DATABASE_OWNERSHIP.md).
 
@@ -253,7 +268,7 @@ Test locking/constraints against PostgreSQL, not only SQLite. Do not weaken exis
 - A student can create/join a valid same-campus restaurant slot and see the authoritative expiry.
 - A student can create/read only their own individual orders using server-priced item snapshots and
   see the server-calculated fee breakdown.
-- Batch 3A has no payment UI. Batch 3B enables immediate simulated payment. Batch 3C admits only
+- Batch 3A has no payment UI. Batch 3B enables individual simulated payment. Batch 3C admits only
   successfully paid eligible orders to immutable batch membership; unpaid, failed, pending,
   cancelled, and later-paid orders are excluded.
 - Authorization, lifecycle, PostgreSQL integration, and frontend state tests pass.

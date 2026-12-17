@@ -1,6 +1,8 @@
 # Phase 3 database ownership and change control
 
-The database has thirteen SQLAlchemy tables. This document distinguishes **feature data ownership**
+The repository models fourteen SQLAlchemy tables after Batch 3B. The development database was
+previously observed at revision `b7d5f3a2c841`; it is not assumed to have the newer Batch 3A/3B
+migrations applied. This document distinguishes **feature data ownership**
 (who may implement a reviewed endpoint that reads/writes rows) from **schema ownership** (who may
 change shared models or migrations). Feature ownership never grants permission to edit shared
 models unilaterally. The [Phase 3 Business Rules](BUSINESS_RULES.md) are authoritative for the
@@ -9,10 +11,11 @@ membership, and reward eligibility basis. The
 [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) records current model gaps.
 
 The source of truth is `backend/app/models/` plus Alembic revisions
-`1974890c3e40`, `6d37725dbbfa`, `8f2c1d4e5a60`, `a6c4e2f1b930`, `b7d5f3a2c841`, and
-`d3c7b9a2e615`. The repository migration head is `d3c7b9a2e615`. The previously applied
-development-schema revision is `b7d5f3a2c841`; do not assume the repository head has been applied
-to that database. The diagram is in
+`1974890c3e40`, `6d37725dbbfa`, `8f2c1d4e5a60`, `a6c4e2f1b930`, `b7d5f3a2c841`,
+`d3c7b9a2e615`, `e4b8c6d1a930`, and `f5a1d9e7c432`. The repository migration head is
+`f5a1d9e7c432`; the previously observed development-schema revision is `b7d5f3a2c841`. The
+development database has not been migrated or verified for these revisions. Do not equate the code
+migration head with the actual database revision. The diagram is in
 [`docs/database/ER_DIAGRAM.md`](../database/ER_DIAGRAM.md).
 
 ## Table responsibilities
@@ -29,6 +32,7 @@ to that database. The diagram is in
 | `slot_event_outbox` | Durable pending/delivered event records for slot expiry and participant reminders | Member 1 scheduler claims and dispatches; authorized clients receive only scoped events | Unique event and dedupe IDs; expiring row claims; reminder targets one user; timestamp defaults are supplied by the database |
 | `orders` | One student's order in a slot, with campus/restaurant, status/payment status, fee breakdown, and optional permanent batch membership; parent to items and pickup | Member 1 creates, reads, and later pays/cancels/finalizes; Member 2 reads permanent batch members; Member 3 updates delivery/collection only for batch members | Composite FK enforces slot/campus/restaurant match; multiple orders per user/slot are allowed. `total_amount = items_subtotal + delivery_fee + platform_fee`; `batch_id` is nullable until Batch 3C and must match the order's slot/campus/restaurant |
 | `order_items` | Individual menu item with quantity and immutable menu-item name/price snapshots for one order | Member 1 creates line items; Member 2 reads and aggregates kitchen quantities; Member 3 reads only required delivery/pickup data | Quantity > 0; unit price/line total non-negative; current menu changes never rewrite snapshots |
+| `payment_attempts` | Immutable simulated payment/refund attempts for an individual order | Member 1 owns student payment and refund workflows; other members do not initiate or mutate attempts | New attempts have a globally unique UUID `idempotency_key`; legacy scoped collisions are retained in `legacy_idempotency_key` and replayed only in their original order/type scope; SHA-256 fingerprint binds user/order/type/server-derived amount; nonnegative `Numeric(10,2)` amount; one successful payment and one successful refund per order; no credentials or real provider data |
 | `delivery_batches` | One consolidated batch for a slot, campus and restaurant; parent to one assignment and exact finalized order membership | Member 1 owns Batch 3C finalization; Member 2 acknowledges/prepares; Member 3 handles delivery; Member 1 follows individual orders | Unique slot; composite FK enforces slot/campus/restaurant match; membership is persisted via `orders.batch_id`. `total_delivery_charge` is not a pool to allocate across orders |
 | `delivery_assignments` | Simulated partner fields, status, and assignment/dispatched/arrival timestamps; belongs to one batch | Member 3 creates/updates assignment; Members 1 and 2 read only relevant status | Unique `batch_id`; partner name/phone are nullable; no external partner integration and no delivery SLA field |
 | `pickup_records` | One order's OTP/QR, collection state/time, and verifying user | Member 3 verifies and completes collection; Member 1 reads only its own credential after availability; Member 2 may read completion status, never credential | Unique `order_id` and `qr_token`; do not include OTP/QR in broad API responses, logs, or WebSocket events; creation service is not implemented |
@@ -43,21 +47,28 @@ to that database. The diagram is in
   history in it.
 - Each student's `Order` remains separate and can have multiple orders in one slot. It has many
   `OrderItem` rows, each referencing a menu item and preserving its name and price at order time.
+- Each order may have multiple append-only `PaymentAttempt` rows. A failed payment/refund remains
+  visible as history; successful payment and refund each have a per-order uniqueness guard.
+  `f5a1d9e7c432` globally uniquifies keys for new attempts and backfills fingerprints over
+  authenticated user ID, order ID, attempt type, and the two-decimal server-derived amount. Legacy
+  duplicate keys are preserved in a separate field and remain scoped to their original order/type;
+  no attempt is merged or deleted. Reusing a key with a different fingerprint/scope is a service-
+  level `409 Conflict`.
 - A slot can produce at most one `DeliveryBatch`. The batch groups delivery, not order identity.
 - Batch 3C uses nullable `orders.batch_id` to persist exact order membership. Each order belongs to
   at most one batch; a batch can contain many orders. A forward-only migration must enforce matching
   slot, campus, and restaurant, and membership cannot change after assignment. Never reconstruct
   legacy membership by selecting all orders sharing the batch's slot.
 - A batch has at most one `DeliveryAssignment`. Each order has at most one `PickupRecord`.
-- `payment_status` is a field on `orders`; there is no separate payment table or payment ledger.
+- `payment_status` remains `PENDING`, `PAID`, or `REFUNDED` on `orders`; `payment_attempts` stores
+  append-only simulated payment/refund outcomes and does not add `FAILED` to the order status.
 - Batch 3A stores `items_subtotal`, full per-order `delivery_fee` from
   `Restaurant.base_delivery_fee`, and server-configured `platform_fee` (default ₹0.00), with
   `total_amount` constrained to their sum. The prior `delivery_share` formula is removed. Existing
   order amounts must be preserved during migration; legacy fee values are copied without
   reinterpreting or recalculating historical totals.
-- Batch 3B must preserve independent payment-attempt and full-refund history per order, record
-  failures, permit retry only while the slot is active, and make successful payment idempotent.
-  The specific payment-history table shape is decided with the shared schema owner before 3B.
+- Batch 3B stores independent payment-attempt and full-refund history per order, records failures,
+  permits retry only while the slot is active, and makes successful payment idempotent.
 - There is no CampusBite Coins table/ledger or reward service. The reward eligibility source is the
   exact finalized paid eligible membership; persistence and credit timing are pending.
 
@@ -76,6 +87,10 @@ to that database. The diagram is in
 - Case-insensitive duplicate user emails are rejected.
 - Existing checks cover non-negative menu prices, restaurant fees, order totals, and delivery batch
   charges; quantity must be positive.
+- Migration `g6c1d2e3f4a5b` protects the current/legacy idempotency key namespaces with a
+  PostgreSQL trigger and transaction-level advisory lock. It prevents direct SQL or ORM inserts
+  from using a new current key that matches any historical legacy key, while preserving duplicate
+  legacy keys across legitimate order/type scopes.
 
 ## Proposed ownership matrix
 
@@ -109,6 +124,11 @@ unilaterally alter a shared model.
 5. One named migration author creates a new revision. Never rewrite an applied migration.
 6. Review both upgrade and downgrade. Test upgrade, downgrade, and re-upgrade in a disposable
    PostgreSQL database/schema; never downgrade the persistent development database for a check.
+   `f5a1d9e7c432` preserves old scoped duplicate keys and restores the legacy key column on
+   downgrade. The `e4b8c6d1a930` downgrade checks for any `payment_attempts` row before dropping
+   anything and refuses with an actionable error if history exists.
+   Its downgrade is allowed only with an empty table; payment/refund history is never implicitly
+   removed.
 7. Prefer existing relationships, constraints, and services. Do not duplicate domain logic.
 8. Keep student orders, order items, simulated payment state, delivery batch, assignment, and pickup
    state properly attributable; never flatten orders into a batch total.

@@ -51,8 +51,11 @@ contract and test both workflows.
   `items_subtotal + delivery_fee + platform_fee`; preserve existing order totals during migration.
   Delivery fee is the restaurant's full configured base fee per order; platform fee is configured
   server-side and defaults to ₹0.00.
-- Batch 3B must preserve failed payment attempts, successful idempotency, retries while active, and
-  full refund history. Do not introduce a real payment provider or implement payment in Batch 3A.
+- Batch 3B preserves failed payment attempts, idempotency, active-slot retries, and full-refund
+  history. The simulator is backend-controlled; do not introduce a real provider or accept a
+  client-declared outcome. New idempotency keys are globally unique; `f5a1d9e7c432` preserves
+  historical duplicate keys in their original order/type scopes for exact replay. Only
+  non-cancelled `PAID` orders qualify for Batch 3C; refunded orders are ineligible.
 - No coin ledger or reward interface exists. Keep reward values and tiers pending; reward eligibility
   uses the exact successfully paid members in a finalized batch.
 - Coordinate one migration author and one revision branch at a time.
@@ -95,6 +98,14 @@ Add focused tests with each behavior:
 - Batch 3A order creation/read ownership, price/name snapshots, fee calculation, and multiple orders
   per participant/slot.
 - Batch 3B payment attempt/refund history, idempotency, active-slot cancellation, and closure races.
+- Batch 3B idempotency key binding across user/order/type/amount, unexpected client-field rejection,
+  same-key concurrency, and concurrent refund serialization. Verify that migration downgrade
+  refuses failed, successful, or refund history without changing rows; exercise empty-history
+  downgrade and re-upgrade only in a disposable PostgreSQL database. Verify cross-column current/
+  legacy key reservation with direct SQL and ORM inserts, concurrent mismatched requests, and
+  concurrent replay of duplicate legacy keys in separate valid scopes. Include legacy duplicate keys
+  across orders and attempt types, replay each original scope, and verify a new key remains globally
+  unique.
 - Batch 3C slot-close finalization with immutable exact membership; unpaid, failed, pending, and
   cancelled orders must not appear as batch members; zero eligible orders close without a batch.
 - Full per-order Decimal amount composition with no delivery-fee split, and reward eligibility from
@@ -262,3 +273,64 @@ record. Do not mark the unverified scenarios as passed.
 
 For complete stage-by-stage work see the [roadmap](IMPLEMENTATION_ROADMAP.md) and
 [development checklist](DEVELOPMENT_CHECKLIST.md).
+
+## Batch 3B implementation validation
+
+These results cover individual simulated payment, attempt history, active-slot cancellation/refunds,
+and Batch 3A regressions. They do not cover Batch 3C membership/finalization or live browser
+acceptance.
+
+- Full backend suite against an isolated disposable PostgreSQL 16 instance: **108 passed**.
+- SQLite fallback: **100 passed, 8 PostgreSQL-only tests skipped**.
+- PostgreSQL coverage includes successful/failed attempts, retries and idempotent replay, server
+  amount derivation, owner checks, closed-slot denial, unpaid cancellation/leave, full and failed
+  refunds, refund replay, eligibility, concurrent payment serialization, and payment/finalization
+  row-lock ordering.
+- Migration `e4b8c6d1a930` upgraded from the prior head, downgraded to `d3c7b9a2e615`, re-upgraded,
+  and passed `alembic check` in a disposable PostgreSQL database. The append-only trigger was
+  verified to reject an attempt update. No migration was run against the development database.
+- Frontend ESLint, TypeScript check, and production build passed. No frontend test runner is
+  configured in this repository.
+- OpenAPI export, generated TypeScript API types, Docker Compose configuration, and `git diff
+  --check` passed.
+- Live browser verification was not performed.
+- The development database's read-only Alembic revision was `b7d5f3a2c841`; repository migration
+  head is `e4b8c6d1a930`. They must not be treated as the same state.
+
+## Batch 3B idempotency and downgrade follow-up
+
+Validation for the idempotency binding, safe downgrade, and concurrent-refund fixes:
+
+- Full backend suite on a disposable PostgreSQL 16 instance: **124 passed**.
+- SQLite fallback: **109 passed, 15 PostgreSQL-only tests skipped**.
+- PostgreSQL concurrency coverage includes two independent sessions using the same payment key and
+  two simultaneous full-refund cancellations; each race records at most one successful attempt.
+  The refund test verifies the original payment amount, final `CANCELLED`/`REFUNDED` state, same
+  successful refund result for the second request, and append-only trigger behavior.
+- Migration tests cover an empty-history downgrade/re-upgrade and refused downgrades with failed
+  payment, successful payment, and successful refund history. Refused operations leave every
+  attempt field and the append-only trigger unchanged. The idempotency migration backfill was
+  exercised with an existing failed payment attempt and preserved its history and trigger.
+- Alembic upgraded the disposable schema through `f5a1d9e7c432`, downgraded the empty payment
+  history to `d3c7b9a2e615`, re-upgraded to head, and passed `alembic check`. The actual repository
+  head is `f5a1d9e7c432`.
+- Ruff, frontend ESLint, TypeScript, production build, OpenAPI export, TypeScript API generation,
+  Docker Compose validation, and `git diff --check` passed.
+- A read-only check of the shared development database returned `b7d5f3a2c841`. No migration or
+  other database mutation was run against it.
+- Live browser verification was not performed. The work remains on `feature/student-app` at
+  `47d30cd`; no commit or push was made.
+
+## Legacy idempotency compatibility follow-up
+
+- The PostgreSQL backend suite passed: **127 passed**. SQLite fallback passed: **109 passed,
+  18 PostgreSQL-only tests skipped**.
+- Migration tests preserve and replay scoped legacy key collisions across different orders and
+  attempt types, verify fingerprint backfill and global uniqueness for new attempts, and retain the
+  existing downgrade-history guard. The complete upgrade → downgrade to `d3c7b9a2e615` → re-upgrade
+  cycle and `alembic check` passed against a disposable PostgreSQL 16 container.
+- Ruff, frontend ESLint, TypeScript, production build, OpenAPI export, generated TypeScript API
+  types, Docker Compose validation, and `git diff --check` passed.
+- A read-only check of the shared development database returned `b7d5f3a2c841`; no migration or
+  other database mutation was run against it. Repository migration head is `f5a1d9e7c432`. Live
+  browser verification was not performed.

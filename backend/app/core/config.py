@@ -1,5 +1,6 @@
 from decimal import Decimal
 from functools import lru_cache
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
@@ -31,9 +32,14 @@ class Settings(BaseSettings):
         max_digits=10,
         decimal_places=2,
     )
+    payment_simulator_outcome: Literal["success", "failure"] = "success"
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
+        if self.environment != "development" and self.payment_simulator_outcome != "success":
+            raise ValueError(
+                "CAMPUSBITE_PAYMENT_SIMULATOR_OUTCOME=failure is only allowed in development"
+            )
         if self.environment != "development":
             insecure_signing_secrets = {
                 "development-only-change-this-secret",
