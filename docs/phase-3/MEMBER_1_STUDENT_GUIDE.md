@@ -1,7 +1,8 @@
 # Member 1: student application guide
 
 Member 1 owns the student-facing discovery, slot, individual-order, tracking, and pickup-credential
-experience. This guide describes proposed Phase 3 work. Feature routes and screens below are
+experience. This guide distinguishes implemented restaurant and slot workflows from proposed work.
+Order, payment, batch-finalization, rewards, tracking, and pickup workflows remain
 **NOT IMPLEMENTED** unless explicitly marked as existing.
 Follow the [authoritative Business Rules](BUSINESS_RULES.md), especially immediate individual
 payment, active-slot cancellation, slot-close finalization, and permanent batch membership.
@@ -11,18 +12,21 @@ transaction, event, and reward boundaries.
 ## 1. What is already built?
 
 - Login and `/auth/me` are implemented. The user profile includes `role` and nullable `campus_id`.
-- The existing role-protected placeholder is
+- The existing role-protected student workspace home is
   [`frontend/app/(student)/student/home/page.tsx`](../../frontend/app/(student)/student/home/page.tsx).
 - `Campus`, `Restaurant`, `MenuItem`, `Slot`, `SlotParticipant`, `Order`, `OrderItem`, and
-  `PickupRecord` models exist.
+  `PickupRecord` models exist, as do `SlotReminder` and `SlotEventOutbox` for scheduled events.
 - `create_slot`, `join_slot`, and `create_order` already enforce important ownership and lifecycle
   rules in backend services.
 - `calculate_delivery_shares` and `finalize_batch` currently implement the previous shared-fee model.
   They are not valid Phase 3 per-order pricing behavior and must not be reused to reduce delivery
   charges.
-- No student feature REST endpoints or business pages exist. Existing schemas include
-  `SlotCreateRequest`, `SlotRead`, `OrderCreateRequest`, and `OrderRead`, but those schemas are not
-  endpoint implementations.
+- Batch 1 implements platform-wide active restaurant discovery, restaurant details, and menu reads,
+  plus the student restaurant discovery and menu pages. Batch 2 implements campus-scoped slot
+  discovery, creation, joining, leaving, expiry, and reminders. Order, payment, batch, reward,
+  tracking, and pickup workflows remain **NOT IMPLEMENTED**.
+- `SlotCreateRequest` and `SlotRead` back the implemented slot routes. `OrderCreateRequest` and
+  `OrderRead` describe order foundations only; they do not imply that order endpoints exist.
 
 Read [the API ownership plan](API_OWNERSHIP.md),
 [the database ownership rules](DATABASE_OWNERSHIP.md), and
@@ -45,24 +49,38 @@ Frontend files:
 
 ### B. Restaurant and menu discovery
 
-Implement active-campus restaurant listing, restaurant details, and available menu items. Current
-tables provide restaurant name, cuisine type, base fee, active state, and menu item name,
-description, price, and availability. There is no menu category field or table. Start with a flat
-menu unless the team approves a model change.
+Restaurant discovery is platform-wide. All participating active restaurants are visible to
+authenticated students across campuses. Campus association applies to fulfilment workflows, not
+restaurant ownership or discovery.
 
-Proposed pages (create only when implementing this feature):
+Implemented in Batch 1: active participating restaurant listing, restaurant details, and menu items with
+their availability state. Current tables provide restaurant name, cuisine type, base fee, active
+state, campus pickup context, and menu item name, description, price, and availability. The API
+returns unavailable items with `is_available=false` so the UI can keep them visible and clearly
+mark them unavailable. They are display-only; future order creation must re-check availability on
+the server and reject unavailable items. There is no menu category field or table; keep the menu
+flat unless the team approves a model change. Restaurant descriptions are presentation text derived
+from cuisine and pickup-point data; no restaurant bio or image column was added.
 
-- `frontend/app/(student)/student/restaurants/page.tsx`
+Implemented discovery page:
+
+- `frontend/app/(student)/student/home/page.tsx`
+
+Implemented restaurant menu page:
+
 - `frontend/app/(student)/student/restaurants/[restaurantId]/page.tsx`
 
-Proposed components under `frontend/components/student/`:
+Implemented discovery component under `frontend/components/student/`:
 
-- `RestaurantList` and `RestaurantCard`: show active restaurants for the signed-in campus.
-- `RestaurantDetails`: show cuisine and campus/pickup context.
-- `MenuList` and `MenuItemCard`: show item description, price, and availability.
+- `RestaurantCard`: show active restaurants across the platform.
 
-The backend must derive the student's campus from the authenticated account and filter restaurants
-by that campus. Never trust a client-supplied campus as authorization.
+The detail page currently renders restaurant and menu-item sections directly. Extracted
+`RestaurantDetails`, `MenuList`, and `MenuItemCard` components can be considered only if later
+feature work needs them; they are not current exported components.
+
+The backend must derive the student's campus from the authenticated account for future fulfilment
+context, but must not use it to filter restaurant discovery. Never trust a client-supplied campus
+as authorization.
 
 ### C. Campus slot management
 
@@ -70,20 +88,23 @@ Use the existing slot service for creation and joining. Rules: any student can c
 restaurant-specific slot for their campus; other students from that campus can join. A slot defaults
 to 45 minutes and allows 30-60 minutes inclusive. There is no fixed participant limit. The slot is
 active while its status is `OPEN` and it has not expired; at expiry it closes and locks participation
-and cancellation. A reminder must be sent during the final 5–10 minutes; exact timing/channel and
-delivery mechanism are pending.
+and cancellation. A managed backend scheduler checks expiry and the final 10-minute reminder
+window without relying on slot-page requests. The reminder and its outbox event commit together,
+are delivered only to the participant's authenticated private WebSocket room, and are retried with
+a stable event ID after failure or restart. A unique reminder row prevents duplicate logical
+reminders. Leaving before reminder processing removes eligibility.
 
-Proposed pages:
+Implemented pages:
 
 - `frontend/app/(student)/student/slots/page.tsx`
 - `frontend/app/(student)/student/slots/[slotId]/page.tsx`
 
 Proposed components: `SlotList`, `SlotCard`, `SlotCreateForm`, `SlotCountdown`, and
 `ParticipantList`. Show the known `starts_at`, `expires_at`, duration, status, and participant count.
-The schema has no capacity field; do not invent a limit or add a cap. Current `join_slot` exists,
-but leaving/cancellation does not have a service/API yet. Implement both only while the slot is
-active. Agree how leaving interacts with an existing order; a paid order cancelled during the active
-slot requires refund handling, whose technical details remain pending.
+The schema has no capacity field; do not invent a limit or add a cap. `join_slot` and the leave API
+are implemented. Duplicate joins return `409`; repeated leaves are idempotent. Order cancellation
+is not implemented. Agree how leaving interacts with an existing order; a paid order cancelled
+during the active slot requires refund handling, whose technical details remain pending.
 
 ### D. Individual ordering and cart
 
@@ -151,9 +172,11 @@ after arrival.
 ## 3. Proposed backend ownership
 
 Member 1 owns student-facing read/write routes listed in
-[API ownership](API_OWNERSHIP.md): campus/restaurant/menu discovery, slot listing and participation,
-student slot creation, personal orders, simulated payment action, and own pickup credential read.
-Every new route is **NOT IMPLEMENTED** today.
+[API ownership](API_OWNERSHIP.md): platform-wide restaurant/menu discovery, campus-scoped slot
+listing and participation, student slot creation, personal orders, simulated payment action, and
+own pickup credential read. Restaurant reads and the five slot routes are implemented. Personal
+orders, payment, cancellation/refunds, finalization, rewards, tracking, and pickup routes remain
+**NOT IMPLEMENTED**.
 
 Implement endpoint modules/schemas under `backend/app/api/v1/endpoints/` and
 `backend/app/schemas/`; reuse `slot_service.py`, `order_service.py`, and read-only model queries.
@@ -163,22 +186,25 @@ Authorization requirements:
 
 - Require `STUDENT` for student mutations and personal order endpoints.
 - Derive `user_id` and `campus_id` from `get_current_user`.
-- Check restaurant campus, slot campus/restaurant, active participant, menu availability, and order
-  ownership on the server.
+- Require an active restaurant for discovery and slot creation; derive the student's campus and
+  enforce campus ownership for slots. Do not treat the legacy restaurant campus association as an
+  ownership or discovery filter. Check active participation, menu availability, and order ownership
+  on the server.
 - Return no other student's contact details in participant responses.
 - Use the agreed 403/404 policy consistently to prevent resource enumeration.
 
-The existing `SlotCreateRequest` contains `campus_id`; a student API should not trust a submitted
-campus. Agree whether to remove/ignore that field in a new request schema and derive campus from the
-account. `OrderRead` lacks nested items, and there are no campus/restaurant/menu/participant read
-schemas; define those in a coordinated schema change before generating OpenAPI.
+The implemented `SlotCreateRequest` accepts only `restaurant_id` and optional duration. Campus,
+creator, start, and expiry are derived server-side from the authenticated student and current time.
+Do not add client-supplied campus authorization. Restaurant/menu read schemas now exist;
+`OrderRead` lacks nested items, and campus/participant read schemas are still needed before
+implementing those future routes.
 
 ## 4. WebSocket work
 
 Reuse `useCampusBiteWebSocket` from `frontend/services/websocket/client.ts` and the existing event
-schema. Do not create another socket client. Member 1 publishes slot, student-side participation,
-and `batch.created` events only after the database transaction commits. Consume restaurant, batch,
-delivery, and pickup status events relevant to the student's own campus/order.
+schema. Do not create another socket client. Slot create/join/leave events are published after their
+database commits; expiry and reminder events use the transactional outbox. The `batch.created`
+publisher and restaurant, delivery, and pickup event consumption remain future work.
 
 Follow exact producer/consumer assignments and privacy scopes in
 [WebSocket event ownership](WEBSOCKET_EVENT_OWNERSHIP.md). On reconnect, refetch the API. Never
@@ -188,7 +214,7 @@ include a pickup credential, password, JWT, or payment secret in a broad event.
 
 Add focused tests under `backend/tests/` for:
 
-- Campus-scoped restaurant and menu reads.
+- Platform-wide restaurant/menu reads and campus-scoped slot reads.
 - Student-only access and cross-campus isolation.
 - Slot duration, same-campus join, no participant cap, active/closed boundary, final-window reminder,
   and cancellation rules.
@@ -216,7 +242,8 @@ Test locking/constraints against PostgreSQL, not only SQLite. Do not weaken exis
 
 ## 7. Completion criteria
 
-- A student can discover only their campus's active restaurants and available items.
+- A student can discover all active participating restaurants and their available/unavailable menu
+  items across campuses.
 - A student can create/join a valid same-campus restaurant slot and see the authoritative expiry.
 - A student can create/read only their own individual orders using server-priced items.
 - Individual payment amount and pickup display use backend responses and do not merge identities.

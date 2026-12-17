@@ -15,10 +15,10 @@ until a reviewed pull request adds it.
 | Backend | FastAPI app, Pydantic v2 schemas, role dependency, SQLAlchemy 2 models, PostgreSQL 16, Alembic |
 | Authentication | Password login, bearer JWT, current-user endpoint, server-side role guard |
 | Domain services | Slot create/join, individual order creation, batch finalization, legacy fee splitting, pickup verification |
-| Database | Eleven tables; revision `6d37725dbbfa` is the current Phase 1 head |
-| Frontend | Next App Router, login, guarded placeholder workspaces for the three roles, shared API and WebSocket clients |
-| Real-time | One-use WebSocket tickets, subscription authorization, event envelope and constants, in-memory connection manager |
-| Feature APIs and screens | Not implemented; Phase 3 work |
+| Database | Thirteen tables; current Alembic head is `b7d5f3a2c841` |
+| Frontend | Next App Router, login, shared API/WebSocket clients, student restaurant discovery/menu and campus-slot pages, guarded restaurant/operations workspaces |
+| Real-time | One-use WebSocket tickets, subscription authorization, in-memory connection manager; slot expiry/reminders use a PostgreSQL outbox |
+| Phase 3 feature work | Member 1 restaurant discovery/detail/menu and campus-slot workflows are implemented; orders, payment, batch, restaurant operations, delivery, and pickup workflows remain unimplemented |
 
 The [repository README](../../README.md), [system overview](../architecture/SYSTEM_OVERVIEW.md),
 [API contract](../../contracts/api/API_CONTRACT.md), and
@@ -39,10 +39,12 @@ The current tables and their purpose are:
 |---|---|
 | `campuses` | Campus name, code, active flag, and central pickup-point name |
 | `users` | Login identity, password hash, role, and optional campus/restaurant association |
-| `restaurants` | Restaurant campus, cuisine, active flag, and base delivery fee |
+| `restaurants` | Legacy campus association, cuisine, active flag, and base delivery fee; discovery is platform-wide |
 | `menu_items` | Restaurant menu entries, price, description, and availability |
 | `slots` | A campus-and-restaurant-specific group window and lifecycle |
 | `slot_participants` | Student participation history, including join and leave times |
+| `slot_reminders` | One persisted reminder per slot participant |
+| `slot_event_outbox` | Retryable slot expiry and reminder events |
 | `orders` | One student's order, payment state, totals, and lifecycle |
 | `order_items` | The menu items, quantities, and price snapshots for one order |
 | `delivery_batches` | One consolidated batch per slot and its delivery charge/status |
@@ -60,8 +62,10 @@ change and is not something a feature branch should assume.
 Services are reusable backend functions, not HTTP endpoints. Existing service files include:
 
 - `backend/app/services/slot_service.py`: `create_slot` validates 30-60 minutes (45 by default),
-  active campus/restaurant, same-campus ownership, and joining only an open, unexpired slot. The
-  database/service has no participant limit. There is no automatic close/reminder workflow.
+  derives campus/creator from the authenticated student, accepts active platform restaurants, and
+  makes the creator the first participant. Join/leave enforce same-campus and active-slot rules.
+  The managed scheduler closes expired slots and queues one reminder per active participant in the
+  final 10-minute window. There is no participant limit.
 - `backend/app/services/order_service.py`: `create_order` requires active slot participation,
   available items from that slot's restaurant, positive quantities, and creates a separate order
   using server-read item prices. It marks payment pending and does not initiate payment.
@@ -90,11 +94,19 @@ All paths below are implemented under the `/api/v1` prefix:
 | `POST /api/v1/auth/login` | Public | Checks email/password and returns a JWT |
 | `GET /api/v1/auth/me` | Bearer JWT | Returns the signed-in user's profile and role |
 | `POST /api/v1/auth/ws-ticket` | Bearer JWT | Issues a single-use ticket, valid for 30 seconds |
+| `GET /api/v1/restaurants` | Student role | Lists all active participating restaurants across campuses |
+| `GET /api/v1/restaurants/{restaurant_id}` | Student role | Reads active platform-wide restaurant details |
+| `GET /api/v1/restaurants/{restaurant_id}/menu` | Student role | Reads menu items with availability state |
+| `GET /api/v1/slots` | Student role | Lists campus-scoped slots |
+| `POST /api/v1/slots` | Student role | Creates a slot for an active platform restaurant |
+| `GET /api/v1/slots/{slot_id}` | Student role | Reads same-campus slot detail |
+| `POST /api/v1/slots/{slot_id}/join` | Student role | Joins an active same-campus slot |
+| `DELETE /api/v1/slots/{slot_id}/participants/me` | Student role | Leaves an active slot idempotently |
 | `GET /api/v1/operations/health` | Operations role | Role-protected health check only |
 
 The WebSocket transport is `/api/v1/ws?ticket=...`; it is not an HTTP REST endpoint. The only
-operations HTTP route is the health check. Restaurant listings, slots, orders, batch workflows,
-delivery workflows, and pickup HTTP routes are not implemented. Proposed routes are in
+operations HTTP route is the health check. Restaurant dashboard, orders, batch workflows, delivery
+workflows, and pickup HTTP routes are not implemented. Remaining proposed routes are in
 [API ownership](API_OWNERSHIP.md).
 
 ### Authentication and roles
@@ -126,8 +138,9 @@ The App Router root is `frontend/app/`. Existing route groups are:
 - `frontend/app/(restaurant)/restaurant/` -> `/restaurant/dashboard`
 - `frontend/app/(operations)/operations/` -> `/operations/dashboard`
 
-These are role-protected placeholder workspaces, not feature screens. The login page uses the
-implemented login and `/auth/me` APIs. The root route sends a signed-in user to their role home.
+Student restaurant and slot pages are implemented; the restaurant and operations workspaces remain
+role-protected placeholders. The login page uses the implemented login and `/auth/me` APIs. The root
+route sends a signed-in user to their role home.
 
 Shared pieces to reuse:
 
@@ -183,9 +196,10 @@ contracts.
 2. **Active-slot refund details:** cancellation is finalized as active-slot-only and paid orders
    require refund handling. Amount, operation, timing, failure/retry, and participation-leave
    interaction remain pending.
-3. **Slot close/reminder execution:** no automatic close worker or reminder exists. The business
-   cutoff is finalized at expiry, with reminder in the last 5–10 minutes; exact channel/timing and
-   service/scheduler mechanics remain pending.
+3. **Slot close/reminder acceptance:** a managed scheduler closes expired slots and persists final
+   10-minute reminders/outbox events. Automated tests cover retry, privacy, and transaction behavior;
+   the remaining live multi-account browser scenarios are listed in
+   [Integration and testing](INTEGRATION_AND_TESTING.md).
 4. **Permanent batch membership:** the current schema links a batch to a slot, not its selected
    orders. A coordinated migration is required before batch member queries can be implemented.
 5. **`CREATED` to `SUBMITTED`:** confirm whether `CREATED` is separately persisted or part of the

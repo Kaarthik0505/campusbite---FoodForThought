@@ -1,10 +1,9 @@
 # CampusBite API contract
 
-This document separates **implemented Phase 1/2 endpoints** from **proposed Phase 3 feature
-endpoints**. Only the implemented list is generated in `../openapi/openapi.json`. Proposed routes
-below are planning contracts, not server behavior or existing Pydantic schemas. Agree on them and
-add concrete schemas before implementation. Restaurant, payment, and delivery partner operations
-remain simulated.
+This document separates implemented endpoints from remaining proposed feature endpoints. Only the
+implemented list is generated in `../openapi/openapi.json`. Proposed routes below are planning
+contracts, not server behavior or existing Pydantic schemas. Agree on them and add concrete schemas
+before implementation. Restaurant, payment, and delivery partner operations remain simulated.
 
 Base prefix: `/api/v1`. JSON errors use FastAPI's `{ "detail": ... }` envelope unless otherwise
 noted. JWT-protected routes use `Authorization: Bearer <access_token>`.
@@ -20,6 +19,28 @@ route below is not implemented merely because its behavior has been agreed.
 | `GET /health` | None | None | `{ "status": "ok", "database": "ok" }` | `503` database unavailable |
 | `POST /auth/login` | None | `LoginRequest`: `email`, `password` | `TokenResponse`: `access_token`, `token_type` | `401` invalid credentials; `422` invalid body |
 | `GET /auth/me` | Bearer JWT | None | `UserRead`: `id`, timestamps, `email`, `full_name`, `role`, nullable `campus_id`, nullable `restaurant_id` | `401` missing/invalid/expired token or deleted account |
+| `GET /restaurants` | Bearer JWT, `STUDENT` role | None | `RestaurantRead[]`: all active participating restaurants, with `id`, `campus_id`, `name`, `cuisine_type`, `base_delivery_fee` (decimal string), `is_active`, the student's campus and pickup context, derived `description`, `available_menu_item_count` | `401` missing/invalid token; `403` wrong role, missing/inactive student campus |
+| `GET /restaurants/{restaurant_id}` | Bearer JWT, `STUDENT` role | Positive restaurant ID | One active platform-wide `RestaurantRead` with the student's campus/pickup context | `401` missing/invalid token; `403` wrong role or unavailable student campus; `404` inactive or missing restaurant |
+| `GET /restaurants/{restaurant_id}/menu` | Bearer JWT, `STUDENT` role | Positive restaurant ID | `MenuItemRead[]`: `id`, `restaurant_id`, `name`, nullable `description`, `price` (decimal string), `is_available`; unavailable items remain visible with `is_available=false` and are display-only | `401` missing/invalid token; `403` wrong role or unavailable student campus; `404` inactive or missing restaurant |
+| `GET /slots` | Bearer JWT, `STUDENT` role | Optional `restaurant_id`, `status` | Campus-scoped `SlotRead[]` with restaurant and participant context | `401` missing/invalid token; `403` wrong role or unavailable campus |
+| `POST /slots` | Bearer JWT, `STUDENT` role | `SlotCreateRequest`: `restaurant_id`, optional `duration_minutes` (default 45) | Created `SlotRead`; timestamps and campus are server-derived; creator is the initial active participant | `401`; `403` wrong role/unavailable campus; `404` restaurant; `409` invalid state; `422` duration |
+| `GET /slots/{slot_id}` | Bearer JWT, `STUDENT` role | Positive slot ID | Campus-owned `SlotRead` | `401`; `403` wrong role; `404` other-campus/missing slot |
+| `POST /slots/{slot_id}/join` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead` | `401`; `403` wrong role/campus; `404` slot; `409` duplicate/closed/expired/finalized |
+| `DELETE /slots/{slot_id}/participants/me` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead`; repeated leave is idempotent | `401`; `403` wrong role/campus; `404` slot; `409` closed/expired |
+
+Slot expiry and final-window reminders are processed by a managed backend scheduler,
+independently of `GET /slots`. The polling interval is configured by
+`CAMPUSBITE_SLOT_SCHEDULER_INTERVAL_SECONDS` (default: 15 seconds). Reminder records and their
+outgoing events are committed together; reminder events are routed only to the authenticated
+participant's server-attached private WebSocket room. Clients cannot request another user's private
+room.
+
+Restaurant discovery is platform-wide. All participating active restaurants are visible to
+authenticated students across campuses. Campus association applies to fulfilment workflows, not
+restaurant ownership or discovery.
+
+Unavailable menu items are returned for display but must not be selectable. Future order-creation
+APIs must re-check `is_available` on the server and reject unavailable items.
 | `POST /auth/ws-ticket` | Bearer JWT | None | `{ "ticket": "<opaque-one-time-ticket>", "expires_in": 30 }` | `401` missing/invalid/expired token |
 | `GET /operations/health` | Bearer JWT, `OPERATIONS` role | None | `{ "status": "ok" }` | `401` missing/invalid token; `403` wrong role |
 | WebSocket `/ws` | One-time ticket, see WS contract | Subscription/control messages | Connection control frames and typed event envelopes | Close `4401` invalid ticket, `4403` unsupported user association; subscription errors stay on socket |
@@ -28,26 +49,20 @@ route below is not implemented merely because its behavior has been agreed.
 password hashes. The WebSocket transport itself is not represented as a REST OpenAPI path; the
 ticket endpoint is.
 
-## Proposed Phase 3 route inventory
+## Remaining proposed Phase 3 route inventory
 
-The following is an ownership and capability plan. **No route in this section is implemented.**
-Exact response fields, pagination, status transitions, and request schemas must be ratified in a
-contract PR before the corresponding API implementation begins. Feature owners may start independent
-UI and feature-module work from the documented scope and shared contracts. Existing models/schemas
-describe only the current implementation; do not infer missing fields or treat proposed routes as
-implemented behavior.
+Restaurant discovery and the five campus slot routes are implemented and documented in the table
+above. The remaining routes below are an ownership and capability plan; **none of these remaining
+routes are implemented**. Exact response fields, pagination, status transitions, and request schemas
+must be ratified in a contract PR before implementation. Existing models/schemas describe only the
+current implementation; do not infer missing fields or treat proposed routes as implemented
+behavior.
 
 ### Member 1 — student application
 
 | Proposed method and path | Role | Intent | Proposed request/response |
 |---|---|---|---|
 | `GET /campuses` | Public or authenticated (decision pending) | List active campuses and central pickup point names | Query filters/pagination TBD; returns campus summaries |
-| `GET /restaurants` | Student | List active restaurants for the authenticated student's campus | Optional cuisine/search filters; returns restaurant summaries |
-| `GET /restaurants/{restaurant_id}/menu` | Student | Read available items for an in-campus restaurant | Returns menu-item summaries and current prices |
-| `GET /slots` | Student | Discover open, unexpired slots for the student's campus | Filter by restaurant; returns slot summaries |
-| `POST /slots` | Student | Create a restaurant/campus slot | Body carries `restaurant_id`, `duration_minutes` (30–60, default 45), `starts_at`; campus/creator come from authenticated user; returns slot |
-| `POST /slots/{slot_id}/participants` | Student | Join a same-campus open slot | No user id accepted from client; returns participant/slot summary; duplicate join is conflict |
-| `DELETE /slots/{slot_id}/participants/me` | Student | Leave while the slot is active | No body; returns no-content or updated participant state; interaction with an existing order is pending |
 | `POST /orders` | Student | Create one independently identifiable order after joining | Body carries `slot_id` and menu-item ids/quantities; user, campus, restaurant, and prices are server-derived; returns own order |
 | `POST /orders/{order_id}/payment/confirm` | Student | Initiate/confirm simulated payment for the caller's own order immediately after order placement | Complete individual amount includes applicable item, delivery, and platform fees. Exact payment result and fee composition are pending; no payment service exists |
 | `GET /orders/me` | Student | List only the caller's orders | Status/date pagination TBD |
@@ -62,6 +77,11 @@ selects successfully paid eligible orders at slot closure and persists their exa
 student pays their full individual amount; delivery fees are not shared. The current service accepts
 a caller-supplied delivery charge and does not persist membership. The full per-order delivery and
 platform fee composition, payment persistence, and refund mechanics remain pending.
+Restaurant list, detail, and menu read endpoints are implemented for authenticated students
+platform-wide. Restaurant descriptions are derived from existing cuisine and pickup-point data;
+the database does not store a restaurant bio or image. Menu responses include each item's
+availability state. The student discovery UI uses local illustrative assets rather than claiming
+real restaurant photography.
 No reward endpoint is proposed yet: Member 1's reward eligibility uses finalized paid eligible
 orders, but tiers, values, redemption, credit timing, persistence, and integration interface remain
 pending in the Business Rules.

@@ -10,6 +10,7 @@ class EventType(str, Enum):
     SLOT_UPDATED = "slot.updated"
     SLOT_PARTICIPANT_JOINED = "slot.participant_joined"
     SLOT_PARTICIPANT_LEFT = "slot.participant_left"
+    SLOT_REMINDER = "slot.reminder"
     SLOT_LOCKED = "slot.locked"
     SLOT_EXPIRED = "slot.expired"
     BATCH_CREATED = "batch.created"

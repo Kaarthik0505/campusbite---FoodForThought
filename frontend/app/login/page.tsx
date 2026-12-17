@@ -3,10 +3,16 @@
 import { z } from 'zod'
 import { FormEvent, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { useQueryClient } from '@tanstack/react-query'
 import { UtensilsCrossed } from 'lucide-react'
 import { BackendHealthBadge } from '@/components/common/BackendHealthBadge'
 import { ErrorState } from '@/components/common/ErrorState'
-import { authApi, ApiError } from '@/services/api/client'
+import {
+  authApi,
+  ApiError,
+  clearRestaurantQueries,
+  clearSlotQueries,
+} from '@/services/api/client'
 import { roleHome, useAuthStore } from '@/store/useAuthStore'
 
 const loginSchema = z.object({
@@ -23,6 +29,7 @@ const developmentDemoPassword = 'CampusBite-Demo-Only-2026!'
 
 export default function LoginPage() {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const setSession = useAuthStore((state) => state.setSession)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -42,6 +49,8 @@ export default function LoginPage() {
     try {
       const token = await authApi.login(parsed.data)
       const user = await authApi.me(token.access_token)
+      clearRestaurantQueries(queryClient)
+      clearSlotQueries(queryClient)
       setSession(token.access_token, user)
       router.replace(roleHome[user.role])
     } catch (reason) {

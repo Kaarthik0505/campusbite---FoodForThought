@@ -2,11 +2,13 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useQueryClient } from '@tanstack/react-query'
 import { LogOut, PanelsTopLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Role } from '@/types/api'
 import { BackendHealthBadge } from '@/components/common/BackendHealthBadge'
 import { RoleGuard } from '@/components/common/RoleGuard'
+import { clearRestaurantQueries, clearSlotQueries } from '@/services/api/client'
 import { useAuthStore } from '@/store/useAuthStore'
 
 const workspaceInfo: Record<Role, { name: string; href: string; title: string }> = {
@@ -28,6 +30,7 @@ export function WorkspaceShell({
   children,
 }: Readonly<{ role: Role; children: ReactNode }>) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
   const clearSession = useAuthStore((state) => state.clearSession)
   const info = workspaceInfo[role]
@@ -48,6 +51,8 @@ export function WorkspaceShell({
             <button
               className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-background"
               onClick={() => {
+                clearRestaurantQueries(queryClient)
+                clearSlotQueries(queryClient)
                 clearSession()
                 router.replace('/login')
               }}
@@ -69,6 +74,14 @@ export function WorkspaceShell({
             >
               {info.title}
             </Link>
+            {role === 'STUDENT' ? (
+              <Link
+                className="mt-2 block rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-emerald-50 hover:text-primary"
+                href="/student/slots"
+              >
+                Campus slots
+              </Link>
+            ) : null}
           </aside>
           <main className="p-5 sm:p-8">{children}</main>
         </div>

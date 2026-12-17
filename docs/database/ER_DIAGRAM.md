@@ -1,7 +1,7 @@
 # Database ER diagram
 
-This diagram reflects the eleven SQLAlchemy tables and constraints in the Phase 1 model/migration
-set. It does not imply that missing feature routes or payment records exist. In particular, the
+This diagram reflects the thirteen SQLAlchemy tables and constraints through Alembic revision
+`b7d5f3a2c841`. It does not imply that missing feature routes or payment records exist. In particular, the
 diagram intentionally has no order-to-batch membership relationship: Business Rules require
 permanent membership for a finalized batch, so a coordinated schema change is required before that
 invariant is implemented. The diagram is an **as-is** schema snapshot, not the Phase 3 target: the
@@ -13,7 +13,7 @@ migration; do not treat future fields/relationships as already present.
 ```mermaid
 erDiagram
   campuses ||--o{ users : "student campus"
-  campuses ||--o{ restaurants : hosts
+  campuses ||--o{ restaurants : "legacy association"
   campuses ||--o{ slots : owns
   restaurants ||--o{ users : "restaurant membership"
   restaurants ||--o{ menu_items : offers
@@ -22,7 +22,11 @@ erDiagram
   restaurants ||--o{ delivery_batches : batches
   users ||--o{ slots : creates
   users ||--o{ slot_participants : joins
+  users ||--o{ slot_reminders : receives
+  users o|--o{ slot_event_outbox : targeted_event
   slots ||--o{ slot_participants : contains
+  slots ||--o{ slot_reminders : reminder_for
+  slots ||--o{ slot_event_outbox : queues
   slots ||--o{ orders : groups
   users ||--o{ orders : places
   orders ||--o{ order_items : contains
@@ -93,6 +97,35 @@ erDiagram
     datetime created_at
     datetime updated_at
   }
+  slot_reminders {
+    int id PK
+    int slot_id FK
+    int user_id FK
+    datetime reminded_at
+    datetime created_at
+    datetime updated_at
+  }
+  slot_event_outbox {
+    int id PK
+    uuid event_id UK
+    string dedupe_key UK
+    string event_type
+    string entity_id
+    datetime occurred_at
+    json payload
+    int slot_id FK
+    int campus_id FK
+    int restaurant_id FK
+    int target_user_id FK "nullable"
+    int attempt_count
+    datetime next_attempt_at
+    string claimed_by
+    datetime claim_expires_at
+    datetime delivered_at
+    datetime discarded_at
+    datetime created_at
+    datetime updated_at
+  }
   orders {
     int id PK
     int slot_id FK "composite consistency FK"
@@ -157,4 +190,6 @@ erDiagram
 delivery batches. Partial unique indexes allow only one active participant and one non-cancelled
 order per user and slot. The database has no separate payment-history table; payment is currently
 represented by `orders.payment_status`. The current `delivery_share` column is not permission to
-split delivery fees under the finalized Phase 3 rules.
+split delivery fees under the finalized Phase 3 rules. The legacy `restaurants.campus_id` association
+does not restrict platform-wide discovery. Reminder timestamp defaults are provided by revision
+`b7d5f3a2c841`; reminder/outbox records are not deleted by that migration.

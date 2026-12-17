@@ -11,3 +11,7 @@ class TimestampedRead(ORMModel):
     id: int
     created_at: datetime
     updated_at: datetime
+
+
+class ErrorResponse(BaseModel):
+    detail: str
