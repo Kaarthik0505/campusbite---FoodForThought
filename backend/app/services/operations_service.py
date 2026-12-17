@@ -21,9 +21,7 @@ def list_operations_batches(
 
 
 def get_operations_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
-    batch = db.scalar(
-        select(DeliveryBatch).where(DeliveryBatch.id == batch_id).with_for_update()
-    )
+    batch = db.get(DeliveryBatch, batch_id)
     if batch is None:
         raise DomainError("Batch not found", status_code=404)
     return batch
@@ -61,11 +59,6 @@ def assign_delivery_partner(
     )
     if batch is None:
         raise DomainError("Batch not found", status_code=404)
-    if batch.status != BatchStatus.READY:
-        raise DomainError(
-            "Delivery partner can only be assigned to a READY batch",
-            status_code=409,
-        )
 
     existing = db.scalar(
         select(DeliveryAssignment)
@@ -74,6 +67,11 @@ def assign_delivery_partner(
     )
     if existing is not None:
         raise DomainError("Batch already has a delivery assignment", status_code=409)
+    if batch.status != BatchStatus.READY:
+        raise DomainError(
+            "Delivery partner can only be assigned to a READY batch",
+            status_code=409,
+        )
 
     now = datetime.now(timezone.utc)
     assignment = DeliveryAssignment(

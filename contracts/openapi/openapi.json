@@ -1106,7 +1106,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PickupVerificationRequest"
+                "$ref": "#/components/schemas/PickupCredentialRequest"
               }
             }
           }
@@ -1138,6 +1138,215 @@
   },
   "components": {
     "schemas": {
+      "AssignmentStatus": {
+        "type": "string",
+        "enum": [
+          "UNASSIGNED",
+          "ASSIGNED",
+          "PICKED_UP",
+          "IN_TRANSIT",
+          "ARRIVED",
+          "COMPLETED"
+        ],
+        "title": "AssignmentStatus"
+      },
+      "BatchStatus": {
+        "type": "string",
+        "enum": [
+          "CREATED",
+          "SUBMITTED",
+          "ACCEPTED",
+          "PREPARING",
+          "READY",
+          "ASSIGNED",
+          "DISPATCHED",
+          "ARRIVED",
+          "COMPLETED",
+          "CANCELLED"
+        ],
+        "title": "BatchStatus"
+      },
+      "DeliveryAssignmentRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "batch_id": {
+            "type": "integer",
+            "title": "Batch Id"
+          },
+          "partner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partner Name"
+          },
+          "partner_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partner Phone"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AssignmentStatus"
+          },
+          "assigned_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned At"
+          },
+          "dispatched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched At"
+          },
+          "arrived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrived At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "batch_id",
+          "partner_name",
+          "partner_phone",
+          "status",
+          "assigned_at",
+          "dispatched_at",
+          "arrived_at"
+        ],
+        "title": "DeliveryAssignmentRead"
+      },
+      "DeliveryAssignmentUpdate": {
+        "properties": {
+          "partner_name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Partner Name"
+          },
+          "partner_phone": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Partner Phone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "partner_name",
+          "partner_phone"
+        ],
+        "title": "DeliveryAssignmentUpdate"
+      },
+      "DeliveryBatchRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "slot_id": {
+            "type": "integer",
+            "title": "Slot Id"
+          },
+          "campus_id": {
+            "type": "integer",
+            "title": "Campus Id"
+          },
+          "restaurant_id": {
+            "type": "integer",
+            "title": "Restaurant Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus"
+          },
+          "total_delivery_charge": {
+            "type": "string",
+            "title": "Total Delivery Charge"
+          },
+          "finalized_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finalized At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "slot_id",
+          "campus_id",
+          "restaurant_id",
+          "status",
+          "total_delivery_charge",
+          "finalized_at"
+        ],
+        "title": "DeliveryBatchRead"
+      },
       "ErrorResponse": {
         "properties": {
           "detail": {
@@ -1213,7 +1422,6 @@
           },
           "price": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Price"
           },
           "is_available": {
@@ -1231,6 +1439,115 @@
           "is_available"
         ],
         "title": "MenuItemRead"
+      },
+      "OperationsOverview": {
+        "properties": {
+          "total_batches": {
+            "type": "integer",
+            "title": "Total Batches"
+          },
+          "ready_for_assignment": {
+            "type": "integer",
+            "title": "Ready For Assignment"
+          },
+          "active_deliveries": {
+            "type": "integer",
+            "title": "Active Deliveries"
+          },
+          "arrived_batches": {
+            "type": "integer",
+            "title": "Arrived Batches"
+          },
+          "completed_batches": {
+            "type": "integer",
+            "title": "Completed Batches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_batches",
+          "ready_for_assignment",
+          "active_deliveries",
+          "arrived_batches",
+          "completed_batches"
+        ],
+        "title": "OperationsOverview"
+      },
+      "PickupCredentialRequest": {
+        "properties": {
+          "otp_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Otp Code"
+          },
+          "qr_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Token"
+          }
+        },
+        "type": "object",
+        "title": "PickupCredentialRequest"
+      },
+      "PickupRecordRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "order_id": {
+            "type": "integer",
+            "title": "Order Id"
+          },
+          "is_collected": {
+            "type": "boolean",
+            "title": "Is Collected"
+          },
+          "collected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "order_id",
+          "is_collected",
+          "collected_at"
+        ],
+        "title": "PickupRecordRead"
       },
       "RestaurantRead": {
         "properties": {
@@ -1252,7 +1569,6 @@
           },
           "base_delivery_fee": {
             "type": "string",
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Base Delivery Fee"
           },
           "is_active": {

@@ -26,6 +26,7 @@ from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot, SlotParticipant
 from app.models.user import User
 from app.services.batch_service import finalize_batch
+from app.services.operations_service import assign_delivery_partner
 from app.services.pickup_service import verify_pickup
 from app.services.slot_service import create_slot, join_slot
 
@@ -333,6 +334,60 @@ def test_postgres_rejects_duplicate_delivery_assignment(db: Session) -> None:
     with pytest.raises(IntegrityError):
         db.commit()
     db.rollback()
+
+
+def test_postgres_concurrent_assignment_allows_one_winner(db: Session) -> None:
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("Concurrent row locking semantics require PostgreSQL")
+
+    slot, _, _ = create_slot_with_users(db)
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=slot.campus_id,
+        restaurant_id=slot.restaurant_id,
+        status=BatchStatus.READY,
+        total_delivery_charge=Decimal("10.00"),
+        finalized_at=datetime.now(timezone.utc),
+    )
+    db.add(batch)
+    db.commit()
+
+    session_factory = sessionmaker(bind=db.get_bind())
+    barrier = Barrier(2)
+    outcomes: list[str] = []
+
+    def try_assign(partner_number: int) -> None:
+        worker_db = session_factory()
+        try:
+            barrier.wait(timeout=5)
+            assign_delivery_partner(
+                worker_db,
+                batch_id=batch.id,
+                partner_name=f"Campus Driver {partner_number}",
+                partner_phone=f"+1000000000{partner_number}",
+            )
+            outcomes.append("assigned")
+        except (DomainError, BrokenBarrierError):
+            outcomes.append("rejected")
+        finally:
+            worker_db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(try_assign, number) for number in (1, 2)]
+        for future in futures:
+            future.result(timeout=10)
+
+    db.expire_all()
+    refreshed_batch = db.get(DeliveryBatch, batch.id)
+    assignments = list(
+        db.scalars(
+            select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+        )
+    )
+    assert sorted(outcomes) == ["assigned", "rejected"]
+    assert refreshed_batch is not None
+    assert refreshed_batch.status == BatchStatus.ASSIGNED
+    assert len(assignments) == 1
 
 
 def test_postgres_concurrent_pickup_verification_allows_one_winner(db: Session) -> None:

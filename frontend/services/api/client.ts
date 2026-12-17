@@ -205,7 +205,7 @@ export const operationsApi = {
       `/operations/orders/${orderId}/pickup/verify`,
       {
         method: 'POST',
-        body: JSON.stringify({ order_id: orderId, ...credential }),
+        body: JSON.stringify(credential),
       },
       accessToken,
     ),

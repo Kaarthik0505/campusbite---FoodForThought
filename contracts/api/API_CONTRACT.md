@@ -106,7 +106,7 @@ pending in the Business Rules.
 | `POST /operations/batches/{batch_id}/assignment` | Operations | Assign simulated delivery partner details | Implemented only for `READY`; one assignment per batch |
 | `POST /operations/batches/{batch_id}/dispatch` | Operations | Mark a valid assigned batch dispatched | Implemented with committed server timestamps |
 | `POST /operations/batches/{batch_id}/arrival` | Operations | Record campus pickup-point arrival | Implemented for a dispatched batch |
-| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Verify an order-specific OTP or QR credential | Implemented using the existing secure service; path/body `order_id` must match |
+| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Verify an order-specific OTP or QR credential | Implemented using the existing secure service; body contains exactly one of `otp_code` or `qr_token` (order ID comes from the path) |
 
 ## Shared HTTP behavior to retain
 

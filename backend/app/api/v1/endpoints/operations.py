@@ -2,18 +2,21 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_role
 from app.db.session import get_db
+from app.models.batch import DeliveryBatch
+from app.models.campus import Campus
 from app.models.enums import BatchStatus, Role
 from app.models.user import User
+from app.schemas.batch import DeliveryBatchRead
 from app.schemas.delivery import (
     DeliveryAssignmentRead,
     DeliveryAssignmentUpdate,
 )
-from app.schemas.pickup import PickupRecordRead, PickupVerificationRequest
-from app.schemas.batch import DeliveryBatchRead
+from app.schemas.pickup import PickupCredentialRequest, PickupRecordRead
 from app.schemas.websocket import EventEnvelope, EventType
 from app.services.operations_service import (
     assign_delivery_partner,
@@ -25,7 +28,6 @@ from app.services.operations_service import (
 )
 from app.services.pickup_service import verify_pickup
 from app.websocket.manager import manager
-from pydantic import BaseModel
 
 router = APIRouter()
 
@@ -38,28 +40,27 @@ class OperationsOverview(BaseModel):
     completed_batches: int
 
 
-async def publish_delivery_event(
+async def publish_event(
     event_type: EventType,
-    batch_id: int,
-    batch_campus_id: int,
-    batch_restaurant_id: int,
+    entity_id: int,
+    rooms: tuple[tuple[str, str], ...],
     payload: dict[str, object],
 ) -> None:
     event = EventEnvelope(
         event_id=uuid4(),
         event_type=event_type,
         occurred_at=datetime.now(timezone.utc),
-        entity_id=str(batch_id),
+        entity_id=str(entity_id),
         payload=payload,
     )
-    await manager.broadcast_rooms(
-        (
-            ("role", "OPERATIONS"),
-            ("batch", str(batch_id)),
-            ("campus", str(batch_campus_id)),
-            ("restaurant", str(batch_restaurant_id)),
-        ),
-        event.model_dump(mode="json"),
+    await manager.broadcast_rooms(rooms, event.model_dump(mode="json"))
+
+
+def batch_rooms(batch_id: int, campus_id: int, restaurant_id: int) -> tuple[tuple[str, str], ...]:
+    return (
+        ("batch", str(batch_id)),
+        ("campus", str(campus_id)),
+        ("restaurant", str(restaurant_id)),
     )
 
 
@@ -112,13 +113,21 @@ async def operations_assign_batch(
         partner_name=request.partner_name,
         partner_phone=request.partner_phone,
     )
-    batch = get_operations_batch(db, batch_id=batch_id)
-    await publish_delivery_event(
+    batch = db.get(DeliveryBatch, batch_id)
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    rooms = batch_rooms(batch.id, batch.campus_id, batch.restaurant_id)
+    await publish_event(
         EventType.DELIVERY_ASSIGNED,
         batch.id,
-        batch.campus_id,
-        batch.restaurant_id,
+        rooms,
         {"status": "ASSIGNED", "assigned_at": assignment.assigned_at},
+    )
+    await publish_event(
+        EventType.BATCH_UPDATED,
+        batch.id,
+        rooms,
+        {"status": "ASSIGNED", "changed_at": assignment.assigned_at},
     )
     return assignment
 
@@ -133,13 +142,21 @@ async def operations_dispatch_batch(
     db: Session = Depends(get_db),
 ) -> object:
     assignment = dispatch_batch(db, batch_id=batch_id)
-    batch = get_operations_batch(db, batch_id=batch_id)
-    await publish_delivery_event(
+    batch = db.get(DeliveryBatch, batch_id)
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    rooms = batch_rooms(batch.id, batch.campus_id, batch.restaurant_id)
+    await publish_event(
         EventType.DELIVERY_DISPATCHED,
         batch.id,
-        batch.campus_id,
-        batch.restaurant_id,
+        rooms,
         {"status": "DISPATCHED", "dispatched_at": assignment.dispatched_at},
+    )
+    await publish_event(
+        EventType.BATCH_UPDATED,
+        batch.id,
+        rooms,
+        {"status": "DISPATCHED", "changed_at": assignment.dispatched_at},
     )
     return assignment
 
@@ -154,17 +171,28 @@ async def operations_arrive_batch(
     db: Session = Depends(get_db),
 ) -> object:
     assignment = mark_batch_arrived(db, batch_id=batch_id)
-    batch = get_operations_batch(db, batch_id=batch_id)
-    await publish_delivery_event(
+    batch = db.get(DeliveryBatch, batch_id)
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Batch not found")
+    campus = db.get(Campus, batch.campus_id)
+    if campus is None:
+        raise HTTPException(status_code=404, detail="Campus not found")
+    rooms = batch_rooms(batch.id, batch.campus_id, batch.restaurant_id)
+    await publish_event(
         EventType.DELIVERY_ARRIVED,
         batch.id,
-        batch.campus_id,
-        batch.restaurant_id,
+        rooms,
         {
             "status": "ARRIVED",
             "arrival_at": assignment.arrived_at,
-            "pickup_point_id": batch.campus_id,
+            "pickup_point_name": campus.pickup_point_name,
         },
+    )
+    await publish_event(
+        EventType.BATCH_UPDATED,
+        batch.id,
+        rooms,
+        {"status": "ARRIVED", "changed_at": assignment.arrived_at},
     )
     return assignment
 
@@ -175,15 +203,10 @@ async def operations_arrive_batch(
 )
 async def operations_verify_pickup(
     order_id: int,
-    request: PickupVerificationRequest,
+    request: PickupCredentialRequest,
     current_user: User = Depends(require_role(Role.OPERATIONS)),
     db: Session = Depends(get_db),
 ) -> object:
-    if request.order_id != order_id:
-        raise HTTPException(
-            status_code=422,
-            detail="Path order_id and request order_id must match",
-        )
     record = verify_pickup(
         db,
         order_id=order_id,
@@ -191,11 +214,10 @@ async def operations_verify_pickup(
         qr_token=request.qr_token,
         verified_by_id=current_user.id,
     )
-    await publish_delivery_event(
+    await publish_event(
         EventType.PICKUP_COMPLETED,
-        record.order.slot.delivery_batch.id,
-        record.order.campus_id,
-        record.order.restaurant_id,
+        order_id,
+        (("order", str(order_id)),),
         {"order_id": order_id, "status": "COLLECTED", "collected_at": record.collected_at},
     )
     return record

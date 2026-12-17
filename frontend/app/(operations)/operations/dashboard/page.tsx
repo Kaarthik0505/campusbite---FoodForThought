@@ -53,6 +53,8 @@ export default function OperationsDashboardPage() {
 
   const { subscribe } = useCampusBiteWebSocket((event: CampusBiteEvent) => {
     if (
+      event.event_type === 'batch.ready' ||
+      event.event_type === 'batch.updated' ||
       event.event_type === 'delivery.assigned' ||
       event.event_type === 'delivery.dispatched' ||
       event.event_type === 'delivery.arrived' ||
@@ -65,6 +67,16 @@ export default function OperationsDashboardPage() {
   useEffect(() => {
     subscribe({ action: 'subscribe', scope: 'role' })
   }, [subscribe])
+
+  useEffect(() => {
+    for (const batch of batches) {
+      subscribe({
+        action: 'subscribe',
+        scope: 'batch',
+        entity_id: batch.id,
+      })
+    }
+  }, [batches, subscribe])
 
   const assign = async (batchId: number) => {
     if (!accessToken) return
@@ -189,6 +201,8 @@ export default function OperationsDashboardPage() {
           />
           <input
             aria-label="OTP"
+            type="password"
+            autoComplete="off"
             className="rounded border border-border px-3 py-2"
             placeholder="OTP"
             value={pickupOtp}
@@ -196,6 +210,8 @@ export default function OperationsDashboardPage() {
           />
           <input
             aria-label="QR token"
+            type="password"
+            autoComplete="off"
             className="rounded border border-border px-3 py-2"
             placeholder="QR token"
             value={pickupQr}

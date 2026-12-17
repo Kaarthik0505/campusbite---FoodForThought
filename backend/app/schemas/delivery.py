@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import AssignmentStatus
 from app.schemas.common import TimestampedRead
@@ -19,3 +19,11 @@ class DeliveryAssignmentRead(TimestampedRead):
 class DeliveryAssignmentUpdate(BaseModel):
     partner_name: str = Field(min_length=1, max_length=160)
     partner_phone: str = Field(min_length=1, max_length=32)
+
+    @field_validator("partner_name", "partner_phone")
+    @classmethod
+    def strip_nonblank_values(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Value must not be blank")
+        return value

@@ -1,8 +1,10 @@
 # Member 3: operations dashboard guide
 
 Member 3 owns the operations view, simulated delivery assignment/dispatch/arrival, and pickup
-verification. The operations route group is implemented, while permanent batch membership,
-credential creation, and batch-completion policy remain shared pending decisions.
+verification. The operations overview, batch reads, READY-gated assignment, dispatch, arrival,
+pickup verification, and post-commit event publication are implemented. Permanent batch
+membership, credential creation, batch completion, and order-status propagation remain dependent
+on shared data and lifecycle decisions.
 Follow the [authoritative Business Rules](BUSINESS_RULES.md): operations receives only submitted,
 permanently finalized batches that the restaurant has marked `READY`.
 Use the [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) for finalized membership,
@@ -12,15 +14,14 @@ the `READY` handoff, and event boundaries.
 
 - Operations login and role protection are available through the existing auth APIs.
 - `GET /api/v1/operations/health` is an operations-role health check only; it is not a dashboard API.
-- The placeholder page is
+- The operations page is
   [`frontend/app/(operations)/operations/dashboard/page.tsx`](../../frontend/app/(operations)/operations/dashboard/page.tsx).
 - Existing models are `DeliveryBatch`, `DeliveryAssignment`, `Order`, `PickupRecord`, and `Campus`.
 - `AssignmentStatus` covers `UNASSIGNED`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `ARRIVED`, and
   `COMPLETED`. `BatchStatus` and `OrderStatus` also include delivery/arrival/collection states.
 - `verify_pickup` validates exactly one OTP/QR against the specified order, requires both order and
   batch to have arrived, locks the rows, rejects repeat collection, and marks that order collected.
-- No operations dashboard, delivery assignment/dispatch/arrival HTTP API, pickup credential
-  creation, or pickup verification endpoint exists.
+- Pickup credential creation and owner-only retrieval are not implemented.
 
 Operations users currently have no campus association, and the WebSocket implementation permits
 operations subscriptions to any existing entity. Do not assume a campus-scoped operations role
@@ -44,8 +45,8 @@ Build a summary from existing batches, assignments, orders, and campuses. Add an
 with status filters so operations can find batches ready for assignment, dispatched batches, and
 arrivals. Do not invent counts or statuses not represented in the database.
 
-Proposed routes include an operations overview and batch list. They are **NOT IMPLEMENTED**; see
-[API ownership](API_OWNERSHIP.md).
+The operations overview and batch read routes are implemented; they use persisted batch records and
+an optional persisted-status filter. Assignment is allowed only after `READY`.
 
 ### C. Simulated delivery assignment
 
@@ -78,11 +79,10 @@ from one order must never collect another. The service requires order and batch 
 requires exactly one of `otp_code` or `qr_token`, compares securely, and changes only that order's
 pickup record/order state.
 
-The current `PickupVerificationRequest` includes `order_id`, `otp_code`, and `qr_token`, but the
-proposed path also includes `{order_id}`. Agree whether to create a path-specific request without
-the duplicate ID or use a body-only verification route before implementing. Do not log OTPs/QR
-tokens. Add a reasonable attempt/rate-limit policy only through an agreed design; no such mechanism
-exists today.
+The operations verification route takes `order_id` from the path and accepts exactly one of
+`otp_code` or `qr_token` in the body. It delegates verification to the existing secure service.
+Do not log OTPs/QR tokens. Add an attempt/rate-limit policy only through an agreed design; no such
+mechanism exists today.
 
 Pickup credential creation is not implemented. Coordinate with Member 1/shared backend on when it
 is generated and how an authenticated student reads only their own credential after arrival.
@@ -113,17 +113,16 @@ Suggested components under `frontend/components/operations/`:
 
 Reuse the common workspace shell, states, API client, and typed WebSocket hook.
 
-## 4. Proposed backend ownership
+## 4. Backend ownership and remaining integration
 
 Member 3 owns the operations overview, active-batch listing, delivery assignment/dispatch/arrival,
-and order pickup verification endpoints in [API ownership](API_OWNERSHIP.md). Every route is
-**NOT IMPLEMENTED**, except the existing operations health route.
+and order pickup verification endpoints in [API ownership](API_OWNERSHIP.md). These routes are
+implemented in the operations router. Progress actions for `PICKED_UP` / `IN_TRANSIT`, coordinated
+order status propagation, and completion after all required pickups remain outstanding.
 
-Suggested service code belongs under `backend/app/services/` (for example
-`operations_service.py`) and route/schema code under `backend/app/api/v1/endpoints/` and
-`backend/app/schemas/`. Existing `DeliveryAssignmentUpdate`, `PickupVerificationRequest`,
-`DeliveryAssignmentRead`, and `PickupRecordRead` schemas are available but not wired to API routes.
-Coordinate router registration and shared lifecycle transitions.
+The service is in `backend/app/services/operations_service.py`; routes and request/read schemas are
+in `backend/app/api/v1/endpoints/operations.py` and `backend/app/schemas/`. The pickup route uses a
+path-specific credential request to avoid duplicating `order_id` in the URL and body.
 
 ## 5. WebSocket work
 

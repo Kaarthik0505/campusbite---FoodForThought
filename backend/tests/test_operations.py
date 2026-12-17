@@ -1,12 +1,24 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
+import pytest
+from sqlalchemy import select
+
 from app.core.exceptions import DomainError
 from app.core.security import create_access_token
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
 from app.models.delivery import DeliveryAssignment
-from app.models.enums import AssignmentStatus, BatchStatus, Role, SlotStatus
+from app.models.enums import (
+    AssignmentStatus,
+    BatchStatus,
+    OrderStatus,
+    PaymentStatus,
+    Role,
+    SlotStatus,
+)
+from app.models.order import Order
+from app.models.pickup import PickupRecord
 from app.models.restaurant import Restaurant
 from app.models.slot import Slot
 from app.models.user import User
@@ -15,8 +27,7 @@ from app.services.operations_service import (
     dispatch_batch,
     mark_batch_arrived,
 )
-import pytest
-from sqlalchemy import select
+from app.websocket.manager import manager
 
 
 def create_operations_entities(db):
@@ -86,6 +97,28 @@ def test_operations_routes_require_operations_role(client, db) -> None:
     assert response.status_code == 403
 
 
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        ("/api/v1/operations/batches/1/assignment", {
+            "partner_name": "Campus Driver",
+            "partner_phone": "+10000000000",
+        }),
+        ("/api/v1/operations/batches/1/dispatch", None),
+        ("/api/v1/operations/batches/1/arrival", None),
+        ("/api/v1/operations/orders/1/pickup/verify", {"otp_code": "123456"}),
+    ],
+)
+def test_student_cannot_use_operations_mutations(client, db, path, payload) -> None:
+    _, _, student, _, _, _ = create_operations_entities(db)
+    response = client.post(
+        path,
+        json=payload,
+        headers={"Authorization": f"Bearer {create_access_token(str(student.id))}"},
+    )
+    assert response.status_code == 403
+
+
 def test_assignment_dispatch_and_arrival_are_transactional(db) -> None:
     _, _, _, _, _, batch = create_operations_entities(db)
 
@@ -122,3 +155,99 @@ def test_assignment_before_ready_is_rejected(db) -> None:
             partner_name="Campus Driver",
             partner_phone="+10000000000",
         )
+
+
+def test_invalid_delivery_transitions_leave_batch_unchanged(db) -> None:
+    _, _, _, _, _, batch = create_operations_entities(db)
+
+    with pytest.raises(DomainError, match="ASSIGNED"):
+        dispatch_batch(db, batch_id=batch.id)
+    with pytest.raises(DomainError, match="DISPATCHED"):
+        mark_batch_arrived(db, batch_id=batch.id)
+
+    db.refresh(batch)
+    assert batch.status == BatchStatus.READY
+
+
+def test_duplicate_assignment_is_rejected_without_state_change(db) -> None:
+    _, _, _, _, _, batch = create_operations_entities(db)
+    first = assign_delivery_partner(
+        db,
+        batch_id=batch.id,
+        partner_name="Campus Driver",
+        partner_phone="+10000000000",
+    )
+
+    with pytest.raises(DomainError, match="already has"):
+        assign_delivery_partner(
+            db,
+            batch_id=batch.id,
+            partner_name="Second Driver",
+            partner_phone="+10000000001",
+        )
+
+    db.refresh(batch)
+    assert batch.status == BatchStatus.ASSIGNED
+    assignments = list(
+        db.scalars(
+            select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+        )
+    )
+    assert len(assignments) == 1
+    assert assignments[0].id == first.id
+
+
+def test_pickup_completion_event_is_order_scoped_and_contains_no_credentials(
+    client,
+    db,
+    monkeypatch,
+) -> None:
+    _, _, student, operations, slot, batch = create_operations_entities(db)
+    batch.status = BatchStatus.ARRIVED
+    order = Order(
+        slot_id=slot.id,
+        user_id=student.id,
+        restaurant_id=slot.restaurant_id,
+        campus_id=slot.campus_id,
+        status=OrderStatus.ARRIVED,
+        payment_status=PaymentStatus.PAID,
+        items_subtotal=Decimal("10.00"),
+        delivery_share=Decimal("0.00"),
+        total_amount=Decimal("10.00"),
+    )
+    db.add(order)
+    db.flush()
+    db.add(
+        PickupRecord(
+            order_id=order.id,
+            otp_code="123456",
+            qr_token="private-qr-token",
+            is_collected=False,
+        )
+    )
+    db.commit()
+    events: list[tuple[tuple[tuple[str, str], ...], dict[str, object]]] = []
+
+    async def capture_broadcast(
+        rooms: tuple[tuple[str, str], ...],
+        message: dict[str, object],
+    ) -> None:
+        events.append((rooms, message))
+
+    monkeypatch.setattr(manager, "broadcast_rooms", capture_broadcast)
+    response = client.post(
+        f"/api/v1/operations/orders/{order.id}/pickup/verify",
+        json={"otp_code": "123456"},
+        headers={"Authorization": f"Bearer {create_access_token(str(operations.id))}"},
+    )
+
+    assert response.status_code == 200
+    assert "123456" not in response.text
+    assert "private-qr-token" not in response.text
+    assert len(events) == 1
+    rooms, event = events[0]
+    assert rooms == (("order", str(order.id)),)
+    assert event["event_type"] == "pickup.completed"
+    assert event["entity_id"] == str(order.id)
+    assert "123456" not in str(event["payload"])
+    assert "private-qr-token" not in str(event["payload"])
