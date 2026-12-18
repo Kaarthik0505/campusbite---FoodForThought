@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import cast
 
 from fastapi import WebSocket
@@ -66,7 +66,7 @@ def test_websocket_auth_envelope_broadcast_and_disconnect_cleanup(client, db) ->
 
         event = EventEnvelope(
             event_type=EventType.SLOT_CREATED,
-            occurred_at=datetime.now(timezone.utc),
+            occurred_at=datetime.now(UTC),
             entity_id="slot-17",
             payload={"campus_id": campus.id},
         )

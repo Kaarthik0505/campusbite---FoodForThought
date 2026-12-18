@@ -18,7 +18,6 @@ export default function RestaurantBatchDetailPage() {
   const params = useParams<{ batchId: string }>()
   const batchId = Number(params.batchId)
   const accessToken = useAuthStore((state) => state.accessToken)
-  useRestaurantEvents(Number.isFinite(batchId) ? batchId : undefined)
 
   const batchQuery = useQuery({
     queryKey: restaurantQueryKeys.batch(batchId),
@@ -29,6 +28,11 @@ export default function RestaurantBatchDetailPage() {
   })
 
   const batch = batchQuery.data
+  const orderIds = batch?.orders.map((order) => order.id) ?? []
+  useRestaurantEvents(
+    Number.isFinite(batchId) ? batchId : undefined,
+    orderIds,
+  )
   const errorMessage =
     batchQuery.error instanceof ApiError && batchQuery.error.status === 404
       ? 'This batch does not exist or belongs to a different restaurant.'

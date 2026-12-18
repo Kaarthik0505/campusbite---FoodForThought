@@ -59,4 +59,24 @@ export const restaurantApi = {
       { method: 'POST' },
       accessToken,
     ),
+
+  rejectItems: (
+    accessToken: string,
+    batchId: number,
+    orderId: number,
+    {
+      itemIds,
+      reason,
+      idempotencyKey,
+    }: { itemIds: number[]; reason: string; idempotencyKey: string },
+  ) =>
+    apiRequest<BatchDetail>(
+      `/restaurant/batches/${batchId}/orders/${orderId}/items/reject`,
+      {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: JSON.stringify({ item_ids: itemIds, reason }),
+      },
+      accessToken,
+    ),
 }

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -184,11 +184,11 @@ def seed_data() -> None:
                 Slot.campus_id == north.id,
                 Slot.restaurant_id == restaurants[0].id,
                 Slot.status == SlotStatus.OPEN,
-                Slot.expires_at > datetime.now(timezone.utc),
+                Slot.expires_at > datetime.now(UTC),
             )
         )
         if sample_slot is None:
-            starts_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+            starts_at = datetime.now(UTC) + timedelta(minutes=15)
             db.add(
                 Slot(
                     campus_id=north.id,

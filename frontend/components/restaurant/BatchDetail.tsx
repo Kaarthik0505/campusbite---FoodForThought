@@ -1,10 +1,20 @@
+'use client'
+
 import { BatchStatusBadge } from '@/components/restaurant/BatchStatusBadge'
-import type { BatchDetail } from '@/types/api'
+import { RejectItemsControl } from '@/components/restaurant/RejectItemsControl'
+import type { BatchDetail, BatchOrderItem } from '@/types/api'
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
 })
+
+function itemStatusLabel(item: BatchOrderItem): string | null {
+  if (item.rejected_at == null) return null
+  if (item.refund_status === 'REFUNDED') return 'Rejected · refunded'
+  if (item.refund_status === 'FAILED') return 'Rejected · refund failed'
+  return 'Rejected'
+}
 
 export function BatchDetail({ batch }: { batch: BatchDetail }) {
   return (
@@ -15,9 +25,21 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
             <h2 className="text-lg font-semibold">Batch #{batch.id}</h2>
             <p className="mt-1 text-sm text-muted">
               Slot #{batch.slot.id} · {new Date(batch.slot.starts_at).toLocaleString()} –{' '}
-              {new Date(batch.slot.expires_at).toLocaleTimeString()} · overall delivery{' '}
-              {currency.format(Number(batch.total_delivery_charge))}
+              {new Date(batch.slot.expires_at).toLocaleTimeString()}
+              {batch.total_delivery_charge != null ? (
+                <>
+                  {' '}
+                  · aggregated delivery charge{' '}
+                  {currency.format(Number(batch.total_delivery_charge))}
+                </>
+              ) : null}
             </p>
+            {batch.total_delivery_charge == null ? (
+              <p className="mt-1 text-xs text-muted">
+                Aggregated delivery charge is not available for this legacy batch; delivery fees
+                are recorded per order.
+              </p>
+            ) : null}
           </div>
           <BatchStatusBadge status={batch.status} />
         </div>
@@ -40,13 +62,40 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
                     </span>
                   </div>
                   <ul className="mt-2 space-y-1 text-sm text-muted">
-                    {order.items.map((item) => (
-                      <li key={`${order.id}-${item.menu_item_id}`}>
-                        {item.quantity} × {item.name} ·{' '}
-                        {currency.format(Number(item.unit_price))} each
-                      </li>
-                    ))}
+                    {order.items.map((item) => {
+                      const statusLabel = itemStatusLabel(item)
+                      const rejected = statusLabel != null
+                      return (
+                        <li
+                          className={`flex flex-wrap items-start justify-between gap-2 ${
+                            rejected ? 'opacity-70' : ''
+                          }`}
+                          key={item.id}
+                        >
+                          <span>
+                            {item.quantity} × {item.name} ·{' '}
+                            {currency.format(Number(item.unit_price))} each
+                            {item.special_instructions ? (
+                              <span className="block text-xs italic text-muted/90">
+                                Note: {item.special_instructions}
+                              </span>
+                            ) : null}
+                            {rejected && item.rejection_reason ? (
+                              <span className="block text-xs text-red-800">
+                                Reason: {item.rejection_reason}
+                              </span>
+                            ) : null}
+                          </span>
+                          {statusLabel ? (
+                            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">
+                              {statusLabel}
+                            </span>
+                          ) : null}
+                        </li>
+                      )
+                    })}
                   </ul>
+                  <RejectItemsControl batch={batch} order={order} />
                 </li>
               ))}
             </ul>

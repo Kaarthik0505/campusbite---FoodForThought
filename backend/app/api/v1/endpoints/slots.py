@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from anyio import from_thread
@@ -34,7 +34,7 @@ AUTH_ERROR_RESPONSES = {
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _student_campus_id(db: Session, current_user: User) -> int:

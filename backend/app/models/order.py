@@ -1,8 +1,10 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
@@ -131,6 +133,10 @@ class OrderItem(TimestampMixin, Base):
         CheckConstraint("unit_price >= 0", name="unit_price_nonnegative"),
         CheckConstraint("line_total >= 0", name="line_total_nonnegative"),
         CheckConstraint("direct_tax_amount >= 0", name="direct_tax_amount_nonnegative"),
+        CheckConstraint(
+            "(rejected_at IS NULL) = (rejection_reason IS NULL)",
+            name="rejection_fields_match",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -141,6 +147,8 @@ class OrderItem(TimestampMixin, Base):
     menu_item_name: Mapped[str] = mapped_column(String(160), nullable=False)
     quantity: Mapped[int] = mapped_column(nullable=False)
     special_instructions: Mapped[str | None] = mapped_column(String(500))
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     line_total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     direct_tax_amount: Mapped[Decimal] = mapped_column(

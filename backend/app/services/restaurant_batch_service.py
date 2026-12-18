@@ -1,14 +1,36 @@
+from datetime import UTC, datetime
+from uuid import UUID
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.exceptions import DomainError
 from app.models.batch import DeliveryBatch
-from app.models.enums import BatchStatus, OrderStatus, Role
+from app.models.enums import (
+    BatchStatus,
+    OrderStatus,
+    PaymentAttemptStatus,
+    PaymentAttemptType,
+    PaymentStatus,
+    Role,
+)
 from app.models.order import Order, OrderItem
+from app.models.payment import PaymentAttempt, RefundAttemptItem
 from app.models.restaurant import Restaurant
+from app.models.slot import Slot
 from app.models.user import User
+from app.services.payment_service import (
+    ItemRefundAction,
+    RejectedItemsRefundRequest,
+    refund_rejected_items,
+)
 
 QUEUE_ACTIONABLE_STATUSES = (BatchStatus.SUBMITTED,)
+REJECTABLE_BATCH_STATUSES = (
+    BatchStatus.SUBMITTED,
+    BatchStatus.ACCEPTED,
+    BatchStatus.PREPARING,
+)
 
 
 def get_restaurant_for_user(db: Session, user: User) -> Restaurant:
@@ -115,6 +137,49 @@ def get_batch_detail(db: Session, user: User, batch_id: int) -> DeliveryBatch:
     return batch
 
 
+def item_refund_statuses(db: Session, order_ids: list[int]) -> dict[int, str]:
+    if not order_ids:
+        return {}
+    rows = db.execute(
+        select(RefundAttemptItem.order_item_id, PaymentAttempt.status)
+        .join(
+            PaymentAttempt,
+            PaymentAttempt.id == RefundAttemptItem.refund_attempt_id,
+        )
+        .where(
+            PaymentAttempt.order_id.in_(order_ids),
+            PaymentAttempt.attempt_type == PaymentAttemptType.REFUND,
+        )
+    ).all()
+    statuses: dict[int, str] = {}
+    for item_id, attempt_status in rows:
+        current = statuses.get(item_id)
+        if current == "REFUNDED":
+            continue
+        if attempt_status == PaymentAttemptStatus.SUCCEEDED:
+            statuses[item_id] = "REFUNDED"
+        elif attempt_status == PaymentAttemptStatus.FAILED:
+            statuses[item_id] = "FAILED"
+    return statuses
+
+
+def succeeded_refunded_item_ids(db: Session, order_id: int) -> set[int]:
+    return set(
+        db.scalars(
+            select(RefundAttemptItem.order_item_id)
+            .join(
+                PaymentAttempt,
+                PaymentAttempt.id == RefundAttemptItem.refund_attempt_id,
+            )
+            .where(
+                PaymentAttempt.order_id == order_id,
+                PaymentAttempt.attempt_type == PaymentAttemptType.REFUND,
+                PaymentAttempt.status == PaymentAttemptStatus.SUCCEEDED,
+            )
+        ).all()
+    )
+
+
 def load_batch_orders(db: Session, batch: DeliveryBatch) -> list[Order]:
     return list(
         db.scalars(
@@ -202,6 +267,113 @@ def mark_ready(db: Session, user: User, batch_id: int) -> DeliveryBatch:
         db.commit()
         db.refresh(batch)
         return batch
+    except Exception:
+        db.rollback()
+        raise
+
+
+def reject_items(
+    db: Session,
+    user: User,
+    batch_id: int,
+    order_id: int,
+    *,
+    item_ids: list[int],
+    reason: str,
+    idempotency_key: UUID,
+    now: datetime | None = None,
+) -> ItemRefundAction:
+    restaurant = get_restaurant_for_user(db, user)
+    if len(set(item_ids)) != len(item_ids):
+        raise DomainError("Duplicate item IDs in the rejection request", status_code=422)
+    try:
+        order = db.scalar(select(Order).where(Order.id == order_id))
+        if order is None or order.batch_id != batch_id:
+            raise DomainError("Order not found", status_code=404)
+        batch = db.get(DeliveryBatch, batch_id)
+        if batch is None or batch.restaurant_id != restaurant.id:
+            raise DomainError("Batch not found", status_code=404)
+        if batch.status not in REJECTABLE_BATCH_STATUSES:
+            raise DomainError(
+                "Items can be rejected only before the batch is ready",
+                status_code=409,
+            )
+
+        slot = db.scalar(
+            select(Slot).where(Slot.id == order.slot_id).with_for_update()
+        )
+        order = db.scalar(
+            select(Order)
+            .options(selectinload(Order.items))
+            .where(Order.id == order_id)
+            .with_for_update()
+        )
+        items = db.scalars(
+            select(OrderItem)
+            .where(OrderItem.order_id == order_id)
+            .order_by(OrderItem.id)
+            .with_for_update()
+        ).all()
+        if slot is None or order is None:
+            raise DomainError("Order not found", status_code=404)
+
+        key_replay = (
+            db.scalar(
+                select(PaymentAttempt.id).where(
+                    PaymentAttempt.idempotency_key == idempotency_key
+                )
+            )
+            is not None
+        )
+        if not key_replay and (
+            order.payment_status != PaymentStatus.PAID
+            or order.status == OrderStatus.CANCELLED
+        ):
+            raise DomainError("Order is not eligible for item rejection", status_code=409)
+
+        item_by_id = {item.id: item for item in items}
+        for item_id in item_ids:
+            if item_id not in item_by_id:
+                raise DomainError("Rejected items must belong to this order", status_code=409)
+
+        if not key_replay:
+            already_refunded = succeeded_refunded_item_ids(db, order.id)
+            for item_id in item_ids:
+                if item_by_id[item_id].rejected_at is not None and item_id in already_refunded:
+                    raise DomainError(
+                        "Rejected items have already been refunded", status_code=409
+                    )
+
+        staged_at = now or datetime.now(UTC)
+        for item_id in item_ids:
+            item = item_by_id[item_id]
+            if item.rejected_at is None:
+                item.rejected_at = staged_at
+                item.rejection_reason = reason
+
+        all_rejected_item_ids = tuple(
+            sorted(item.id for item in items if item.rejected_at is not None)
+        )
+
+        original_payment = db.scalar(
+            select(PaymentAttempt).where(
+                PaymentAttempt.order_id == order.id,
+                PaymentAttempt.attempt_type == PaymentAttemptType.PAYMENT,
+                PaymentAttempt.status == PaymentAttemptStatus.SUCCEEDED,
+            )
+        )
+        if original_payment is None:
+            raise DomainError("Original successful payment is missing", status_code=409)
+
+        request = RejectedItemsRefundRequest(
+            order_id=order.id,
+            original_payment_attempt_id=original_payment.id,
+            restaurant_user_id=user.id,
+            rejected_item_ids=tuple(item_ids),
+            all_rejected_item_ids=all_rejected_item_ids,
+            idempotency_key=idempotency_key,
+        )
+        return refund_rejected_items(db, request=request, now=now)
     except Exception:
         db.rollback()
         raise
