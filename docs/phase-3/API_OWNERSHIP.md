@@ -83,7 +83,8 @@ payment history, and order cancellation/refund routes. Finalization, reward, tra
 routes remain **NOT IMPLEMENTED**. Failed/refunded/cancelled orders are excluded from Batch 3C;
 restaurant and operations consumers must rely on the committed batch membership, not payment
 history or slot-wide queries. The finalization workflow exists, but no student-facing finalization
-endpoint is defined; restaurant and operations APIs and pickup credential routes remain unimplemented.
+endpoint is defined; restaurant APIs are implemented (see below), while operations and pickup
+credential routes remain unimplemented.
 
 ## Restaurant APIs - Member 2
 
