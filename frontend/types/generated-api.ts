@@ -533,6 +533,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/restaurant/batches/{batch_id}/orders/{order_id}/items/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Order Items */
+        post: operations["reject_order_items_api_v1_restaurant_batches__batch_id__orders__order_id__items_reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -579,6 +596,8 @@ export interface components {
         };
         /** BatchOrderItemRead */
         BatchOrderItemRead: {
+            /** Id */
+            id: number;
             /** Menu Item Id */
             menu_item_id: number;
             /** Name */
@@ -589,6 +608,14 @@ export interface components {
             unit_price: string;
             /** Line Total */
             line_total: string;
+            /** Special Instructions */
+            special_instructions?: string | null;
+            /** Rejected At */
+            rejected_at?: string | null;
+            /** Rejection Reason */
+            rejection_reason?: string | null;
+            /** Refund Status */
+            refund_status?: string | null;
         };
         /** BatchOrderRead */
         BatchOrderRead: {
@@ -1020,6 +1047,13 @@ export interface components {
          * @enum {string}
          */
         RefundKind: "FULL" | "ITEM_PARTIAL";
+        /** RejectItemsRequest */
+        RejectItemsRequest: {
+            /** Item Ids */
+            item_ids: number[];
+            /** Reason */
+            reason: string;
+        };
         /** RestaurantOverviewRead */
         RestaurantOverviewRead: {
             restaurant: components["schemas"]["RestaurantSummaryRead"];
@@ -1172,10 +1206,6 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
         };
         /** WebSocketTicketResponse */
         WebSocketTicketResponse: {
@@ -2586,6 +2616,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    reject_order_items_api_v1_restaurant_batches__batch_id__orders__order_id__items_reject_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                batch_id: number;
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectItemsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Malformed submission */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Restaurant access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Batch or order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rejection or refund conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid rejection request or idempotency key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

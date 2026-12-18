@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import BatchStatus, OrderStatus, PaymentStatus, SlotStatus
 from app.schemas.common import ORMModel, TimestampedRead
@@ -71,11 +71,16 @@ class BatchSlotContextRead(BaseModel):
 
 
 class BatchOrderItemRead(BaseModel):
+    id: int
     menu_item_id: int
     name: str
     quantity: int
     unit_price: Decimal
     line_total: Decimal
+    special_instructions: str | None = None
+    rejected_at: datetime | None = None
+    rejection_reason: str | None = None
+    refund_status: str | None = None
 
 
 class BatchOrderRead(BaseModel):
@@ -110,3 +115,25 @@ class BatchDetailRead(TimestampedRead):
 
 class PreparationUpdateRequest(BaseModel):
     status: BatchStatus
+
+
+class RejectItemsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item_ids: list[int] = Field(min_length=1)
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("item_ids")
+    @classmethod
+    def item_ids_are_positive(cls, value: list[int]) -> list[int]:
+        if any(item_id <= 0 for item_id in value):
+            raise ValueError("Item IDs must be positive integers")
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def reason_has_content(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Rejection reason must not be blank")
+        return stripped

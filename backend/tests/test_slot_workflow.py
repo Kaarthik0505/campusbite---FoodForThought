@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -6,7 +6,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token
-from app.main import app
 from app.models.campus import Campus
 from app.models.enums import Role, SlotStatus
 from app.models.restaurant import Restaurant
@@ -155,12 +154,12 @@ def test_north_and_south_discovery_is_campus_isolated(client, db: Session) -> No
         creator_id=north_student.id,
         status=SlotStatus.OPEN,
         duration_minutes=45,
-        starts_at=datetime.now(timezone.utc),
-        expires_at=datetime.now(timezone.utc) + timedelta(minutes=45),
+        starts_at=datetime.now(UTC),
+        expires_at=datetime.now(UTC) + timedelta(minutes=45),
     )
     db.add(north_slot)
     db.flush()
-    db.add(SlotParticipant(slot_id=north_slot.id, user_id=north_student.id, joined_at=datetime.now(timezone.utc)))
+    db.add(SlotParticipant(slot_id=north_slot.id, user_id=north_student.id, joined_at=datetime.now(UTC)))
     db.commit()
 
     north_response = request_as(client, "GET", "/api/v1/slots", north_student)
@@ -202,12 +201,12 @@ def test_join_leave_duplicate_and_cross_campus(client, db: Session, monkeypatch)
         creator_id=creator.id,
         status=SlotStatus.OPEN,
         duration_minutes=45,
-        starts_at=datetime.now(timezone.utc),
-        expires_at=datetime.now(timezone.utc) + timedelta(minutes=45),
+        starts_at=datetime.now(UTC),
+        expires_at=datetime.now(UTC) + timedelta(minutes=45),
     )
     db.add(slot)
     db.flush()
-    db.add(SlotParticipant(slot_id=slot.id, user_id=creator.id, joined_at=datetime.now(timezone.utc)))
+    db.add(SlotParticipant(slot_id=slot.id, user_id=creator.id, joined_at=datetime.now(UTC)))
     db.commit()
 
     join = request_as(client, "POST", f"/api/v1/slots/{slot.id}/join", joiner)
@@ -241,7 +240,7 @@ def test_expired_slot_cannot_join_or_leave(client, db: Session) -> None:
     restaurant = create_restaurant(db, campus, "Campus Kitchen")
     creator = create_student(db, "creator@example.test", campus)
     joiner = create_student(db, "joiner@example.test", campus)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     slot = Slot(
         campus_id=campus.id,
         restaurant_id=restaurant.id,
@@ -273,7 +272,7 @@ def test_slot_reminder_is_created_once_for_active_participant(client, db: Sessio
     campus = create_campus(db, "NORTH")
     restaurant = create_restaurant(db, campus, "Campus Kitchen")
     participant = create_student(db, "participant@example.test", campus)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     slot = Slot(
         campus_id=campus.id,
         restaurant_id=restaurant.id,

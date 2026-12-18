@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -93,7 +93,7 @@ def create_menu_item(db: Session, restaurant: Restaurant, name: str, price: str)
 def create_slot(
     db: Session, campus: Campus, restaurant: Restaurant, creator: User
 ) -> Slot:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     slot = Slot(
         campus_id=campus.id,
         restaurant_id=restaurant.id,
@@ -150,7 +150,7 @@ def create_order(
             idempotency_key=uuid4(),
             request_fingerprint="0" * 64,
             simulation_reference=f"sim_{uuid4().hex}",
-            completed_at=datetime.now(timezone.utc),
+            completed_at=datetime.now(UTC),
         )
     )
     db.commit()

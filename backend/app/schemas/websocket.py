@@ -1,11 +1,11 @@
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class EventType(str, Enum):
+class EventType(StrEnum):
     SLOT_CREATED = "slot.created"
     SLOT_UPDATED = "slot.updated"
     SLOT_PARTICIPANT_JOINED = "slot.participant_joined"
@@ -23,6 +23,7 @@ class EventType(str, Enum):
     DELIVERY_ARRIVED = "delivery.arrived"
     PICKUP_AVAILABLE = "pickup.available"
     PICKUP_COMPLETED = "pickup.completed"
+    ORDER_ITEM_REJECTED = "order.item_rejected"
 
 
 class EventEnvelope(BaseModel):
@@ -35,12 +36,12 @@ class EventEnvelope(BaseModel):
     payload: dict[str, object]
 
 
-class SubscriptionAction(str, Enum):
+class SubscriptionAction(StrEnum):
     SUBSCRIBE = "subscribe"
     UNSUBSCRIBE = "unsubscribe"
 
 
-class SubscriptionScope(str, Enum):
+class SubscriptionScope(StrEnum):
     ROLE = "role"
     CAMPUS = "campus"
     RESTAURANT = "restaurant"

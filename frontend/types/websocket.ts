@@ -18,6 +18,7 @@ export const eventTypes = [
   'delivery.arrived',
   'pickup.available',
   'pickup.completed',
+  'order.item_rejected',
 ] as const
 
 export const eventEnvelopeSchema = z.object({

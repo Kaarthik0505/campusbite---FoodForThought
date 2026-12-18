@@ -1,6 +1,5 @@
 from decimal import Decimal
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token

@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, Query, status
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_role
@@ -16,6 +18,7 @@ from app.schemas.restaurant import (
     BatchSlotContextRead,
     PreparationItemRead,
     PreparationUpdateRequest,
+    RejectItemsRequest,
     RestaurantOverviewRead,
     RestaurantSummaryRead,
 )
@@ -23,13 +26,19 @@ from app.schemas.websocket import EventType
 from app.services.restaurant_batch_service import (
     accept_batch,
     get_batch_detail,
+    item_refund_statuses,
     list_batches,
     load_batch_orders,
     mark_preparing,
     mark_ready,
+    reject_items,
     restaurant_overview,
 )
-from app.websocket.events import batch_event_payload, publish_batch_event
+from app.websocket.events import (
+    batch_event_payload,
+    publish_batch_event,
+    publish_order_rejected_event,
+)
 
 router = APIRouter()
 
@@ -57,20 +66,28 @@ def _queue_item(
 
 def _detail_response(db: Session, batch: DeliveryBatch) -> BatchDetailRead:
     orders = load_batch_orders(db, batch)
+    refund_statuses = item_refund_statuses(db, [order.id for order in orders])
     preparation: dict[int, PreparationItemRead] = {}
     order_reads: list[BatchOrderRead] = []
     for order in orders:
         item_reads = [
             BatchOrderItemRead(
+                id=item.id,
                 menu_item_id=item.menu_item_id,
                 name=item.menu_item_name,
                 quantity=item.quantity,
                 unit_price=item.unit_price,
                 line_total=item.line_total,
+                special_instructions=item.special_instructions,
+                rejected_at=item.rejected_at,
+                rejection_reason=item.rejection_reason,
+                refund_status=refund_statuses.get(item.id),
             )
             for item in order.items
         ]
         for item in order.items:
+            if item.rejected_at is not None:
+                continue
             current = preparation.get(item.menu_item_id)
             if current is None:
                 preparation[item.menu_item_id] = PreparationItemRead(
@@ -226,3 +243,48 @@ async def ready(
     await publish_batch_event(batch, EventType.BATCH_READY, payload)
     await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
     return _detail_after_action(db, batch.id, user)
+
+
+@router.post(
+    "/batches/{batch_id}/orders/{order_id}/items/reject",
+    response_model=BatchDetailRead,
+    status_code=status.HTTP_200_OK,
+    responses={
+        400: {"description": "Malformed submission"},
+        403: {"description": "Restaurant access required"},
+        404: {"description": "Batch or order not found"},
+        409: {"description": "Rejection or refund conflict"},
+        422: {"description": "Invalid rejection request or idempotency key"},
+    },
+)
+async def reject_order_items(
+    batch_id: int,
+    order_id: int,
+    body: RejectItemsRequest,
+    idempotency_key: UUID = Header(alias="Idempotency-Key"),
+    user: User = Depends(restaurant_user),
+    db: Session = Depends(get_db),
+) -> BatchDetailRead:
+    action = reject_items(
+        db,
+        user,
+        batch_id,
+        order_id,
+        item_ids=body.item_ids,
+        reason=body.reason,
+        idempotency_key=idempotency_key,
+    )
+    order = action.order
+    payload: dict[str, object] = {
+        "order_id": order.id,
+        "batch_id": batch_id,
+        "restaurant_id": order.restaurant_id,
+        "campus_id": order.campus_id,
+        "rejected_item_ids": list(body.item_ids),
+        "order_status": order.status.value,
+        "payment_status": order.payment_status.value,
+        "refund_kind": action.refund_kind.value,
+        "refund_status": action.attempt.status.value,
+    }
+    await publish_order_rejected_event(order, EventType.ORDER_ITEM_REJECTED, payload)
+    return _detail_after_action(db, batch_id, user)
