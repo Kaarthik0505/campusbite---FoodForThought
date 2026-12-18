@@ -1,5 +1,5 @@
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -26,8 +26,12 @@ def verify_pickup(
         raise DomainError("Order not found", status_code=404)
     if order.status != OrderStatus.ARRIVED:
         raise DomainError("Order has not arrived at the pickup point", status_code=409)
+    if order.batch_id is None:
+        raise DomainError("Order is not a member of a finalized batch", status_code=409)
     batch = db.scalar(
-        select(DeliveryBatch).where(DeliveryBatch.slot_id == order.slot_id).with_for_update()
+        select(DeliveryBatch)
+        .where(DeliveryBatch.id == order.batch_id)
+        .with_for_update()
     )
     if batch is None or batch.status != BatchStatus.ARRIVED:
         raise DomainError("Delivery batch has not arrived at the pickup point", status_code=409)
@@ -45,7 +49,7 @@ def verify_pickup(
         raise DomainError("Pickup credential does not match this order", status_code=403)
 
     record.is_collected = True
-    record.collected_at = datetime.now(timezone.utc)
+    record.collected_at = datetime.now(UTC)
     record.verified_by_id = verified_by_id
     order.status = OrderStatus.COLLECTED
     db.commit()

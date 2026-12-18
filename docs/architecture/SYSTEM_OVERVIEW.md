@@ -55,8 +55,9 @@ in broad room events.
 - `app/db`: engine/session and development seed.
 - `app/websocket`: process-local single-use ticket store and connection/room manager.
 
-Feature REST routes remain unimplemented; only Phase 1 auth/health and Phase 2 WebSocket ticket
-transport are implemented.
+Student restaurant/menu, slot, individual order, simulated payment/history, and cancellation/refund
+REST routes are implemented. Batch finalization/permanent membership, restaurant operations,
+delivery, reward, and pickup feature routes remain unimplemented.
 
 ## Slot and order lifecycles
 
@@ -92,19 +93,21 @@ stateDiagram-v2
   ARRIVED --> COMPLETED: pickup verification completes batch
 ```
 
-These are logical Phase 3 transitions, not implemented feature endpoints. Cancellation is disabled
-after slot closure. There is no fixed participant limit. Send a slot reminder during the final
-5–10 minutes; exact timing/channel and delivery mechanism remain pending. Paid-order refund mechanics,
-payment failure representation, and the behavior of a slot with no eligible orders are pending
-technical decisions. Member 1 publishes `batch.created` only after committed permanent membership
-and restaurant-visible submission. The batch lifecycle is documented in the authoritative
+The order payment and active-slot cancellation/refund transitions are implemented through a
+backend-controlled simulator; the batch lifecycle and delivery transitions remain documented but
+unimplemented. Cancellation and payment retry are disabled after slot closure. There is no fixed
+participant limit. The scheduler sends a private in-app slot reminder during the final 10-minute
+window. Member 1 publishes `batch.created` only after committed permanent membership and
+restaurant-visible submission. The batch lifecycle is documented in the authoritative
 [Business Rules](../phase-3/BUSINESS_RULES.md).
 
 ## Monetary invariants
 
 Currency is represented with PostgreSQL `Numeric(10, 2)` and Python `Decimal`. Each order remains
 individual and includes applicable item, full delivery, and platform fees. Delivery charges are not
-shared between orders, and there are no group-order discounts or promotional subsidies. Only
-successfully paid eligible orders at slot closure are permanently linked to the resulting batch.
-The current schema does not yet represent permanent batch membership or platform-fee composition;
-see the [shared implementation contract](../phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).
+shared between orders, and there are no group-order discounts or promotional subsidies. Batch 3A
+implements server-side order pricing and snapshots; Batch 3B records attempts and full refunds
+independently per order. Batch 3C persists exact membership for successfully paid, non-cancelled
+orders at slot closure. The repository migration head is `h7b3c9d1e4f6`; this does not assert the
+shared development database revision. See the
+[shared implementation contract](../phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).

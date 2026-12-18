@@ -2,95 +2,92 @@
 
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
-import { useAuthStore } from '@/store/useAuthStore'
-import { LoadingState } from '@/components/common/LoadingState'
-import { ErrorState } from '@/components/common/ErrorState'
 import { EmptyState } from '@/components/common/EmptyState'
-import { ApiError } from '@/services/api/client'
-import { studentApi, studentQueryKeys } from '@/services/api/student'
-import { WorkspaceShell } from '@/components/common/WorkspaceShell'
-import type { Role, OrderList } from '@/types/api'
+import { ErrorState } from '@/components/common/ErrorState'
+import { LoadingState } from '@/components/common/LoadingState'
+import { orderQueryKeys, ordersApi } from '@/services/api/client'
+import { useAuthStore } from '@/store/useAuthStore'
 
-export default function OrdersPage() {
+const currency = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 2,
+})
+
+export default function StudentOrdersPage() {
   const accessToken = useAuthStore((state) => state.accessToken)
   const user = useAuthStore((state) => state.user)
-
-  const query = useQuery({
-    queryKey: studentQueryKeys.myOrders,
-    queryFn: () => studentApi.listMyOrders(accessToken as string),
-    enabled: Boolean(accessToken),
+  const userId = user?.id ?? null
+  const ordersQuery = useQuery({
+    queryKey: orderQueryKeys.list(userId),
+    queryFn: () => ordersApi.list(accessToken ?? '', { limit: 50 }),
+    enabled: Boolean(accessToken && user?.role === 'STUDENT'),
   })
 
-  const error = query.error
-  const errorMessage =
-    error instanceof ApiError && typeof error.detail === 'string'
-      ? error.detail
-      : error
-        ? 'Unable to load orders.'
-        : null
+  if (ordersQuery.isLoading) return <LoadingState label="Loading your orders..." />
+  if (ordersQuery.isError) {
+    return (
+      <div className="space-y-4">
+        <ErrorState message="We couldn't load your orders. Please try again." />
+        <button
+          className="rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold"
+          onClick={() => void ordersQuery.refetch()}
+          type="button"
+        >
+          Try again
+        </button>
+      </div>
+    )
+  }
 
-  if (errorMessage) return <ErrorState message={errorMessage} />
-  if (query.isLoading || !query.data)
-    return <LoadingState label="Loading orders…" />
-
-  const orders: OrderList[] = query.data
+  const orders = ordersQuery.data ?? []
 
   return (
-    <WorkspaceShell role={user?.role as Role}>
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-primary">Student workspace</p>
-            <h1 className="mt-1 text-3xl font-bold tracking-tight">My orders</h1>
-            <p className="mt-2 text-sm leading-6 text-muted">
-              View your individual orders and their status.
-            </p>
-          </div>
-          <Link
-            className="inline-flex items-center gap-2 rounded-lg border border-border bg-primary text-primary-foreground px-4 py-2 text-sm font-medium hover:bg-primary/90"
-            href="/student/orders/new"
-          >
-            Place new order
-          </Link>
+    <div className="space-y-7">
+      <section>
+        <p className="text-sm font-semibold text-[#d66d35]">YOUR FOOD, YOUR ORDER</p>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight">My orders</h1>
+        <p className="mt-2 text-sm text-muted">
+          Each order and its item choices remain individually attributable to you.
+        </p>
+      </section>
+      {orders.length === 0 ? (
+        <EmptyState
+          title="No orders yet"
+          description="Join an open campus slot and choose items from its restaurant."
+        />
+      ) : (
+        <div className="grid gap-4">
+          {orders.map((order) => (
+            <Link
+              className="rounded-2xl border border-border bg-card p-5 transition hover:border-primary/40"
+              href={`/student/orders/${order.id}`}
+              key={order.id}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-bold">Order #{order.id}</h2>
+                  <p className="mt-1 text-sm text-muted">
+                    {order.items.length} item{order.items.length === 1 ? '' : 's'} ·{' '}
+                    {new Date(order.created_at).toLocaleString()}
+                  </p>
+                </div>
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-primary">
+                  {order.status.replaceAll('_', ' ')}
+                </span>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="text-muted">
+                  Payment: {order.payment_status.replaceAll('_', ' ')}
+                </span>
+                <span className="font-bold">
+                  {currency.format(Number(order.total_amount))}
+                </span>
+              </div>
+            </Link>
+          ))}
         </div>
-
-        <section>
-          <h2 className="text-lg font-semibold">Orders</h2>
-          {orders.length === 0 ? (
-            <EmptyState
-              title="No orders yet"
-              description="Place your first order from a restaurant on your campus."
-              action={
-                <Link
-                  className="inline-flex items-center gap-2 rounded-lg border border-border bg-primary text-primary-foreground px-4 py-2 text-sm font-medium hover:bg-primary/90"
-                  href="/student/orders/new"
-                >
-                  Place new order
-                </Link>
-              }
-            />
-          ) : (
-            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {orders.map((order: OrderList) => (
-                <li
-                  key={order.id}
-                  className="rounded-xl border border-border bg-card p-4"
-                >
-                  <Link className="block" href={`/student/orders/${order.id}`}>
-                    <h3 className="font-semibold">Order {order.id}</h3>
-                    <p className="text-sm text-muted">
-                      Status: {order.status} &bull; Payment: {order.payment_status}
-                    </p>
-                    <p className="mt-1 text-sm font-medium">
-                      Total: {order.total_amount}
-                    </p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-    </WorkspaceShell>
+      )}
+    </div>
   )
 }

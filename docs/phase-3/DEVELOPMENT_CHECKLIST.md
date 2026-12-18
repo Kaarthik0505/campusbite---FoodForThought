@@ -11,8 +11,8 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 - [ ] Read API, database, and WebSocket ownership plans.
 - [ ] Read the shared implementation contract; proceed with feature-owned work while respecting
       pending decisions and coordinating shared files.
-- [ ] Use `develop` as integration and `main` as stable; create `feature/student-app`,
-      `feature/restaurant-dashboard`, or `feature/operations-dashboard` from latest `develop`.
+- [ ] Use `main` as the sole integration branch. Do not create or use `develop`; base feature work
+      on the agreed current `main` baseline.
 - [ ] Copy `.env.example` to a local `.env`; keep secrets local and development-only.
 - [ ] Validate Compose configuration and confirm all ports are loopback-bound.
 - [ ] Apply migrations to the local development database.
@@ -23,20 +23,21 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 ## Member 1 - student application
 
 - [ ] Reuse existing login, `/auth/me`, role guard, auth store, and shared workspace shell.
-- [ ] Build campus-scoped restaurant discovery and active menu-item listing.
+- [x] Build platform-wide restaurant discovery and active menu-item listing.
 - [ ] Do not invent menu categories; use a flat menu or obtain an approved schema change.
-- [ ] Build slot discovery/create/join and show the actual 30-60 minute expiry.
+- [x] Build slot discovery/create/join and show the actual 30-60 minute expiry.
 - [ ] Enforce no fixed participant limit; do not add a capacity field or cap.
-- [ ] Implement the reminder during the final 5–10 minutes; exact timing/channel remains pending.
-- [ ] Implement participant leave and order cancellation only while the slot is active.
+- [x] Implement the in-app reminder during the final 5–10 minutes using the managed scheduler and outbox.
+- [x] Implement participant leave only while the slot is active.
+- [x] Implement active-slot unpaid cancellation and paid cancellation only after a full simulated refund.
 - [ ] Extend the cart only for item selection/quantity; keep prices and fee calculations on the backend.
 - [ ] Create and display the student's individual order and server-priced item details.
-- [ ] Allow immediate simulated payment after order placement; each student pays their full individual
+- [x] Allow immediate simulated payment after order placement; each student pays their full individual
       item, delivery, and platform fees.
 - [ ] Exclude failed, pending, unpaid, and cancelled orders at slot closure.
 - [ ] Own slot-close finalization, permanent order membership, reward eligibility/integration, and
       post-commit `batch.created`.
-- [ ] Coordinate full per-order fee composition, payment failure representation, and paid-order
+- [x] Coordinate full per-order fee composition, payment failure representation, and paid-order
       refund mechanics; do not split the delivery fee or invent pending details.
 - [ ] Calculate reward eligibility from finalized paid eligible orders; do not implement pending
       reward tiers/values/redemption/credit timing.
@@ -92,14 +93,16 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 - [ ] Use existing models and services unless a documented gap requires a change.
 - [ ] Get agreement before changing a shared model or schema.
 - [ ] Add a coordinated persistent batch-to-order membership relation before any feature relies on finalized membership.
-- [ ] Coordinate order amount/payment persistence for full individual item, delivery, and platform
-      fees; the current model encodes the prior delivery-share formula.
+- [x] Add forward-only order pricing and payment-attempt migrations; preserve existing order totals
+      and snapshots. Add globally bound payment idempotency fingerprints and guarded history
+      downgrade. Repository head is `f5a1d9e7c432`; the development database remains at
+      `b7d5f3a2c841` and has not been migrated.
 - [ ] Agree the future reward persistence/interface before any coin credit is implemented; values
       and credit timing remain pending.
 - [ ] Assign one migration author and avoid editing applied revisions.
 - [ ] Review constraints, backfill, upgrade, downgrade, and re-upgrade behavior.
-- [ ] Test migrations and PostgreSQL-specific behavior in a disposable database/schema.
-- [ ] Run `alembic check` and PostgreSQL tests.
+- [x] Test migrations and PostgreSQL-specific behavior in a disposable database/schema.
+- [x] Run `alembic check` and PostgreSQL tests.
 - [ ] Preserve individual orders, items, payment state, assignment, and pickup records.
 
 ## WebSocket integration
@@ -114,15 +117,23 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 
 ## Final system testing
 
-- [ ] Run the complete backend suite against PostgreSQL 16.
+- [x] Run the complete backend suite against PostgreSQL 16.
 - [ ] Test the student-to-restaurant-to-operations-to-pickup workflow end to end.
 - [ ] Test concurrent slot membership/finalization and invalid status transitions.
 - [ ] Test full individual Decimal amounts with no delivery-fee splitting or reduction.
 - [ ] Test reward eligibility against paid eligible batch membership without assuming pending values.
 - [ ] Test individual pickup credentials and duplicate collection rejection.
-- [ ] Run frontend lint, `npx tsc --noEmit`, and production build.
-- [ ] Run `docker compose config` and build/start the agreed stack.
+- [x] Run frontend lint, `npx tsc --noEmit`, and production build.
+- [x] Run `docker compose config`.
+- [ ] Build/start the agreed Compose stack and verify live browser workflows.
 - [ ] Check all service ports remain bound to `127.0.0.1`.
 - [ ] Review OpenAPI, generated TypeScript, docs, changed files, and migration rollback.
 - [ ] Confirm no feature route is described as implemented before it is merged and tested.
 - [ ] Prepare a demonstration and list any remaining limitations or team decisions.
+
+## Member 1 Batch 1/2 acceptance record
+
+Automated PostgreSQL tests, live single-account browser observations, and multi-account acceptance
+are separate evidence. See [Integration and testing](INTEGRATION_AND_TESTING.md) for the dated
+verification snapshot and the live scenarios that remain unverified. Do not treat the checked
+implementation items above as full multi-account browser acceptance.

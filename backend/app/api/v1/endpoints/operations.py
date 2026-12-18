@@ -7,6 +7,7 @@ from app.db.session import get_db
 from app.models.batch import DeliveryBatch
 from app.models.delivery import DeliveryAssignment
 from app.models.enums import AssignmentStatus, BatchStatus, Role
+from app.models.order import Order
 from app.models.user import User
 from app.schemas.delivery import DeliveryAssignmentRead
 from app.schemas.operations import (
@@ -18,6 +19,7 @@ from app.schemas.operations import (
     OperationsPickupVerifyRequest,
 )
 from app.schemas.pickup import PickupRecordRead
+from app.schemas.websocket import EventType
 from app.services.operations_service import (
     _batch_detail_read,
     _batch_read,
@@ -29,6 +31,11 @@ from app.services.operations_service import (
     operations_overview,
     update_assignment_status,
     verify_pickup_for_operations,
+)
+from app.websocket.events import (
+    delivery_event_payload,
+    publish_operations_event,
+    publish_order_event,
 )
 
 router = APIRouter()
@@ -80,7 +87,7 @@ def batch_detail(
     response_model=DeliveryAssignmentRead,
     status_code=status.HTTP_201_CREATED,
 )
-def create_assignment(
+async def create_assignment(
     batch_id: int,
     body: DeliveryAssignmentCreate,
     user: User = Depends(operations_user),
@@ -92,6 +99,13 @@ def create_assignment(
         partner_name=body.partner_name,
         partner_phone=body.partner_phone,
     )
+    batch = db.get(DeliveryBatch, batch_id)
+    if batch is not None:
+        await publish_operations_event(
+            batch,
+            EventType.DELIVERY_ASSIGNED,
+            delivery_event_payload(batch, assignment),
+        )
     return DeliveryAssignmentRead.model_validate(assignment)
 
 
@@ -99,7 +113,7 @@ def create_assignment(
     "/batches/{batch_id}/assignment/status",
     response_model=DeliveryAssignmentRead,
 )
-def update_assignment_status_endpoint(
+async def update_assignment_status_endpoint(
     batch_id: int,
     body: AssignmentStatusUpdate,
     user: User = Depends(operations_user),
@@ -108,6 +122,18 @@ def update_assignment_status_endpoint(
     assignment = update_assignment_status(
         db, batch_id=batch_id, status=body.status
     )
+    batch = db.get(DeliveryBatch, batch_id)
+    if batch is not None:
+        event_type = {
+            AssignmentStatus.PICKED_UP: EventType.DELIVERY_DISPATCHED,
+            AssignmentStatus.IN_TRANSIT: EventType.DELIVERY_DISPATCHED,
+            AssignmentStatus.ARRIVED: EventType.DELIVERY_ARRIVED,
+        }.get(assignment.status, EventType.DELIVERY_ASSIGNED)
+        await publish_operations_event(
+            batch,
+            event_type,
+            delivery_event_payload(batch, assignment),
+        )
     return DeliveryAssignmentRead.model_validate(assignment)
 
 
@@ -115,12 +141,17 @@ def update_assignment_status_endpoint(
     "/batches/{batch_id}/dispatch",
     response_model=OperationsBatchDetailRead,
 )
-def dispatch(
+async def dispatch(
     batch_id: int,
     user: User = Depends(operations_user),
     db: Session = Depends(get_db),
 ) -> OperationsBatchDetailRead:
     batch = dispatch_batch(db, batch_id=batch_id)
+    await publish_operations_event(
+        batch,
+        EventType.DELIVERY_DISPATCHED,
+        delivery_event_payload(batch, batch.assignment),
+    )
     return _batch_detail_read(batch)
 
 
@@ -128,12 +159,17 @@ def dispatch(
     "/batches/{batch_id}/arrival",
     response_model=OperationsBatchDetailRead,
 )
-def arrival(
+async def arrival(
     batch_id: int,
     user: User = Depends(operations_user),
     db: Session = Depends(get_db),
 ) -> OperationsBatchDetailRead:
     batch = arrival_batch(db, batch_id=batch_id)
+    await publish_operations_event(
+        batch,
+        EventType.DELIVERY_ARRIVED,
+        delivery_event_payload(batch, batch.assignment),
+    )
     return _batch_detail_read(batch)
 
 
@@ -141,7 +177,7 @@ def arrival(
     "/orders/{order_id}/pickup/verify",
     response_model=PickupRecordRead,
 )
-def verify_pickup_endpoint(
+async def verify_pickup_endpoint(
     order_id: int,
     body: OperationsPickupVerifyRequest | None = None,
     user: User = Depends(operations_user),
@@ -158,4 +194,15 @@ def verify_pickup_endpoint(
         qr_token=body.qr_token,
         verified_by_id=user.id,
     )
+    order = db.get(Order, order_id)
+    if order is not None:
+        await publish_order_event(
+            order,
+            EventType.PICKUP_COMPLETED,
+            {
+                "order_id": order.id,
+                "batch_id": order.batch_id,
+                "status": order.status.value,
+            },
+        )
     return PickupRecordRead.model_validate(record)

@@ -23,7 +23,7 @@ class OperationsBatchRead(TimestampedRead):
     campus_id: int
     restaurant_id: int
     status: BatchStatus
-    total_delivery_charge: Decimal
+    total_delivery_charge: Decimal | None
     finalized_at: datetime | None
 
 
@@ -33,7 +33,7 @@ class OperationsBatchDetailRead(TimestampedRead):
     campus_id: int
     restaurant_id: int
     status: BatchStatus
-    total_delivery_charge: Decimal
+    total_delivery_charge: Decimal | None
     finalized_at: datetime | None
     assignment_id: int | None
     assignment_status: AssignmentStatus | None

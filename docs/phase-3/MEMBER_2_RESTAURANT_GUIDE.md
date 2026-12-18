@@ -1,20 +1,16 @@
 # Member 2: restaurant dashboard guide
 
-> **Status: implemented (pre-dates the finalized Business Rules).** The restaurant overview, batch
-> queue, batch detail, accept/reject, preparation, and ready flows described below are implemented.
-> Known gaps against the [Business Rules](BUSINESS_RULES.md): `accept` also allows `CREATED`, a
-> `reject` action exists and maps to `CANCELLED`, and batches are not yet based on persisted
-> permanent membership or transitioned to `SUBMITTED`. Decisions taken in the absence of a
-> team agreement: queue items may be `CREATED` or `SUBMITTED`; rejection maps to `CANCELLED` and
-> cancels the batch's orders; rejection reasons are accepted but not persisted (no column exists);
-> preparation is a single `PREPARING` transition (no finer-grained model); restaurant events
+> **Status: implemented.** The restaurant overview, submitted-batch queue, batch detail,
+> acknowledgement, preparation, and ready flows described below are implemented and aligned with the
+> [Business Rules](BUSINESS_RULES.md): only `SUBMITTED` batches appear in the queue and can be
+> acknowledged; restaurants cannot reject finalized batches (no reject action exists); batch details
+> and preparation quantities come only from persisted `orders.batch_id` membership. Preparation is a
+> single `PREPARING` transition (no finer-grained model); restaurant events
 > (`restaurant.batch_accepted`, `restaurant.preparation_updated`, `batch.ready`, plus `batch.updated`)
-> are published to the `batch`, `restaurant`, and `campus` rooms after commit. Open items still
-> pending team agreement: who transitions `CREATED` to `SUBMITTED`, refund handling on rejection,
-> and persisting rejection reasons.
+> are published to the `batch`, `restaurant`, and `campus` rooms after commit.
 
-Member 2 owns the restaurant-side batch queue and preparation workflow. All work described here is
-proposed Phase 3 work and is **NOT IMPLEMENTED** unless called out as existing.
+Member 2 owns the restaurant-side batch queue and preparation workflow. The Batch 3C shared backend
+now provides submitted batches and immutable `orders.batch_id` membership.
 The [Business Rules](BUSINESS_RULES.md) are authoritative: a restaurant acknowledges valid submitted
 batches and cannot reject finalized batches.
 The [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) defines finalized member
@@ -28,8 +24,18 @@ queries, `batch.created`, and the `READY`-to-operations handoff.
   `OrderItem`, `MenuItem`, and their relationships exist.
 - `BatchStatus` includes `CREATED`, `SUBMITTED`, `ACCEPTED`, `PREPARING`, `READY`, `ASSIGNED`,
   `DISPATCHED`, `ARRIVED`, `COMPLETED`, and `CANCELLED`.
-- `finalize_batch` currently uses the former shared-delivery-fee calculation; no route exposes batch
-  data. That pricing behavior is not the finalized Phase 3 rule.
+- Batch 3A implements server-priced individual orders, Batch 3B adds payment attempt history, and
+  Batch 3C persists finalized membership through nullable `orders.batch_id`. The repository
+  migration head is `h7b3c9d1e4f6`; the shared development database revision is not asserted here.
+  Member 2 must query only `orders.batch_id` members.
+- Batch 3B records individual simulated payment/refund attempts. Only non-cancelled orders with
+  `payment_status=PAID` are eligible for finalization; pending/failed attempts, refunded orders, and
+  cancelled orders are not. Member 2 does not initiate or modify payment attempts.
+- Payment/refund attempt history is append-only. Idempotency keys and fingerprints are managed by
+  Member 1's API; Member 2 must not read or modify keys, fingerprints, or attempt outcomes. A paid,
+  non-cancelled order is eligible only after its successful payment; refunded/cancelled orders are
+  excluded. New keys are globally unique; pre-existing scoped duplicate keys remain preserved for
+  Member 1's exact legacy replay and are not an operations concern.
 - No restaurant dashboard, batch API, acknowledgement API, menu management API, or preparation API
   exists. No restaurant rejection workflow is part of the business rules.
 
@@ -59,13 +65,14 @@ invent analytics metrics that are not backed by data.
 
 ### C. Batch detail and preparation quantities
 
-Batch detail can use the existing relationships:
+Batch detail uses the persisted order membership:
 
-`DeliveryBatch -> Slot -> Orders -> OrderItems -> MenuItem`
+`DeliveryBatch -> Orders (orders.batch_id) -> OrderItems -> MenuItem`
 
 Aggregate `OrderItem.quantity` by menu item for kitchen preparation, while preserving the original
-order identities and per-order item details when appropriate. `OrderItem.unit_price` is the stored
-price snapshot; do not silently reprice an existing order from a current menu price.
+order identities and per-order item details when appropriate. `OrderItem` name and price fields are
+immutable snapshots; do not silently reprice or rename an existing order item from the current menu.
+Never use every order sharing the batch's slot as the batch membership.
 
 There is no restaurant/menu category model and no `OrderRead` item list schema. Build the batch
 response schema explicitly and agree what student details are visible. A restaurant needs
@@ -80,8 +87,8 @@ The restaurant workflow has acknowledgement, preparation update, and ready actio
   finalization transaction commits.
 - Acknowledge only a batch assigned to this restaurant and in `SUBMITTED`. Acknowledgement is not
   a discretionary approval.
-- Query only the permanent order membership recorded for the batch. Never infer membership by
-  selecting every order with the batch's `slot_id`.
+- Query only the permanent `orders.batch_id` membership recorded for the batch. Never infer
+  membership by selecting every order with the batch's `slot_id`.
 - The existing lifecycle has `ACCEPTED`, `PREPARING`, and `READY`; there is no finer-grained
   preparation-progress model. Keep the first implementation to supported states unless the team
   approves more.
@@ -176,9 +183,10 @@ and ownership behavior.
 
 - Member 1 owns discovery and order creation. Agree with Member 1 what order and student data the
   restaurant can see.
-- Member 1 owns immediate individual payment, slot-close finalization, permanent membership,
-  reward eligibility/integration, and `batch.created`; fee composition and payment/refund persistence
-  have pending technical details in the shared contract.
+- Member 1 owns Batch 3A individual orders, Batch 3B payment/cancellation, and Batch 3C slot-close
+  finalization, permanent membership, reward eligibility/integration, and `batch.created`. Orders
+  contain their full per-order restaurant delivery fee and configured platform fee; do not allocate
+  `DeliveryBatch.total_delivery_charge` across members.
 - Member 3 may assign only after `READY`; this is readiness at the restaurant, not campus arrival.
 - Coordinate all enum, model, schema, API router, and WebSocket contract changes with affected
   owners and the technical lead.
@@ -194,9 +202,8 @@ and ownership behavior.
 
 ## 9. Branch, shared files, and known corrections
 
-Work on `feature/restaurant-dashboard`, based on latest `develop`; `develop` is the integration
-branch and `main` is stable. If `develop` does not exist, ask the project lead to establish it from
-the selected stable baseline before branching. Member 2 owns the restaurant dashboard route group
+Work on the team-approved restaurant feature branch based on `main`; `main` is the sole integration
+branch. Do not create or use `develop`. Member 2 owns the restaurant dashboard route group
 and restaurant endpoint/service modules: batch list/detail, acknowledgement, preparation, and READY.
 Consume Member 1's `batch.created`; publish restaurant acknowledgement/preparation/readiness events
 after commit. Reuse the existing `api/client.ts`, auth store, `RoleGuard`, common workspace

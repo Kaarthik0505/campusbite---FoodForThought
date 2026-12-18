@@ -22,16 +22,22 @@ export function useCampusBiteWebSocket(
   subscribe: (subscription: SubscriptionMessage) => void
 } {
   const accessToken = useAuthStore((state) => state.accessToken)
+  const userId = useAuthStore((state) => state.user?.id)
   const [status, setStatus] = useState<SocketStatus>('disconnected')
   const socketRef = useRef<WebSocket | null>(null)
   const callbackRef = useRef(onEvent)
   const subscriptionsRef = useRef<SubscriptionMessage[]>([])
+  const seenEventIdsRef = useRef(new Set<string>())
+  const seenEventOrderRef = useRef<string[]>([])
 
   useEffect(() => {
     callbackRef.current = onEvent
   }, [onEvent])
 
   useEffect(() => {
+    subscriptionsRef.current = []
+    seenEventIdsRef.current.clear()
+    seenEventOrderRef.current = []
     if (!accessToken) {
       return
     }
@@ -60,7 +66,15 @@ export function useCampusBiteWebSocket(
           try {
             const parsed: unknown = JSON.parse(String(message.data))
             const event = eventEnvelopeSchema.safeParse(parsed)
-            if (event.success) callbackRef.current(event.data)
+            if (event.success && !seenEventIdsRef.current.has(event.data.event_id)) {
+              seenEventIdsRef.current.add(event.data.event_id)
+              seenEventOrderRef.current.push(event.data.event_id)
+              if (seenEventOrderRef.current.length > 256) {
+                const oldestEventId = seenEventOrderRef.current.shift()
+                if (oldestEventId) seenEventIdsRef.current.delete(oldestEventId)
+              }
+              callbackRef.current(event.data)
+            }
           } catch {
             setStatus('error')
           }
@@ -89,17 +103,15 @@ export function useCampusBiteWebSocket(
       socket?.close()
       socketRef.current = null
     }
-  }, [accessToken])
+  }, [accessToken, userId])
 
   const subscribe = useCallback((subscription: SubscriptionMessage) => {
     const serialized = JSON.stringify(subscription)
-    if (
-      !subscriptionsRef.current.some(
-        (existing) => JSON.stringify(existing) === serialized,
-      )
-    ) {
-      subscriptionsRef.current = [...subscriptionsRef.current, subscription]
-    }
+    const alreadySubscribed = subscriptionsRef.current.some(
+      (existing) => JSON.stringify(existing) === serialized,
+    )
+    if (alreadySubscribed) return
+    subscriptionsRef.current = [...subscriptionsRef.current, subscription]
     if (socketRef.current?.readyState === WebSocket.OPEN) {
       socketRef.current.send(serialized)
     }

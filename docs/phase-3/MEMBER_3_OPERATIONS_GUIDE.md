@@ -1,7 +1,8 @@
 # Member 3: operations dashboard guide
 
 Member 3 owns the operations view, simulated delivery assignment/dispatch/arrival, and pickup
-verification. Every feature described here is proposed Phase 3 work and is **NOT IMPLEMENTED**.
+verification. Batch 3C now provides submitted batches and immutable `orders.batch_id` membership;
+operations APIs and UI remain **NOT IMPLEMENTED** unless called out as existing.
 Follow the [authoritative Business Rules](BUSINESS_RULES.md): operations receives only submitted,
 permanently finalized batches that the restaurant has marked `READY`.
 Use the [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) for finalized membership,
@@ -14,6 +15,17 @@ the `READY` handoff, and event boundaries.
 - The placeholder page is
   [`frontend/app/(operations)/operations/dashboard/page.tsx`](../../frontend/app/(operations)/operations/dashboard/page.tsx).
 - Existing models are `DeliveryBatch`, `DeliveryAssignment`, `Order`, `PickupRecord`, and `Campus`.
+- Batch 3A introduces per-order fees and item snapshots, Batch 3B adds payment attempt history, and
+  Batch 3C persists exact membership in nullable `orders.batch_id`. The repository migration head is
+  `h7b3c9d1e4f6`; the shared development database revision is not asserted here. Operations queries
+  must consume only this permanent membership.
+- Batch 3B persists individual simulated payment/refund attempts. Only non-cancelled orders with
+  `payment_status=PAID` qualify for Batch 3C; pending/failed payment attempts, refunded orders, and
+  cancelled orders remain ineligible. Operations does not initiate or mutate payment attempts.
+- Payment/refund history is append-only and owned by Member 1. Operations must not alter payment
+  attempts, idempotency keys, or fingerprints; only successfully paid, non-cancelled orders are
+  eligible for future Batch 3C membership. New idempotency keys are globally unique; historical
+  scoped collisions remain preserved for exact replay through Member 1's API.
 - `AssignmentStatus` covers `UNASSIGNED`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `ARRIVED`, and
   `COMPLETED`. `BatchStatus` and `OrderStatus` also include delivery/arrival/collection states.
 - `verify_pickup` validates exactly one OTP/QR against the specified order, requires both order and
@@ -62,8 +74,9 @@ representable by the model, but the code does not currently define the workflow.
 
 The assignment enum also has `PICKED_UP` and `IN_TRANSIT`. Operations needs a proposed status-update
 action for these simulated progress states, in addition to dispatch and arrival. Only allow
-`READY` → `ASSIGNED` → `DISPATCHED` → `ARRIVED` → `COMPLETED` in the agreed order. Update the assignment, batch, and
-relevant individual order statuses in one database transaction. Do not allow direct client-supplied
+`READY` → `ASSIGNED` → `DISPATCHED` → `ARRIVED` → `COMPLETED` in the agreed order. Update the assignment, batch, and only the individual orders permanently assigned through
+`orders.batch_id` in one database transaction. Do not advance other orders merely because they share
+the slot. Do not allow direct client-supplied
 timestamps or statuses to skip transitions unless the contract explicitly allows it.
 
 `DeliveryAssignment` stores assigned/dispatched/arrived timestamps; it has no delay/SLA state.
@@ -158,7 +171,8 @@ PostgreSQL.
 ## 7. Coordinate with the team
 
 - Member 2 owns restaurant readiness; agree the exact batch status that makes a batch assignable.
-- Member 1 owns student order display; agree order status propagation and credential retrieval.
+- Member 1 owns student order display and Batch 3C membership. Delivery/arrival/pickup updates must
+  operate only on persisted batch members; agree order status propagation and credential retrieval.
 - Shared backend must confirm that `batch` and `order` events target only permitted recipients.
 - Agree global operations scope vs future campus-scoped operations before changing `User`.
 - Coordinate all model, schema, router, migration, and event changes.
@@ -174,13 +188,16 @@ PostgreSQL.
 
 ## 9. Branch and shared-file boundary
 
-Work on `feature/operations-dashboard`, based on latest `develop`; `develop` is the integration
-branch and `main` is stable. If `develop` does not exist, ask the project lead to establish it from
-the selected stable baseline before branching. Member 3 owns the operations route group, operational
+Work on the team-approved operations feature branch based on `main`; `main` is the sole integration
+branch. Do not create or use `develop`. Member 3 owns the operations route group, operational
 queues, simulated assignment/dispatch/arrival, pickup verification, and their post-commit events.
 Consume restaurant `batch.ready` and only the authorized batch/campus/order events needed by
 operations. Reuse the existing `api/client.ts`, auth store, `RoleGuard`, common workspace components,
 and ticketed WebSocket client.
+
+Batch 3A adds individual order fee and item snapshots; Batch 3B adds payment/refund history; Batch
+3C establishes immutable `orders.batch_id` membership. Operations may consume only that persisted
+membership and must not infer batch contents from `slot_id`.
 
 Do not independently modify shared models, Alembic revisions, shared schemas, router registration,
 WebSocket definitions/authorization, common frontend components, API/OpenAPI/generated types, or

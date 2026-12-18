@@ -16,7 +16,6 @@ from app.schemas.restaurant import (
     BatchSlotContextRead,
     PreparationItemRead,
     PreparationUpdateRequest,
-    RejectBatchRequest,
     RestaurantOverviewRead,
     RestaurantSummaryRead,
 )
@@ -28,7 +27,6 @@ from app.services.restaurant_batch_service import (
     load_batch_orders,
     mark_preparing,
     mark_ready,
-    reject_batch,
     restaurant_overview,
 )
 from app.websocket.events import batch_event_payload, publish_batch_event
@@ -41,7 +39,7 @@ restaurant_user = require_role(Role.RESTAURANT)
 def _queue_item(
     batch: DeliveryBatch, counts: dict[int, tuple[int, int]]
 ) -> BatchQueueItem:
-    order_count, item_count = counts.get(batch.slot_id, (0, 0))
+    order_count, item_count = counts.get(batch.id, (0, 0))
     return BatchQueueItem(
         id=batch.id,
         created_at=batch.created_at,
@@ -65,7 +63,7 @@ def _detail_response(db: Session, batch: DeliveryBatch) -> BatchDetailRead:
         item_reads = [
             BatchOrderItemRead(
                 menu_item_id=item.menu_item_id,
-                name=item.menu_item.name,
+                name=item.menu_item_name,
                 quantity=item.quantity,
                 unit_price=item.unit_price,
                 line_total=item.line_total,
@@ -77,7 +75,7 @@ def _detail_response(db: Session, batch: DeliveryBatch) -> BatchDetailRead:
             if current is None:
                 preparation[item.menu_item_id] = PreparationItemRead(
                     menu_item_id=item.menu_item_id,
-                    name=item.menu_item.name,
+                    name=item.menu_item_name,
                     quantity=item.quantity,
                 )
             else:
@@ -88,7 +86,8 @@ def _detail_response(db: Session, batch: DeliveryBatch) -> BatchDetailRead:
                 status=order.status,
                 payment_status=order.payment_status,
                 items_subtotal=order.items_subtotal,
-                delivery_share=order.delivery_share,
+                delivery_fee=order.delivery_fee,
+                platform_fee=order.platform_fee,
                 total_amount=order.total_amount,
                 created_at=order.created_at,
                 items=item_reads,
@@ -186,23 +185,6 @@ async def accept(
     batch = accept_batch(db, user, batch_id)
     payload = batch_event_payload(batch)
     await publish_batch_event(batch, EventType.RESTAURANT_BATCH_ACCEPTED, payload)
-    await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
-    return _detail_after_action(db, batch.id, user)
-
-
-@router.post(
-    "/batches/{batch_id}/reject",
-    response_model=BatchDetailRead,
-    status_code=status.HTTP_200_OK,
-)
-async def reject(
-    batch_id: int,
-    body: RejectBatchRequest | None = None,
-    user: User = Depends(restaurant_user),
-    db: Session = Depends(get_db),
-) -> BatchDetailRead:
-    batch = reject_batch(db, user, batch_id)
-    payload = batch_event_payload(batch)
     await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
     return _detail_after_action(db, batch.id, user)
 

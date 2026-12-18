@@ -8,6 +8,10 @@
 
 ## 1. Core Concept
 
+Restaurant discovery is platform-wide. All participating active restaurants are visible to
+authenticated students across campuses. Campus association applies to fulfilment workflows, not
+restaurant ownership or discovery.
+
 CampusBite is a campus-based group ordering platform.
 
 Any student can create a restaurant-specific slot for their campus. Other students at the same
@@ -43,7 +47,7 @@ the central campus pickup point.
 - A student starts a group order by selecting a restaurant and creating a slot.
 - The first student becomes the slot creator.
 - The slot is associated with one restaurant and one campus.
-- Any student may create a slot for a restaurant on their campus.
+- Any student may create a slot for an active platform restaurant for their campus.
 - Other students from the same campus can discover and join the slot.
 - There is no fixed participant limit.
 
@@ -53,8 +57,10 @@ the central campus pickup point.
 - Configurable duration: 30–60 minutes.
 - The slot creator's start time determines when the slot begins.
 - The slot closes automatically when its duration expires.
-- Send a reminder sometime during the final 5–10 minutes before closure. The exact point in that
-  interval, delivery channel, and reminder implementation remain **PENDING**.
+- Send a reminder during the final 5–10 minutes before closure. The current implementation queues
+  one in-app reminder on the first scheduler pass in the final 10-minute window; its polling
+  interval is configurable and defaults to 15 seconds. The reminder and its outbox event commit
+  together and are delivered to the intended active participant's private WebSocket room.
 - `ACTIVE` in these rules means the existing open, unexpired slot state; it is not a new persisted
   enum value unless a coordinated schema change is approved.
 - When the slot closes, participation and cancellation are locked.
@@ -69,8 +75,10 @@ A student creates a slot at 9:00 AM with a 45-minute duration. The slot closes a
 - Each participant selects their own food items.
 - Food choices are maintained in individual carts.
 - Each participant creates an individual order.
+- A participant may create multiple distinct orders in the same slot; do not impose a one-order-per-slot restriction.
 - Students can cancel their participation or order only while the slot is `ACTIVE`.
 - A participant may not join, leave, or cancel after slot closure.
+- A participant cannot leave while they have an uncancelled order. An unpaid order must be cancelled first; a paid order must be cancelled through the full-refund workflow first.
 - The system must not combine different students' food choices into one shared customer order.
 
 ---
@@ -87,10 +95,42 @@ A student creates a slot at 9:00 AM with a 45-minute duration. The slot closes a
 - No shared delivery-fee reduction, group-order discount, or promotional subsidy applies.
 - The payment flow is simulated; do not claim a real payment-provider integration.
 
-The current schema stores `payment_status` on `Order` but has no payment-attempt/history table or
-payment service. The exact simulated payment request/result, persistence model, platform-fee source
-and calculation, and failure/refund handling are **PENDING technical decisions**. Do not invent
-payment-provider behavior or fee values.
+Batch 3B implements payment as a backend-controlled simulation, not a real payment-provider
+integration. Each payment/refund attempt is persisted with its own immutable outcome; failures
+remain in history and a retry is a new attempt. The simulator outcome is controlled by backend
+configuration (failure mode is development-only), never by a client success flag. A repeated
+request with the same idempotency key returns its original attempt; a new key is required for a
+retry. A successful payment is not duplicated by subsequent requests.
+
+Every payment and refund attempt requires a UUID `Idempotency-Key` header. Keys for new attempts
+are globally unique across orders and attempt types. The server stores a deterministic SHA-256
+request fingerprint over the authenticated user ID, order ID, attempt type, and server-derived
+amount normalized to two decimal places. Repeating the same operation with the same key returns the
+original attempt. Reusing a key for another user, order, operation type, or amount returns
+`409 Conflict`. Payment and cancellation endpoints reject extra JSON fields (including `amount`,
+`success`, and `outcome`) with `422`; clients cannot set prices or simulator results. A failed
+payment retry must use a new key. Database uniqueness and slot → order → attempt locking serialize
+concurrent requests.
+
+The legacy schema allowed the same key in different order/type scopes. Migration
+`f5a1d9e7c432` preserves those existing rows and their keys in `legacy_idempotency_key`; legacy
+replay is recognized only for its original order and attempt type, with the backfilled fingerprint
+still checked. Historical keys remain reserved: they cannot be used to create a different new
+operation. Migration `g6c1d2e3f4a5b` adds a PostgreSQL trigger with transaction-level advisory
+serialization so direct SQL and ORM inserts cannot place a new current key equal to an existing
+historical legacy key. The trigger reserves both key namespaces without prohibiting duplicate
+legacy keys in separate valid order/type scopes. The public header contract is unchanged.
+
+Payment and refund attempts are append-only. The forward migration backfills fingerprints without
+changing existing attempt outcomes or merging attempts. Downgrading `f5a1d9e7c432` restores the
+legacy key column without removing attempts; downgrading the original payment-history migration is
+refused while any attempt exists, preserving failed, successful, and refund history. An empty table
+is required before removing the payment schema.
+
+The order continues to use `PENDING_PAYMENT` / `PENDING` on creation. A successful payment sets
+`CONFIRMED` / `PAID`; a failed attempt leaves it `PENDING_PAYMENT` / `PENDING`. A successful full
+refund keeps the successful payment attempt, adds a successful refund attempt, and sets
+`CANCELLED` / `REFUNDED`. Failed refund attempts leave the order confirmed and paid.
 
 ### 3.2 Payment eligibility
 
@@ -100,6 +140,11 @@ An order is eligible for batch finalization only when:
 2. The individual order is eligible under the approved order lifecycle.
 3. Its payment has succeeded before the slot closes.
 4. It has not been cancelled.
+
+Thus only orders with `status=CONFIRMED`, `payment_status=PAID`, a persisted successful payment
+attempt, and no cancellation or successful refund can qualify. `PENDING`, failed payment attempts,
+and `REFUNDED` orders are ineligible. Batch 3C must use the final persisted state at slot closure;
+the order status fields alone are not proof of successful payment.
 
 The following must not enter a finalized batch:
 
@@ -111,12 +156,12 @@ The following must not enter a finalized batch:
 ### 3.3 Active-slot cancellation and refunds
 
 - Students may cancel their participation or individual order only while the slot is `ACTIVE`.
-- A paid order cancelled during the active slot requires corresponding refund handling.
+- An unpaid order must be cancelled before its participant can leave.
+- A paid order must be cancelled through the approved full-refund workflow before its participant can leave.
 - After slot closure, participation and order cancellation are disabled.
-- Refund amount calculation, simulated refund operation, timing, failure/retry behavior, and payment
-  record representation are **PENDING technical decisions**. Do not invent a refund policy.
-- The exact interaction between leaving a slot and cancelling an order is also **PENDING**; neither
-  action may bypass the active-slot cutoff.
+- Refunds are simulated and must preserve payment/refund history. No order or payment record may be
+  silently deleted. Refund retries and failure handling must remain within the active-slot
+  cancellation workflow and must not permit leaving before the refund is completed.
 
 ### 3.4 Participants who do not pay
 
@@ -130,15 +175,22 @@ The following must not enter a finalized batch:
 
 ## 4. Individual amount composition
 
-Each order is priced independently. Its amount includes its normal item prices, applicable delivery
-fee, and platform fee. Do not divide a delivery charge between students or calculate a group
-delivery discount. The restaurant's existing `base_delivery_fee` is a candidate source for the
-delivery fee, but the per-order application of that value and the platform-fee source/calculation
-must be confirmed in the shared API/data contract before implementation.
+Each order is priced independently:
+
+`items_subtotal + delivery_fee + platform_fee`
+
+`items_subtotal` uses server-read menu prices and requested quantities. `delivery_fee` is the
+restaurant's configured `base_delivery_fee`, charged in full independently to each order.
+`platform_fee` is server-configured and defaults to ₹0.00 until configured. Do not divide,
+discount, or pool delivery fees. The frontend may display the server's fee breakdown but must not
+calculate authoritative prices or totals.
 
 Use `Decimal` and PostgreSQL `Numeric(10, 2)` for persisted currency. Keep item prices and payment
-records attributable to each individual order. The existing delivery-share allocator is not the
-Phase 3 pricing rule and must not be used to reduce an individual student's fee.
+records attributable to each individual order. The legacy delivery-share allocator is not part of
+the Phase 3 pricing rule and must not be used to reduce an individual student's fee.
+
+Batch 3A stores immutable order-item name and price snapshots. Current menu changes must not rewrite
+an existing order's item snapshots.
 
 ---
 
@@ -175,9 +227,8 @@ A batch is finalized when the slot closes:
 3. The eligible orders are grouped into one delivery batch.
 4. The batch and its exact, permanent order membership are persisted.
 
-Only one finalized batch should be created for a given slot.
-Whether a slot with no eligible paid orders creates no batch or a zero-order batch is **PENDING**;
-do not invent either behavior.
+Only one finalized batch should be created for a given slot. If a slot closes with zero eligible
+paid orders, close/expire it without creating a batch.
 
 ### 6.2 Permanent batch membership
 
@@ -209,11 +260,13 @@ Once finalized:
 - Reward eligibility is calculated from this exact paid eligible member set.
 - Each individual order must retain its own identity.
 - An order must not belong to multiple finalized batches.
+- Each order item retains its optional special instructions with its item and price snapshot.
 
-The backend must permanently persist exact order-to-batch membership in PostgreSQL or an equivalent
-database relationship. The current schema has no such relationship, so a coordinated migration is
-required. Reuse an existing sufficient mechanism only if the schema review establishes that it
-exists; never rely on slot-wide queries or temporary in-memory lists.
+The backend must permanently persist exact order-to-batch membership in PostgreSQL. Batch 3C uses
+nullable `orders.batch_id`: each order can belong to at most one batch, and database constraints
+must enforce matching slot, campus, and restaurant. Once assigned, membership cannot be changed.
+Never rely on slot-wide queries or temporary in-memory lists. Never backfill legacy membership by
+assigning every order sharing a slot to an old batch.
 
 ### 6.3 Finalization ownership
 
@@ -227,6 +280,7 @@ The shared backend finalization service must:
 - Persist its exact order membership.
 - Prevent duplicate finalization.
 - Make the finalized batch available to the restaurant as `SUBMITTED` before publishing `batch.created`.
+- If no eligible orders exist, close/expire the slot without creating a batch.
 - Determine reward eligibility only from finalized paid eligible orders; reward values and credit
   timing remain pending.
 
@@ -324,25 +378,30 @@ These are operations responsibilities, not restaurant preparation responsibiliti
 
 ---
 
-## 8. Restaurant Rejection Policy
+## 8. Restaurant and Item Rejection Policy
 
-**Restaurants cannot reject finalized batches.**
+**Restaurants cannot reject a finalized batch.**
 
 This is an explicit CampusBite business decision.
 
 Consequently:
 
-- A restaurant rejection workflow is not required.
+- A whole-batch rejection workflow is not allowed.
 - The restaurant dashboard must not present a Reject Batch action.
-- A rejection reason is not required.
-- Rejection must not automatically cancel student orders.
-- Rejection must not introduce ambiguous payment or refund states.
-- Member 2 must not independently implement rejection semantics.
+- A batch cannot be rejected because one of its items is unavailable.
+- Member 2 must not independently implement whole-batch rejection semantics.
 
-The existing rejection endpoint, schema and service implementation in Member 2's branch must be reviewed and removed or retired as part of the coordinated correction.
+### Future individual unavailable-item handling
 
-These rules authorize no exceptional restaurant cancellation or rejection. Any future exception
-requires explicit approval and must not be silently implemented as a restaurant reject action.
+The approved future rule allows a restaurant to reject an individual unavailable item only when it
+provides a mandatory reason. Only the rejected item's amount and applicable attributable charges
+may be refunded. Other items in that student's order remain active. The original order and its
+payment/refund history must be preserved, and an unavailable item must never cause the batch itself
+to be rejected.
+
+This item-level rejection and partial-refund workflow is **NOT IMPLEMENTED** in Batch 3C. It requires
+a separately coordinated API, order-item lifecycle, refund calculation, and immutable payment-history
+design before implementation.
 
 ---
 
@@ -352,7 +411,9 @@ requires explicit approval and must not be silently implemented as a restaurant 
 
 **Publisher owner: Member 1, through the shared batch-finalization service.**
 
-The event must be published after:
+The event must be committed to the transactional outbox in the same transaction as finalization.
+The dispatcher publishes it after that transaction commits. The event must therefore be available
+only after:
 
 1. Successful payment verification for every eligible member.
 2. Successful batch creation.
@@ -471,24 +532,24 @@ All three members must follow these constraints:
 
 ## 13. Pending Technical Decisions
 
-The following implementation details require an explicit team decision before the dependent behavior is implemented:
+Batch 3A implements individual order creation and reads; Batch 3B implements independent simulated
+payments, attempt/refund history, and active-slot cancellation; Batch 3C implements slot-close
+finalization and permanent membership. Do not pull Batch 3B or 3C behavior into Batch 3A.
 
-- Exact simulated payment request/result, persistence, failed-payment representation, and retry semantics.
-- Platform-fee source/calculation and the per-order delivery-fee calculation/persistence contract.
-- Meaning of the existing `DeliveryBatch.total_delivery_charge` under full individual delivery fees.
-- Paid-order refund handling during active-slot cancellation: amount, operation, timing, failure/retry.
-- Exact timing/channel and delivery mechanism for the reminder in the final 5–10 minutes.
-- Relationship between participation leave and cancellation of an existing individual order.
-- Behavior when a slot closes with no eligible paid orders.
-- Whether `CREATED` is separately persisted before the batch becomes `SUBMITTED`.
-- Reward tiers, values, redemption rules, credit timing, persistence, and future integration interface.
-- Use of the existing `CANCELLED` batch enum value; it is not part of the finalized normal lifecycle.
-- Delivery retry and delay handling; do not introduce new lifecycle states without approval.
+The payment simulator uses a server setting with a development-only failure demonstration mode;
+retry and idempotency behavior is specified above. `DeliveryBatch.total_delivery_charge` is a
+nullable legacy field only; new batches do not populate it, and individual order fees remain
+authoritative.
+Reward tiers, values, redemption rules, credit timing, persistence, and future integration
+interface remain pending. The existing `CANCELLED` batch enum is not part of the finalized normal
+lifecycle; delivery retry and delay handling must not introduce new states without approval.
 
-The following are finalized rather than pending: no fixed participant limit; slot duration is 30–60
-minutes (default 45); payment is initiated immediately after each order; cancellation is disabled
-after slot closure; no group delivery-fee reduction or promotional subsidy; and only successfully
-paid eligible orders enter permanent batch membership.
+The following are finalized: no fixed participant limit; multiple orders per participant per slot
+are allowed; slot duration is 30–60 minutes (default 45); payment is available immediately after
+each order; each order pays the full configured delivery fee and platform fee; cancellation is
+disabled after slot closure; an order must be cancelled/refunded before its participant leaves;
+zero eligible orders produce no batch; `CREATED` precedes `SUBMITTED`; and only successfully paid,
+eligible, non-cancelled orders enter permanent batch membership.
 
 Changes to these rules must be reflected in this document and communicated to all three members before implementation.
 

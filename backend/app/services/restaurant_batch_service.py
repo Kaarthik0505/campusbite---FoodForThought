@@ -8,7 +8,9 @@ from app.models.order import Order, OrderItem
 from app.models.restaurant import Restaurant
 from app.models.user import User
 
-QUEUE_ACTIONABLE_STATUSES = (BatchStatus.CREATED, BatchStatus.SUBMITTED)
+QUEUE_ACTIONABLE_STATUSES = (BatchStatus.SUBMITTED,)
+
+
 def get_restaurant_for_user(db: Session, user: User) -> Restaurant:
     if user.role != Role.RESTAURANT:
         raise DomainError("Restaurant access required", status_code=403)
@@ -45,9 +47,19 @@ def list_batches(
     page_size: int,
 ) -> tuple[list[DeliveryBatch], dict[int, tuple[int, int]], int]:
     restaurant = get_restaurant_for_user(db, user)
-    query = select(DeliveryBatch).where(DeliveryBatch.restaurant_id == restaurant.id)
-    count_query = select(func.count()).select_from(DeliveryBatch).where(
-        DeliveryBatch.restaurant_id == restaurant.id
+    if status == BatchStatus.CREATED:
+        return [], {}, 0
+    query = select(DeliveryBatch).where(
+        DeliveryBatch.restaurant_id == restaurant.id,
+        DeliveryBatch.status != BatchStatus.CREATED,
+    )
+    count_query = (
+        select(func.count())
+        .select_from(DeliveryBatch)
+        .where(
+            DeliveryBatch.restaurant_id == restaurant.id,
+            DeliveryBatch.status != BatchStatus.CREATED,
+        )
     )
     if status is not None:
         query = query.where(DeliveryBatch.status == status)
@@ -61,28 +73,28 @@ def list_batches(
             .limit(page_size)
         )
     )
-    counts = _order_counts(db, [batch.slot_id for batch in batches])
+    counts = _order_counts(db, [batch.id for batch in batches])
     return batches, counts, total
 
 
-def _order_counts(db: Session, slot_ids: list[int]) -> dict[int, tuple[int, int]]:
-    if not slot_ids:
+def _order_counts(db: Session, batch_ids: list[int]) -> dict[int, tuple[int, int]]:
+    if not batch_ids:
         return {}
     order_rows = db.execute(
-        select(Order.slot_id, func.count(Order.id))
-        .where(Order.slot_id.in_(slot_ids), Order.status != OrderStatus.CANCELLED)
-        .group_by(Order.slot_id)
+        select(Order.batch_id, func.count(Order.id))
+        .where(Order.batch_id.in_(batch_ids))
+        .group_by(Order.batch_id)
     ).all()
     item_rows = db.execute(
-        select(Order.slot_id, func.coalesce(func.sum(OrderItem.quantity), 0))
+        select(Order.batch_id, func.coalesce(func.sum(OrderItem.quantity), 0))
         .join(OrderItem, OrderItem.order_id == Order.id)
-        .where(Order.slot_id.in_(slot_ids), Order.status != OrderStatus.CANCELLED)
-        .group_by(Order.slot_id)
+        .where(Order.batch_id.in_(batch_ids))
+        .group_by(Order.batch_id)
     ).all()
-    item_counts = {slot_id: int(item_count) for slot_id, item_count in item_rows}
+    item_counts = {batch_id: int(item_count) for batch_id, item_count in item_rows}
     return {
-        slot_id: (order_count, item_counts.get(slot_id, 0))
-        for slot_id, order_count in order_rows
+        batch_id: (order_count, item_counts.get(batch_id, 0))
+        for batch_id, order_count in order_rows
     }
 
 
@@ -107,7 +119,7 @@ def load_batch_orders(db: Session, batch: DeliveryBatch) -> list[Order]:
     return list(
         db.scalars(
             select(Order)
-            .where(Order.slot_id == batch.slot_id, Order.status != OrderStatus.CANCELLED)
+            .where(Order.batch_id == batch.id)
             .options(selectinload(Order.items).selectinload(OrderItem.menu_item))
             .order_by(Order.created_at, Order.id)
         )
@@ -129,11 +141,11 @@ def _locked_batch(db: Session, user: User, batch_id: int) -> DeliveryBatch:
     return batch
 
 
-def _slot_orders(db: Session, batch: DeliveryBatch) -> list[Order]:
+def _batch_orders(db: Session, batch: DeliveryBatch) -> list[Order]:
     return list(
         db.scalars(
             select(Order)
-            .where(Order.slot_id == batch.slot_id)
+            .where(Order.batch_id == batch.id)
             .with_for_update()
         )
     )
@@ -142,34 +154,11 @@ def _slot_orders(db: Session, batch: DeliveryBatch) -> list[Order]:
 def accept_batch(db: Session, user: User, batch_id: int) -> DeliveryBatch:
     try:
         batch = _locked_batch(db, user, batch_id)
-        if batch.status not in QUEUE_ACTIONABLE_STATUSES:
+        if batch.status != BatchStatus.SUBMITTED:
             raise DomainError(
-                "Batch cannot be accepted in its current state", status_code=409
+                "Only submitted batches can be acknowledged", status_code=409
             )
         batch.status = BatchStatus.ACCEPTED
-        db.commit()
-        db.refresh(batch)
-        return batch
-    except Exception:
-        db.rollback()
-        raise
-
-
-def reject_batch(db: Session, user: User, batch_id: int) -> DeliveryBatch:
-    try:
-        batch = _locked_batch(db, user, batch_id)
-        if batch.status not in (
-            BatchStatus.CREATED,
-            BatchStatus.SUBMITTED,
-            BatchStatus.ACCEPTED,
-        ):
-            raise DomainError(
-                "Batch cannot be rejected in its current state", status_code=409
-            )
-        for order in _slot_orders(db, batch):
-            if order.status != OrderStatus.CANCELLED:
-                order.status = OrderStatus.CANCELLED
-        batch.status = BatchStatus.CANCELLED
         db.commit()
         db.refresh(batch)
         return batch
@@ -186,7 +175,7 @@ def mark_preparing(db: Session, user: User, batch_id: int) -> DeliveryBatch:
                 "Batch can move to preparation only from the accepted state",
                 status_code=409,
             )
-        for order in _slot_orders(db, batch):
+        for order in _batch_orders(db, batch):
             if order.status == OrderStatus.CONFIRMED:
                 order.status = OrderStatus.PREPARING
         batch.status = BatchStatus.PREPARING
@@ -206,7 +195,7 @@ def mark_ready(db: Session, user: User, batch_id: int) -> DeliveryBatch:
                 "Batch can be marked ready only from the preparing state",
                 status_code=409,
             )
-        for order in _slot_orders(db, batch):
+        for order in _batch_orders(db, batch):
             if order.status == OrderStatus.PREPARING:
                 order.status = OrderStatus.READY
         batch.status = BatchStatus.READY

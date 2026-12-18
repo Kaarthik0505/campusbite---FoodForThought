@@ -15,7 +15,6 @@ import type { BatchStatus } from '@/types/api'
 
 const STATUS_OPTIONS: Array<BatchStatus | 'ALL'> = [
   'ALL',
-  'CREATED',
   'SUBMITTED',
   'ACCEPTED',
   'PREPARING',
@@ -23,6 +22,7 @@ const STATUS_OPTIONS: Array<BatchStatus | 'ALL'> = [
   'ASSIGNED',
   'DISPATCHED',
   'ARRIVED',
+  'COMPLETED',
   'CANCELLED',
 ]
 
@@ -68,7 +68,7 @@ export default function RestaurantBatchQueuePage() {
         </Link>
         <h1 className="mt-2 text-3xl font-bold tracking-tight">Batch queue</h1>
         <p className="mt-1 text-sm text-muted">
-          Every batch assigned to your restaurant. Accept or reject new batches, then track
+          Every submitted batch assigned to your restaurant. Acknowledge batches, then track
           preparation.
         </p>
       </div>
