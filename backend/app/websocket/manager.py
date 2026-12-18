@@ -44,17 +44,24 @@ class ConnectionManager:
         self,
         rooms: Iterable[RoomKey],
         message: dict[str, object],
-    ) -> None:
+    ) -> bool:
         recipients = {
             socket
             for room in rooms
             for socket in self._connections.get(room, ())
         }
+        delivered = False
         for websocket in recipients:
             try:
                 await websocket.send_json(message)
+                delivered = True
             except (WebSocketDisconnect, OSError, RuntimeError):
                 self.disconnect(websocket)
+        return delivered
+
+    @property
+    def active_rooms(self) -> set[RoomKey]:
+        return set(self._connections)
 
     @property
     def connection_count(self) -> int:

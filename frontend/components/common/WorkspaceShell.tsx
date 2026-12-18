@@ -2,11 +2,18 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useQueryClient } from '@tanstack/react-query'
 import { LogOut, PanelsTopLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Role } from '@/types/api'
 import { BackendHealthBadge } from '@/components/common/BackendHealthBadge'
 import { RoleGuard } from '@/components/common/RoleGuard'
+import {
+  clearOrderQueries,
+  clearRestaurantQueries,
+  clearSlotQueries,
+} from '@/services/api/client'
+import { useCartStore } from '@/store/useCartStore'
 import { useAuthStore } from '@/store/useAuthStore'
 
 const workspaceInfo: Record<
@@ -17,7 +24,11 @@ const workspaceInfo: Record<
     name: 'Student workspace',
     href: '/student/home',
     title: 'Student home',
-    links: [{ href: '/student/home', label: 'Student home' }],
+    links: [
+      { href: '/student/home', label: 'Student home' },
+      { href: '/student/slots', label: 'Campus slots' },
+      { href: '/student/orders', label: 'My orders' },
+    ],
   },
   RESTAURANT: {
     name: 'Restaurant workspace',
@@ -41,8 +52,10 @@ export function WorkspaceShell({
   children,
 }: Readonly<{ role: Role; children: ReactNode }>) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
   const clearSession = useAuthStore((state) => state.clearSession)
+  const clearCart = useCartStore((state) => state.clearCart)
   const info = workspaceInfo[role]
 
   return (
@@ -61,6 +74,10 @@ export function WorkspaceShell({
             <button
               className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-background"
               onClick={() => {
+                clearRestaurantQueries(queryClient)
+                clearSlotQueries(queryClient)
+                clearOrderQueries(queryClient)
+                clearCart()
                 clearSession()
                 router.replace('/login')
               }}

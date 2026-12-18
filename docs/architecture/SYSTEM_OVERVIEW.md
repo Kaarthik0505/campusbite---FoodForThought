@@ -55,28 +55,24 @@ in broad room events.
 - `app/db`: engine/session and development seed.
 - `app/websocket`: process-local single-use ticket store and connection/room manager.
 
-Feature REST routes remain unimplemented; only Phase 1 auth/health and Phase 2 WebSocket ticket
-transport are implemented.
+Student restaurant/menu, slot, individual order, simulated payment/history, and cancellation/refund
+REST routes are implemented. Batch finalization/permanent membership, restaurant operations,
+delivery, reward, and pickup feature routes remain unimplemented.
 
 ## Slot and order lifecycles
 
 ```mermaid
 stateDiagram-v2
   [*] --> OPEN: create (30–60 min; default 45)
-  OPEN --> LOCKED: batch finalized
-  OPEN --> EXPIRED: expires_at reached
-  OPEN --> CANCELLED: owner/operations cancellation (proposed)
-  LOCKED --> PROCESSING: batch submitted (proposed)
-  PROCESSING --> COMPLETED: batch completed
-  LOCKED --> CANCELLED: batch cancellation (proposed)
+  OPEN --> LOCKED: slot closes at expires_at
 ```
 
 ```mermaid
 stateDiagram-v2
   [*] --> PENDING_PAYMENT: individual order created
-  PENDING_PAYMENT --> CONFIRMED: simulated payment marked paid
-  PENDING_PAYMENT --> CANCELLED: student cancels
-  CONFIRMED --> CANCELLED: eligible pre-finalization cancellation
+  PENDING_PAYMENT --> CONFIRMED: immediate simulated payment succeeds
+  PENDING_PAYMENT --> CANCELLED: student cancels while slot active
+  CONFIRMED --> CANCELLED: student cancels while slot active; refund handling required
   CONFIRMED --> PREPARING: restaurant begins preparation
   PREPARING --> READY: restaurant marks ready
   READY --> DISPATCHED: operations dispatches batch
@@ -84,12 +80,34 @@ stateDiagram-v2
   ARRIVED --> COLLECTED: order-specific OTP/QR verified
 ```
 
-Lifecycle transitions marked proposed are not exposed as Phase 2 endpoints. Exact transition
-authorization and cancellation rules must be defined by the feature contracts before feature work.
+```mermaid
+stateDiagram-v2
+  [*] --> CREATED: slot closes; eligible paid orders finalized
+  CREATED --> SUBMITTED: available in restaurant dashboard
+  SUBMITTED --> ACCEPTED: restaurant acknowledges
+  ACCEPTED --> PREPARING: restaurant starts preparation
+  PREPARING --> READY: packed at restaurant
+  READY --> ASSIGNED: operations assigns partner
+  ASSIGNED --> DISPATCHED: partner collects and departs
+  DISPATCHED --> ARRIVED: reaches campus pickup point
+  ARRIVED --> COMPLETED: pickup verification completes batch
+```
+
+The order payment and active-slot cancellation/refund transitions are implemented through a
+backend-controlled simulator; the batch lifecycle and delivery transitions remain documented but
+unimplemented. Cancellation and payment retry are disabled after slot closure. There is no fixed
+participant limit. The scheduler sends a private in-app slot reminder during the final 10-minute
+window. Member 1 publishes `batch.created` only after committed permanent membership and
+restaurant-visible submission. The batch lifecycle is documented in the authoritative
+[Business Rules](../phase-3/BUSINESS_RULES.md).
 
 ## Monetary invariants
 
-Currency is represented with PostgreSQL `Numeric(10, 2)` and Python `Decimal`. Confirmed, paid,
-same-slot orders are eligible for batch finalization. Delivery is split equally and remainder cents
-go deterministically to the earliest confirmed order. No promotional, restaurant-funded, or
-third-party discounts exist. Individual order identities and line items remain separate.
+Currency is represented with PostgreSQL `Numeric(10, 2)` and Python `Decimal`. Each order remains
+individual and includes applicable item, full delivery, and platform fees. Delivery charges are not
+shared between orders, and there are no group-order discounts or promotional subsidies. Batch 3A
+implements server-side order pricing and snapshots; Batch 3B records attempts and full refunds
+independently per order. Batch 3C persists exact membership for successfully paid, non-cancelled
+orders at slot closure. The repository migration head is `h7b3c9d1e4f6`; this does not assert the
+shared development database revision. See the
+[shared implementation contract](../phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).

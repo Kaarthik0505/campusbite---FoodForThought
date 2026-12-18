@@ -46,13 +46,6 @@ export const restaurantApi = {
       accessToken,
     ),
 
-  rejectBatch: (accessToken: string, batchId: number, reason?: string) =>
-    apiRequest<BatchDetail>(
-      `/restaurant/batches/${batchId}/reject`,
-      { method: 'POST', body: JSON.stringify({ reason: reason ?? null }) },
-      accessToken,
-    ),
-
   startPreparation: (accessToken: string, batchId: number) =>
     apiRequest<BatchDetail>(
       `/restaurant/batches/${batchId}/preparation`,

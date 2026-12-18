@@ -63,8 +63,11 @@ def client(db: Session) -> Generator[TestClient, None, None]:
         yield db
 
     app.dependency_overrides[get_db] = override_get_db
+    was_disabled = getattr(app.state, "disable_slot_scheduler", False)
+    app.state.disable_slot_scheduler = True
     try:
         with TestClient(app) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.state.disable_slot_scheduler = was_disabled

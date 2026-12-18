@@ -1,14 +1,23 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from uuid import uuid4
 
-import pytest
 from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
-from app.models.enums import OrderStatus, PaymentStatus, Role, SlotStatus
+from app.models.enums import (
+    BatchStatus,
+    OrderStatus,
+    PaymentAttemptStatus,
+    PaymentAttemptType,
+    PaymentStatus,
+    Role,
+    SlotStatus,
+)
 from app.models.order import Order, OrderItem
+from app.models.payment import PaymentAttempt
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
 from app.models.user import User
@@ -102,13 +111,28 @@ def create_slot(db: Session, campus: Campus, restaurant: Restaurant, creator: Us
         restaurant_id=restaurant.id,
         creator_id=creator.id,
         duration_minutes=45,
-        starts_at=now + timedelta(minutes=1),
-        expires_at=now + timedelta(minutes=46),
+        starts_at=now - timedelta(minutes=46),
+        expires_at=now - timedelta(minutes=1),
         status=SlotStatus.OPEN,
     )
     db.add(slot)
     db.commit()
     return slot
+
+
+def add_payment_attempt(db: Session, order: Order) -> None:
+    db.add(
+        PaymentAttempt(
+            order_id=order.id,
+            attempt_type=PaymentAttemptType.PAYMENT,
+            amount=order.total_amount,
+            status=PaymentAttemptStatus.SUCCEEDED,
+            idempotency_key=uuid4(),
+            request_fingerprint="0" * 64,
+            simulation_reference=f"sim_{uuid4().hex}",
+            completed_at=datetime.now(timezone.utc),
+        )
+    )
 
 
 def create_order(
@@ -121,6 +145,9 @@ def create_order(
     status: OrderStatus = OrderStatus.CONFIRMED,
     payment_status: PaymentStatus = PaymentStatus.PAID,
 ) -> Order:
+    subtotal = sum(
+        (item.price * quantity for item, quantity in items), Decimal("0.00")
+    )
     order = Order(
         slot_id=slot.id,
         user_id=student.id,
@@ -128,13 +155,10 @@ def create_order(
         campus_id=slot.campus_id,
         status=status,
         payment_status=payment_status,
-        items_subtotal=sum(
-            (item.price * quantity for item, quantity in items), Decimal("0.00")
-        ),
-        delivery_share=Decimal("0.00"),
-        total_amount=sum(
-            (item.price * quantity for item, quantity in items), Decimal("0.00")
-        ),
+        items_subtotal=subtotal,
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
+        total_amount=subtotal,
     )
     db.add(order)
     db.flush()
@@ -143,13 +167,22 @@ def create_order(
             OrderItem(
                 order_id=order.id,
                 menu_item_id=item.id,
+                menu_item_name=item.name,
                 quantity=quantity,
                 unit_price=item.price,
                 line_total=item.price * quantity,
             )
         )
+    if payment_status == PaymentStatus.PAID:
+        add_payment_attempt(db, order)
     db.commit()
     return order
+
+
+def finalize(db: Session, slot: Slot) -> DeliveryBatch:
+    batch = finalize_batch(db, slot_id=slot.id, now=slot.expires_at + timedelta(seconds=1))
+    assert batch is not None
+    return batch
 
 
 def create_batch(
@@ -164,7 +197,7 @@ def create_batch(
     for name, quantity in items.items():
         menu_item = create_menu_item(db, restaurant, name, "10.00")
         orders.append(create_order(db, slot, student, restaurant, [(menu_item, quantity)]))
-    batch = finalize_batch(db, slot_id=slot.id, total_delivery_charge=Decimal("10.00"))
+    batch = finalize(db, slot)
     return batch, orders
 
 
@@ -191,7 +224,7 @@ def test_overview_returns_status_counts(client, db: Session) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["restaurant"]["id"] == restaurant_a.id
-    assert body["status_counts"]["CREATED"] == 1
+    assert body["status_counts"]["SUBMITTED"] == 1
     assert body["pending_decisions"] == 1
 
 
@@ -219,7 +252,7 @@ def test_batch_queue_status_filter_and_pagination(client, db: Session) -> None:
         create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
 
     filtered = client.get(
-        "/api/v1/restaurant/batches?status=CREATED&page=1&page_size=2",
+        "/api/v1/restaurant/batches?status=SUBMITTED&page=1&page_size=2",
         headers=auth_headers(user_a),
     )
     accepted = client.get(
@@ -232,6 +265,25 @@ def test_batch_queue_status_filter_and_pagination(client, db: Session) -> None:
     assert len(filtered.json()["items"]) == 2
     assert accepted.json()["total"] == 0
     assert accepted.json()["items"] == []
+
+
+def test_batch_queue_hides_created_batches(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, _ = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+    batch.status = BatchStatus.CREATED
+    db.add(batch)
+    db.commit()
+
+    unfiltered = client.get("/api/v1/restaurant/batches", headers=auth_headers(user_a))
+    created_filter = client.get(
+        "/api/v1/restaurant/batches?status=CREATED", headers=auth_headers(user_a)
+    )
+
+    assert unfiltered.status_code == 200
+    assert unfiltered.json()["total"] == 0
+    assert unfiltered.json()["items"] == []
+    assert created_filter.status_code == 200
+    assert created_filter.json()["total"] == 0
 
 
 def test_batch_detail_hides_other_restaurants_batch(client, db: Session) -> None:
@@ -260,7 +312,7 @@ def test_batch_detail_aggregates_quantities(client, db: Session) -> None:
     db.commit()
     create_order(db, slot, student, restaurant_a, [(menu_item, 2)])
     create_order(db, slot, other_student, restaurant_a, [(menu_item, 3)])
-    batch = finalize_batch(db, slot_id=slot.id, total_delivery_charge=Decimal("10.00"))
+    batch = finalize(db, slot)
 
     response = client.get(
         f"/api/v1/restaurant/batches/{batch.id}", headers=auth_headers(user_a)
@@ -279,7 +331,48 @@ def test_batch_detail_aggregates_quantities(client, db: Session) -> None:
     assert "password" not in response.text.lower()
 
 
-def test_accept_then_reject_conflict_and_repeat_accept(client, db: Session) -> None:
+def test_batch_detail_uses_permanent_membership_only(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    menu_item = create_menu_item(db, restaurant_a, "Paneer Tikka", "12.50")
+    slot = create_slot(db, campus, restaurant_a, student)
+    other_student = User(
+        email="student2@test.local",
+        full_name="Student Two",
+        hashed_password="not-used",
+        role=Role.STUDENT,
+        campus_id=campus.id,
+    )
+    db.add(other_student)
+    db.commit()
+    paid_order = create_order(db, slot, student, restaurant_a, [(menu_item, 2)])
+    create_order(
+        db,
+        slot,
+        other_student,
+        restaurant_a,
+        [(menu_item, 3)],
+        status=OrderStatus.PENDING_PAYMENT,
+        payment_status=PaymentStatus.PENDING,
+    )
+    batch = finalize(db, slot)
+
+    response = client.get(
+        f"/api/v1/restaurant/batches/{batch.id}", headers=auth_headers(user_a)
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [order["id"] for order in body["orders"]] == [paid_order.id]
+    assert body["preparation_items"] == [
+        {
+            "menu_item_id": menu_item.id,
+            "name": "Paneer Tikka",
+            "quantity": 2,
+        }
+    ]
+
+
+def test_accept_then_repeat_accept_conflict_and_preparation(client, db: Session) -> None:
     campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
     batch, _ = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
 
@@ -305,15 +398,22 @@ def test_accept_then_reject_conflict_and_repeat_accept(client, db: Session) -> N
         order["status"] == "PREPARING" for order in prepared.json()["orders"]
     )
 
-    rejected = client.post(
-        f"/api/v1/restaurant/batches/{batch.id}/reject",
-        json={"reason": "Out of stock"},
-        headers=auth_headers(user_a),
+
+def test_accept_requires_submitted_batch(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, _ = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+    batch.status = BatchStatus.CREATED
+    db.add(batch)
+    db.commit()
+
+    response = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/accept", headers=auth_headers(user_a)
     )
-    assert rejected.status_code == 409
+
+    assert response.status_code == 409
 
 
-def test_reject_cancels_batch_and_orders(client, db: Session) -> None:
+def test_reject_endpoint_is_not_exposed(client, db: Session) -> None:
     campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
     batch, orders = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
 
@@ -323,16 +423,16 @@ def test_reject_cancels_batch_and_orders(client, db: Session) -> None:
         headers=auth_headers(user_a),
     )
 
-    assert response.status_code == 200
-    assert response.json()["status"] == "CANCELLED"
+    assert response.status_code == 404
     db.expire_all()
+    assert db.get(DeliveryBatch, batch.id).status == BatchStatus.SUBMITTED
     for order in orders:
-        assert db.get(Order, order.id).status == OrderStatus.CANCELLED
+        assert db.get(Order, order.id).status == OrderStatus.CONFIRMED
 
 
 def test_ready_requires_preparing_and_moves_orders(client, db: Session) -> None:
     campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
-    batch, orders = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+    batch, _ = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
 
     premature = client.post(
         f"/api/v1/restaurant/batches/{batch.id}/ready", headers=auth_headers(user_a)
@@ -360,7 +460,6 @@ def test_restaurant_cannot_act_on_other_restaurants_batch(client, db: Session) -
 
     for method, url in [
         ("post", f"/api/v1/restaurant/batches/{batch.id}/accept"),
-        ("post", f"/api/v1/restaurant/batches/{batch.id}/reject"),
         ("patch", f"/api/v1/restaurant/batches/{batch.id}/preparation"),
         ("post", f"/api/v1/restaurant/batches/{batch.id}/ready"),
     ]:

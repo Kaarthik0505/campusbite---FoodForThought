@@ -3,7 +3,6 @@ import { BatchStatusBadge } from '@/components/restaurant/BatchStatusBadge'
 import type { BatchStatus } from '@/types/api'
 
 const TRACKED_STATUSES: BatchStatus[] = [
-  'CREATED',
   'SUBMITTED',
   'ACCEPTED',
   'PREPARING',
@@ -26,7 +25,7 @@ export function RestaurantSummary({ overview }: { overview: RestaurantOverview }
         <div className="text-right">
           <p className="text-3xl font-bold tracking-tight">{pending}</p>
           <p className="text-xs font-medium uppercase tracking-wide text-muted">
-            Pending decisions
+            Awaiting acknowledgement
           </p>
         </div>
       </div>

@@ -1,22 +1,40 @@
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, Enum as SqlEnum
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, Index, Numeric, text
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    Numeric,
+    String,
+)
+from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.enums import OrderStatus, PaymentStatus
 from app.models.mixins import TimestampMixin
 
+if TYPE_CHECKING:
+    from app.models.batch import DeliveryBatch
+    from app.models.campus import Campus
+    from app.models.payment import PaymentAttempt
+    from app.models.pickup import PickupRecord
+    from app.models.restaurant import MenuItem, Restaurant
+    from app.models.slot import Slot
+    from app.models.user import User
+
 
 class Order(TimestampMixin, Base):
     __tablename__ = "orders"
     __table_args__ = (
         CheckConstraint("items_subtotal >= 0", name="items_subtotal_nonnegative"),
-        CheckConstraint("delivery_share >= 0", name="delivery_share_nonnegative"),
+        CheckConstraint("delivery_fee >= 0", name="delivery_fee_nonnegative"),
+        CheckConstraint("platform_fee >= 0", name="platform_fee_nonnegative"),
         CheckConstraint("total_amount >= 0", name="total_amount_nonnegative"),
         CheckConstraint(
-            "total_amount = items_subtotal + delivery_share",
+            "total_amount = round(items_subtotal + delivery_fee + platform_fee, 2)",
             name="total_amount_matches_components",
         ),
         ForeignKeyConstraint(
@@ -24,17 +42,20 @@ class Order(TimestampMixin, Base):
             ["slots.id", "slots.campus_id", "slots.restaurant_id"],
             name="fk_orders_slot_campus_restaurant_slots",
         ),
-        Index(
-            "uq_orders_active_slot_user",
-            "slot_id",
-            "user_id",
-            unique=True,
-            postgresql_where=text("status <> 'CANCELLED'"),
-            sqlite_where=text("status <> 'CANCELLED'"),
+        ForeignKeyConstraint(
+            ["batch_id", "slot_id", "campus_id", "restaurant_id"],
+            [
+                "delivery_batches.id",
+                "delivery_batches.slot_id",
+                "delivery_batches.campus_id",
+                "delivery_batches.restaurant_id",
+            ],
+            name="fk_orders_batch_slot_campus_restaurant_delivery_batches",
         ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    batch_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     slot_id: Mapped[int] = mapped_column(nullable=False, index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     restaurant_id: Mapped[int] = mapped_column(
@@ -60,16 +81,24 @@ class Order(TimestampMixin, Base):
         default=PaymentStatus.PENDING,
     )
     items_subtotal: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
-    delivery_share: Mapped[Decimal] = mapped_column(
+    delivery_fee: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), nullable=False, default=Decimal("0.00")
+    )
+    platform_fee: Mapped[Decimal] = mapped_column(
         Numeric(10, 2), nullable=False, default=Decimal("0.00")
     )
     total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
     slot: Mapped["Slot"] = relationship(back_populates="orders", foreign_keys=[slot_id])
+    batch: Mapped["DeliveryBatch | None"] = relationship(
+        back_populates="orders",
+        foreign_keys=[batch_id],
+    )
     user: Mapped["User"] = relationship(back_populates="orders")
     restaurant: Mapped["Restaurant"] = relationship(back_populates="orders")
     campus: Mapped["Campus"] = relationship()
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order")
+    payment_attempts: Mapped[list["PaymentAttempt"]] = relationship(back_populates="order")
     pickup_record: Mapped["PickupRecord | None"] = relationship(back_populates="order")
 
 
@@ -86,7 +115,9 @@ class OrderItem(TimestampMixin, Base):
     menu_item_id: Mapped[int] = mapped_column(
         ForeignKey("menu_items.id"), nullable=False, index=True
     )
+    menu_item_name: Mapped[str] = mapped_column(String(160), nullable=False)
     quantity: Mapped[int] = mapped_column(nullable=False)
+    special_instructions: Mapped[str | None] = mapped_column(String(500))
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     line_total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 

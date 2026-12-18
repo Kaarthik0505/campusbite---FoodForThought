@@ -1,8 +1,16 @@
 # Phase 3 API ownership
 
-Base prefix: `/api/v1`. This page is the implementation ownership plan. Every feature endpoint in
-its tables is **NOT IMPLEMENTED**. Request and response descriptions are proposals to agree before
-coding; they are not current Pydantic schemas or server behavior.
+Base prefix: `/api/v1`. This page is the implementation ownership plan. Routes explicitly marked
+**IMPLEMENTED** exist in the current source; other feature endpoint rows remain proposed and are not
+current Pydantic schemas or server behavior. The last documented read-only development database
+revision was `b7d5f3a2c841`; current repository head `h7b3c9d1e4f6` is not assumed applied to it.
+Feature owners may begin independent page/component work against the
+shared contracts; finalize endpoint details before implementing or consuming the dependent API.
+
+The [Phase 3 Business Rules](BUSINESS_RULES.md) are authoritative for eligibility, batch membership,
+state meanings, and feature ownership. Also read the
+[shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md). Unimplemented endpoints below
+remain proposals; do not treat them as current server behavior.
 
 ## Implemented APIs to reuse
 
@@ -12,6 +20,20 @@ coding; they are not current Pydantic schemas or server behavior.
 | `POST /api/v1/auth/login` | Public | Returns bearer access token |
 | `GET /api/v1/auth/me` | Bearer JWT | Current user, role, campus/restaurant IDs |
 | `POST /api/v1/auth/ws-ticket` | Bearer JWT | One-use WebSocket ticket |
+| `GET /api/v1/restaurants` | Student role | Platform-wide active restaurant summaries |
+| `GET /api/v1/restaurants/{restaurant_id}` | Student role | Active platform-wide restaurant details and student campus/pickup context |
+| `GET /api/v1/restaurants/{restaurant_id}/menu` | Student role | Menu items with price and availability state |
+| `GET /api/v1/slots` (**IMPLEMENTED**) | Student role | Campus-scoped slot summaries and participant membership |
+| `POST /api/v1/slots` (**IMPLEMENTED**) | Student role | Create a campus slot from an active platform restaurant |
+| `GET /api/v1/slots/{slot_id}` (**IMPLEMENTED**) | Student role | Campus-owned slot detail |
+| `POST /api/v1/slots/{slot_id}/join` (**IMPLEMENTED**) | Student role | Join an active campus slot; duplicate joins return `409` |
+| `DELETE /api/v1/slots/{slot_id}/participants/me` (**IMPLEMENTED**) | Student role | Idempotently leave an active campus slot |
+| `POST /api/v1/orders` (**BATCH 3A IMPLEMENTED**) | Student role | Create an individually priced order for an active slot participant |
+| `GET /api/v1/orders/me` (**BATCH 3A IMPLEMENTED**) | Student role | Paginated, owner-scoped order history |
+| `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student role | Owner-scoped order detail and immutable item/price snapshots |
+| `POST /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student role | Create or idempotently replay a backend-simulated payment attempt; new `Idempotency-Key` values are globally unique and bound to the user/order/type/server amount; valid historical scoped keys remain replayable |
+| `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student role | Read only the caller's payment/refund attempt history for that order |
+| `POST /api/v1/orders/{order_id}/cancel` (**BATCH 3B IMPLEMENTED**) | Student role | Cancel unpaid order or simulate full refund before cancelling paid order; refund attempt keys use the same global idempotency contract |
 | `GET /api/v1/operations/health` | Operations role | Health only, not dashboard data |
 | WebSocket `/api/v1/ws?ticket=...` | One-use ticket | Authorized room subscriptions and event delivery |
 
@@ -21,29 +43,47 @@ request/response summaries and earlier proposed route names.
 
 ## Student APIs - Member 1
 
-| Proposed endpoint (NOT IMPLEMENTED) | Role | Request -> response proposal | Validation and dependencies |
+| Endpoint | Role | Request -> response | Validation and dependencies |
 |---|---|---|---|
 | `GET /api/v1/campuses` | Public or authenticated: decide | Optional active filter -> list of `{id, name, code, pickup_point_name, is_active}` | Return active campuses by default; exposure policy needs agreement |
-| `GET /api/v1/restaurants` | Student | Optional search/cuisine filters -> `{id, campus_id, name, cuisine_type, base_delivery_fee, is_active}` summaries | Derive campus from current user; restaurant must be in that campus |
-| `GET /api/v1/restaurants/{restaurant_id}` | Student | None -> same restaurant fields plus agreed pickup context | Same-campus and active check |
-| `GET /api/v1/restaurants/{restaurant_id}/menu` | Student | None -> `{id, restaurant_id, name, description, price, is_available}` items | Restaurant must be active and in student's campus; menu has no category field |
-| `GET /api/v1/slots` | Student | Optional restaurant/status filters -> `SlotRead` fields: ids, status, duration, starts/expires, timestamps | Derive campus from user; filter status and expiry on server |
-| `POST /api/v1/slots` | Student | Proposed `{restaurant_id, duration_minutes?, starts_at}` -> `SlotRead` | Duration 30-60/default 45; derive `campus_id` and `creator_id`; verify active same-campus restaurant; existing `SlotCreateRequest` currently includes `campus_id`, so coordinate schema adjustment |
-| `GET /api/v1/slots/{slot_id}` | Student | None -> same `SlotRead` fields | Same campus; hide unrelated campus data |
-| `GET /api/v1/slots/{slot_id}/participants` | Student | None -> participant count and, if approved, limited participant summaries | Same campus; decide whether identities are visible; do not expose contact data by default |
-| `POST /api/v1/slots/{slot_id}/participants` | Student | No owner ID -> joined slot summary and agreed participant fields | Reuse `join_slot`; same campus, open, not expired/finalized, no active duplicate |
-| `DELETE /api/v1/slots/{slot_id}/participants/me` | Student | No body -> no content or updated slot summary | Leave service does not exist; agree cutoff and interaction with an existing order |
-| `POST /api/v1/orders` | Student | Existing shape: `{slot_id, items:[{menu_item_id, quantity}]}` -> `OrderRead` plus agreed item lines | Reuse `create_order`; active participant, items available/in slot restaurant, positive unique IDs, server prices |
-| `GET /api/v1/orders/me` | Student | Pagination/status filters -> list of `OrderRead` summaries | Filter `user_id` from auth; no cross-user IDs |
-| `GET /api/v1/orders/{order_id}` | Student | None -> `OrderRead` plus item fields (`menu_item_id`, `quantity`, `unit_price`, `line_total`) | Must belong to caller; existing `OrderRead` omits nested items, so define/coordinate response schema |
-| `POST /api/v1/orders/{order_id}/payment/confirm` | Student | No body -> updated order with payment/order status and totals | Proposed simulated success only; must be owned and pending; payment failure/refund semantics and idempotency need agreement; no payment service exists |
-| `POST /api/v1/orders/{order_id}/cancel` | Student | Optional agreed reason -> updated order | Existing status includes `CANCELLED`, but no cancel service; define pre/post-finalization and simulated refund behavior |
+| `GET /api/v1/restaurants` (**IMPLEMENTED**) | Student | None -> all active platform restaurants with student campus/pickup context, derived description, and available menu count | Campus comes from authenticated user for fulfilment context; missing/inactive campus returns 403 |
+| `GET /api/v1/restaurants/{restaurant_id}` (**IMPLEMENTED**) | Student | Positive ID -> active platform restaurant details and student campus/pickup context | Inactive or missing restaurants return 404 |
+| `GET /api/v1/restaurants/{restaurant_id}/menu` (**IMPLEMENTED**) | Student | Positive ID -> menu items `{id, restaurant_id, name, description, price, is_available}` | Includes unavailable items with availability state; restaurant must be active |
+| `GET /api/v1/slots` (**IMPLEMENTED**) | Student | Optional restaurant/status filters -> campus-owned `SlotRead` summaries | Derive campus from user; server closes expired slots before returning |
+| `POST /api/v1/slots` (**IMPLEMENTED**) | Student | `{restaurant_id, duration_minutes?}` -> created `SlotRead` | Duration 30–60/default 45; derive campus, creator, start, and expiry; any active platform restaurant may be selected |
+| `GET /api/v1/slots/{slot_id}` (**IMPLEMENTED**) | Student | None -> campus-owned `SlotRead` | Other-campus and missing slots return 404 |
+| `POST /api/v1/slots/{slot_id}/join` (**IMPLEMENTED**) | Student | No body -> updated `SlotRead` | Same campus and active slot required; duplicate, closed, expired, or finalized joins return 409 |
+| `DELETE /api/v1/slots/{slot_id}/participants/me` (**IMPLEMENTED**) | Student | No body -> updated `SlotRead` | Allowed only while the slot is active; repeated leave is idempotent if no active membership; an uncancelled order must be cancelled/refunded before leaving |
+| `POST /api/v1/orders` (**BATCH 3A IMPLEMENTED**) | Student | `{slot_id, items:[{menu_item_id, quantity, special_instructions?}]}` -> order with immutable item, price, and optional instruction snapshots plus fee breakdown | Active participant; available items from slot restaurant; derive user/campus/restaurant/prices server-side; multiple orders per user/slot allowed |
+| `GET /api/v1/orders/me` (**BATCH 3A IMPLEMENTED**) | Student | Bounded pagination/status filter -> caller's order summaries | Derive owner from auth; no cross-user IDs |
+| `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student | None -> owned order with item, price, optional special-instruction snapshots, and fee breakdown | Must belong to caller; use 404 for another user's order |
+| `POST /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header; no payment fields -> attempt and current order | Server derives full amount from persisted order; exact key replay returns original result; another user/order/type/amount with same key returns `409`; historical colliding keys replay only in their original order/type scope; new key for retry; active slot and unpaid order required; outcome is controlled by backend simulator |
+| `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | None -> caller's payment/refund attempt history | Owner-only; never exposes idempotency keys or internal provider details |
+| `POST /api/v1/orders/{order_id}/cancel` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header, no payment fields -> cancellation result and optional refund attempt | Active slot only; refund key shares the global payment keyspace; mismatched reuse returns `409`; paid order becomes cancelled only after successful full refund; failed refund leaves order paid and confirmed |
 | `GET /api/v1/orders/{order_id}/pickup` | Student | None -> `{order_id, otp_code, qr_token}` or another agreed credential representation | Must belong to caller and be available after arrival; creation/read schema and credential protection are not implemented |
 
-Slot finalization is deliberately not listed as a student HTTP action. The existing
-`finalize_batch(db, slot_id, total_delivery_charge)` service has no route or scheduled caller.
-Agree whether a worker, shared service, or explicit privileged operation triggers it. The server
-must choose the charge; never accept an authoritative charge from the student.
+Slot finalization is deliberately not a student HTTP action. The Batch 3C internal finalization
+workflow closes expired slots, selects only `CONFIRMED`/`PAID` orders with a successful persisted
+payment attempt and no successful refund, persists exact `orders.batch_id` membership, and makes the
+batch available as `SUBMITTED`. It must not wait for post-closure payment, divide delivery charges,
+admit late payments, or create a batch when no eligible paid orders exist. Batch 3A implements
+server-priced order APIs; Batch 3B implements simulated payment and full-refund cancellation.
+Member 1 owns reward eligibility from finalized
+members; reward tiers and values remain pending. Only `PAID` orders with successful payment and
+non-cancelled status are eligible; refunded/cancelled orders are excluded.
+
+Batch 1 implements the three restaurant discovery reads above. `GET /restaurants` returns all active
+participating restaurants regardless of the authenticated student's campus. Restaurant discovery is
+platform-wide. `GET /restaurants/{restaurant_id}` and `/menu` return 404 for missing or inactive
+restaurants only. Campus association remains relevant to fulfilment workflows. Restaurant descriptions
+are derived from cuisine; no restaurant bio/image columns were added. Menu reads include unavailable
+items with `is_available=false`. Batch 2 implements the five slot routes above. Batch 3A implements
+individual order creation, history, and detail routes; Batch 3B implements individual payment,
+payment history, and order cancellation/refund routes. Finalization, reward, tracking, and pickup
+routes remain **NOT IMPLEMENTED**. Failed/refunded/cancelled orders are excluded from Batch 3C;
+restaurant and operations consumers must rely on the committed batch membership, not payment
+history or slot-wide queries. The finalization workflow exists, but no student-facing finalization
+endpoint is defined; restaurant and operations APIs and pickup credential routes remain unimplemented.
 
 ## Restaurant APIs - Member 2
 
@@ -52,16 +92,18 @@ Implemented (see `contracts/api/API_CONTRACT.md` for behavior and transition rul
 
 | Endpoint | Role | Request -> response | Notes |
 |---|---|---|---|
-| `GET /api/v1/restaurant/overview` | Restaurant | None -> restaurant summary + status counts + pending decisions | Pending = CREATED + SUBMITTED |
-| `GET /api/v1/restaurant/batches` | Restaurant | `status`, `page`, `page_size` -> paginated summaries with order/item counts | Scoped to the user's restaurant |
-| `GET /api/v1/restaurant/batches/{batch_id}` | Restaurant | None -> batch, slot context, orders with item snapshots, aggregated preparation quantities | Cross-restaurant batches return 404 |
-| `POST /api/v1/restaurant/batches/{batch_id}/accept` | Restaurant | No body -> updated batch | Allowed from `CREATED`/`SUBMITTED`; else 409 |
-| `POST /api/v1/restaurant/batches/{batch_id}/reject` | Restaurant | Optional `{reason}` (not persisted) -> updated batch | Maps to `CANCELLED`; orders cancelled; allowed from `CREATED`/`SUBMITTED`/`ACCEPTED`; else 409 |
-| `PATCH /api/v1/restaurant/batches/{batch_id}/preparation` | Restaurant | `{status: "PREPARING"}` -> updated batch | `ACCEPTED` -> `PREPARING`; orders `CONFIRMED` -> `PREPARING`; else 409/422 |
-| `POST /api/v1/restaurant/batches/{batch_id}/ready` | Restaurant | No body -> updated batch | `PREPARING` -> `READY`; orders `PREPARING` -> `READY`; else 409 |
+| `GET /api/v1/restaurant/overview` | Restaurant | Restaurant summary + status counts + pending decisions | Pending = `SUBMITTED` batches awaiting acknowledgement; metrics backed by tables |
+| `GET /api/v1/restaurant/batches` | Restaurant | `status`, `page`, `page_size` -> paginated summaries with order/item counts | Scoped to the user's restaurant; returns `SUBMITTED` and later batches only (never `CREATED`) |
+| `GET /api/v1/restaurant/batches/{batch_id}` | Restaurant | Batch, slot context, permanent member orders with item snapshots, aggregated preparation quantities | Cross-restaurant batches return 404; queries use `orders.batch_id` membership only |
+| `POST /api/v1/restaurant/batches/{batch_id}/accept` | Restaurant | No body -> updated batch | Acknowledge only a `SUBMITTED` batch (`SUBMITTED` -> `ACCEPTED`); not discretionary approval and there is no reject action |
+| `PATCH /api/v1/restaurant/batches/{batch_id}/preparation` | Restaurant | `{status: "PREPARING"}` -> updated batch | `ACCEPTED` -> `PREPARING`; member orders `CONFIRMED` -> `PREPARING`; else 409/422 |
+| `POST /api/v1/restaurant/batches/{batch_id}/ready` | Restaurant | No body -> updated batch/orders | `PREPARING` -> `READY`; member orders `PREPARING` -> `READY`; READY means packed for delivery-partner collection at the restaurant, not campus arrival; else 409 |
 
-The queue needs a shared agreement that finalized batches are submitted to the restaurant. Current
-`finalize_batch` sets `CREATED`; no code currently transitions it to `SUBMITTED`.
+The lifecycle is `CREATED` (created from eligible paid orders), `SUBMITTED` (visible to the restaurant),
+`ACCEPTED` (acknowledged), `PREPARING`, `READY`, then Member 3's `ASSIGNED`, `DISPATCHED`,
+`ARRIVED`, and `COMPLETED`. The exact transaction boundary between `CREATED` and `SUBMITTED` must
+ensure the restaurant cannot receive `batch.created` before its queue can return the batch.
+Ordinary restaurant rejection is prohibited by the Business Rules.
 
 ## Operations APIs - Member 3
 
@@ -77,8 +119,9 @@ The queue needs a shared agreement that finalized batches are submitted to the r
 | `POST /api/v1/operations/orders/{order_id}/pickup/verify` | Operations | Proposed body with exactly one OTP/QR, no duplicate order ID -> `PickupRecordRead` collection result | Existing service verifies exact order after arrival; current `PickupVerificationRequest` also includes `order_id`, so reconcile schema/path before implementation |
 
 The pickup verification action both verifies and marks collection complete in the existing
-`verify_pickup` service. Do not create a second completion endpoint unless the team identifies a
-separate legitimate workflow.
+`verify_pickup` service. `READY` is a restaurant state, not campus arrival; assignment/dispatch
+must follow readiness, and pickup verification follows `ARRIVED`. Do not create a second completion
+endpoint unless the team identifies a separate legitimate workflow.
 
 ## Shared HTTP behavior
 
@@ -89,10 +132,14 @@ separate legitimate workflow.
   `409` invalid/duplicate lifecycle action, `422` invalid request, and explicit `5xx` for unexpected
   failures. Agree on a consistent resource-enumeration policy.
 - FastAPI validation and domain errors use a `detail` envelope; validation `detail` may be a list.
-- Use `Decimal` and PostgreSQL `Numeric(10, 2)` for money. The server calculates prices, totals,
-  delivery shares, and persisted statuses.
-- Preserve one order per student identity; a delivery batch references a slot and does not replace
-  individual orders or payments.
+- Payment/refund endpoints reject unexpected JSON fields such as `amount`, `success`, or `outcome`
+  with `422`. A globally reused new key with a different operation fingerprint returns
+  `409 Conflict`; retained historical keys are matched only by their original order/type scope.
+  A retry after a failed payment requires a new UUID key.
+- Use `Decimal` and PostgreSQL `Numeric(10, 2)` for money. The server calculates each individual
+  order's item, delivery, and platform fee amount; do not divide delivery fees between orders.
+- Preserve one order and payment per student identity; a batch groups eligible orders for delivery
+  and uses a persistent member relationship rather than treating its slot as its membership.
 - New request/response schemas, route changes, OpenAPI, and generated TypeScript are one coordinated
   contract change.
 
@@ -100,9 +147,11 @@ separate legitimate workflow.
 
 | Decision/change | Members to approve |
 |---|---|
-| Slot discovery/create/join and expiry behavior | 1 + shared backend; 2 consumes slot events |
-| Batch finalization trigger/status and delivery charge source | 1 + 2 + 3 + technical lead |
-| Batch submission, acceptance/rejection, and order propagation | 1 + 2 + 3 |
+| Slot discovery/create/join/leave/cancel, closure, and reminder | 1 + shared backend; 2 consumes slot events |
+| Immediate payment result, per-order fee composition, and active-slot refund | 1 + shared backend |
+| Slot-close finalization, permanent membership, and `batch.created` | 1 + 2 + 3 + shared backend |
+| CampusBite Coins eligibility and future crediting interface | 1 + shared backend; reward terms pending |
+| `CREATED`/`SUBMITTED` publication boundary and restaurant acknowledgement | 1 + 2 + 3 |
 | Delivery state propagation to each individual order | 1 + 2 + 3 |
 | Pickup creation, owner-only credential response, verify request shape | 1 + 3 + shared backend |
 | Event payloads/scopes and when published | Producing and consuming owners |
@@ -110,14 +159,21 @@ separate legitimate workflow.
 
 ## Recommended implementation order
 
-1. Agree this route inventory and resolve its marked request/response gaps.
-2. Implement student restaurant/menu reads and slot reads/create/join, with campus isolation tests.
-3. Implement individual order creation/read and the agreed simulated payment transition.
-4. Implement shared batch finalization trigger/charge source and restaurant submitted queue contract.
-5. Implement restaurant batch detail and accepted/preparation/ready transitions.
-6. Implement operations queues, assignment, dispatch, arrival, and order pickup verification.
-7. Connect ticketed WebSocket events after transaction behavior is tested.
-8. Regenerate OpenAPI and TypeScript types, integrate end-to-end, and run all quality gates.
+1. Agree the remaining route inventory and resolve its marked request/response gaps.
+2. **Completed in Batches 1 and 2:** platform-wide student restaurant/menu reads and campus-scoped
+   slot reads/create/join/leave are implemented with campus-isolation tests.
+3. **Batch 3A:** implement individual cart/order creation and owner-scoped reads with immutable
+   item snapshots and the approved per-order fee breakdown.
+4. **Batch 3B:** implemented independent simulated payment attempt/refund history, idempotent
+   success, retries while active, and active-slot cancellation.
+5. **Batch 3C implemented:** internal slot-close/finalization, exact immutable `orders.batch_id`
+   membership, no-batch closure when no eligible orders exist, and post-commit `batch.created`.
+6. Implement Member 2's submitted-batch queue, acknowledgement, preparation, and ready transitions.
+7. Implement operations queues, assignment, dispatch, arrival, and order pickup verification.
+8. **Implemented for slots:** slot events use the ticketed WebSocket infrastructure and publish
+   after commit. Add future event publishers/consumers as their workflows are implemented.
+9. Regenerate OpenAPI and TypeScript types for each implemented route, then integrate end-to-end
+   and run all quality gates.
 
 Do not add proposed routes to OpenAPI as if implemented. Update the real export only after their
 code and schemas exist.

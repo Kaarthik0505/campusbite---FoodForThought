@@ -5,6 +5,7 @@ export const eventTypes = [
   'slot.updated',
   'slot.participant_joined',
   'slot.participant_left',
+  'slot.reminder',
   'slot.locked',
   'slot.expired',
   'batch.created',
