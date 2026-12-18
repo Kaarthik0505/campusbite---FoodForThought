@@ -83,18 +83,22 @@ payment history, and order cancellation/refund routes. Finalization, reward, tra
 routes remain **NOT IMPLEMENTED**. Failed/refunded/cancelled orders are excluded from Batch 3C;
 restaurant and operations consumers must rely on the committed batch membership, not payment
 history or slot-wide queries. The finalization workflow exists, but no student-facing finalization
-endpoint is defined; restaurant and operations APIs and pickup credential routes remain unimplemented.
+endpoint is defined; restaurant APIs are implemented (see below), while operations and pickup
+credential routes remain unimplemented.
 
 ## Restaurant APIs - Member 2
 
-| Proposed endpoint (NOT IMPLEMENTED) | Role | Request -> response proposal | Validation and dependencies |
+Implemented (see `contracts/api/API_CONTRACT.md` for behavior and transition rules). Scoping is
+`restaurant_id` from the authenticated user; cross-restaurant access returns 404, missing link 403.
+
+| Endpoint | Role | Request -> response | Notes |
 |---|---|---|---|
-| `GET /api/v1/restaurant/overview` | Restaurant | Optional status filters -> restaurant summary and agreed batch status counts | Derive assigned `restaurant_id`; metrics must be backed by tables |
-| `GET /api/v1/restaurant/batches` | Restaurant | Status/page filters -> `DeliveryBatchRead` summaries for assigned restaurant | Return only `SUBMITTED` and later actionable batches, scoped by current user's restaurant |
-| `GET /api/v1/restaurant/batches/{batch_id}` | Restaurant | None -> batch fields, slot context, finalized orders, item snapshots, grouped quantities | Verify batch belongs to user restaurant; query only permanent batch members and minimize student details |
-| `POST /api/v1/restaurant/batches/{batch_id}/accept` | Restaurant | No body -> updated batch | Acknowledge only a `SUBMITTED` batch; this is not discretionary approval and there is no reject action |
-| `PATCH /api/v1/restaurant/batches/{batch_id}/preparation` | Restaurant | Agreed progress status -> updated batch/orders | Transition from `ACCEPTED` to `PREPARING`; no finer-grained progress model exists |
-| `POST /api/v1/restaurant/batches/{batch_id}/ready` | Restaurant | No body -> updated batch/orders | Transition from `PREPARING` to `READY` atomically; READY means packed and ready for delivery-partner collection at the restaurant |
+| `GET /api/v1/restaurant/overview` | Restaurant | Restaurant summary + status counts + pending decisions | Pending = `SUBMITTED` batches awaiting acknowledgement; metrics backed by tables |
+| `GET /api/v1/restaurant/batches` | Restaurant | `status`, `page`, `page_size` -> paginated summaries with order/item counts | Scoped to the user's restaurant; returns `SUBMITTED` and later batches only (never `CREATED`) |
+| `GET /api/v1/restaurant/batches/{batch_id}` | Restaurant | Batch, slot context, permanent member orders with item snapshots, aggregated preparation quantities | Cross-restaurant batches return 404; queries use `orders.batch_id` membership only |
+| `POST /api/v1/restaurant/batches/{batch_id}/accept` | Restaurant | No body -> updated batch | Acknowledge only a `SUBMITTED` batch (`SUBMITTED` -> `ACCEPTED`); not discretionary approval and there is no reject action |
+| `PATCH /api/v1/restaurant/batches/{batch_id}/preparation` | Restaurant | `{status: "PREPARING"}` -> updated batch | `ACCEPTED` -> `PREPARING`; member orders `CONFIRMED` -> `PREPARING`; else 409/422 |
+| `POST /api/v1/restaurant/batches/{batch_id}/ready` | Restaurant | No body -> updated batch/orders | `PREPARING` -> `READY`; member orders `PREPARING` -> `READY`; READY means packed for delivery-partner collection at the restaurant, not campus arrival; else 409 |
 
 The lifecycle is `CREATED` (created from eligible paid orders), `SUBMITTED` (visible to the restaurant),
 `ACCEPTED` (acknowledged), `PREPARING`, `READY`, then Member 3's `ASSIGNED`, `DISPATCHED`,

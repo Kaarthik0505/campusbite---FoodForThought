@@ -104,13 +104,29 @@ pending in the Business Rules.
 
 ### Member 2 — restaurant dashboard
 
-| Proposed method and path | Role | Intent | Proposed request/response |
-|---|---|---|---|
-| `GET /restaurant/batches` | Restaurant | List batches for the authenticated restaurant only | Status filter/pagination TBD; never accept an arbitrary restaurant owner id |
-| `GET /restaurant/batches/{batch_id}` | Restaurant | Read an assigned-restaurant batch and its permanently finalized member orders | Unassigned restaurant resources are denied; never infer membership from all orders for the slot |
-| `POST /restaurant/batches/{batch_id}/accept` | Restaurant | Acknowledge receipt of a submitted batch | No body; `SUBMITTED` → `ACCEPTED`. This is not discretionary approval; restaurants cannot reject finalized batches |
-| `PATCH /restaurant/batches/{batch_id}/preparation` | Restaurant | Update simulated preparation state | Only agreed progress values; `ACCEPTED` → `PREPARING` |
-| `POST /restaurant/batches/{batch_id}/ready` | Restaurant | Mark food packed and ready for delivery-partner collection at the restaurant | `PREPARING` → `READY`; this is not arrival at campus |
+Implemented under `/restaurant` and aligned with the finalized
+[Business Rules](../../docs/phase-3/BUSINESS_RULES.md) and
+[shared implementation contract](../../docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).
+All routes require the `RESTAURANT` role and scope every query by the authenticated user's
+`restaurant_id`; a missing/unlinked restaurant returns 403, and batches owned by another restaurant
+return 404. Batch membership and preparation quantities are read only from the persisted
+`orders.batch_id` membership.
+
+| Method and path | Role | Behavior |
+|---|---|---|
+| `GET /restaurant/overview` | Restaurant | Restaurant identity, per-status batch counts, and `pending_decisions` (SUBMITTED batches awaiting acknowledgement) |
+| `GET /restaurant/batches` | Restaurant | Paginated queue (`page`, `page_size` 1–100, `status` filter); returns `SUBMITTED` and later batches only (never `CREATED`); items include `order_count` and `item_count` from permanent membership |
+| `GET /restaurant/batches/{batch_id}` | Restaurant | Batch detail: slot context, permanent member orders with item snapshots, and `preparation_items` aggregated across permanent members; returns 404 for another restaurant's batch |
+| `POST /restaurant/batches/{batch_id}/accept` | Restaurant | Acknowledge a `SUBMITTED` batch (`SUBMITTED` → `ACCEPTED`); anything else returns 409. This is not discretionary approval and there is no reject action |
+| `PATCH /restaurant/batches/{batch_id}/preparation` | Restaurant | Body `{status: "PREPARING"}` only; `ACCEPTED` → `PREPARING`, member orders `CONFIRMED` → `PREPARING`; else 409/422 |
+| `POST /restaurant/batches/{batch_id}/ready` | Restaurant | `PREPARING` → `READY`; member orders `PREPARING` → `READY`; else 409. READY means packed for delivery-partner collection at the restaurant, not campus arrival |
+
+Notes: `CREATED` batches are an internal pre-submission state and are hidden from the restaurant
+queue; `finalize_batch` promotes the batch to `SUBMITTED` and writes permanent `orders.batch_id`
+membership. Restaurants cannot reject finalized batches (no reject endpoint exists). Restaurant-side
+events published after commit: `restaurant.batch_accepted`, `restaurant.preparation_updated`,
+`batch.ready` (plus `batch.updated` for each transition), delivered to the `batch`, `restaurant`, and
+`campus` rooms.
 
 ### Member 3 — operations dashboard
 

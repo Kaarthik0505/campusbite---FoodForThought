@@ -1,8 +1,16 @@
 # Member 2: restaurant dashboard guide
 
+> **Status: implemented.** The restaurant overview, submitted-batch queue, batch detail,
+> acknowledgement, preparation, and ready flows described below are implemented and aligned with the
+> [Business Rules](BUSINESS_RULES.md): only `SUBMITTED` batches appear in the queue and can be
+> acknowledged; restaurants cannot reject finalized batches (no reject action exists); batch details
+> and preparation quantities come only from persisted `orders.batch_id` membership. Preparation is a
+> single `PREPARING` transition (no finer-grained model); restaurant events
+> (`restaurant.batch_accepted`, `restaurant.preparation_updated`, `batch.ready`, plus `batch.updated`)
+> are published to the `batch`, `restaurant`, and `campus` rooms after commit.
+
 Member 2 owns the restaurant-side batch queue and preparation workflow. The Batch 3C shared backend
-now provides submitted batches and immutable `orders.batch_id` membership; restaurant APIs and UI
-remain **NOT IMPLEMENTED** unless called out as existing.
+now provides submitted batches and immutable `orders.batch_id` membership.
 The [Business Rules](BUSINESS_RULES.md) are authoritative: a restaurant acknowledges valid submitted
 batches and cannot reject finalized batches.
 The [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) defines finalized member

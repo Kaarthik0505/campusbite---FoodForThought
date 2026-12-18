@@ -1,0 +1,228 @@
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.orm import Session
+
+from app.api.dependencies import require_role
+from app.core.exceptions import DomainError
+from app.db.session import get_db
+from app.models.batch import DeliveryBatch
+from app.models.enums import BatchStatus, Role
+from app.models.user import User
+from app.schemas.restaurant import (
+    BatchDetailRead,
+    BatchOrderItemRead,
+    BatchOrderRead,
+    BatchQueueItem,
+    BatchQueuePage,
+    BatchSlotContextRead,
+    PreparationItemRead,
+    PreparationUpdateRequest,
+    RestaurantOverviewRead,
+    RestaurantSummaryRead,
+)
+from app.schemas.websocket import EventType
+from app.services.restaurant_batch_service import (
+    accept_batch,
+    get_batch_detail,
+    list_batches,
+    load_batch_orders,
+    mark_preparing,
+    mark_ready,
+    restaurant_overview,
+)
+from app.websocket.events import batch_event_payload, publish_batch_event
+
+router = APIRouter()
+
+restaurant_user = require_role(Role.RESTAURANT)
+
+
+def _queue_item(
+    batch: DeliveryBatch, counts: dict[int, tuple[int, int]]
+) -> BatchQueueItem:
+    order_count, item_count = counts.get(batch.id, (0, 0))
+    return BatchQueueItem(
+        id=batch.id,
+        created_at=batch.created_at,
+        updated_at=batch.updated_at,
+        slot_id=batch.slot_id,
+        campus_id=batch.campus_id,
+        restaurant_id=batch.restaurant_id,
+        status=batch.status,
+        total_delivery_charge=batch.total_delivery_charge,
+        finalized_at=batch.finalized_at,
+        order_count=order_count,
+        item_count=item_count,
+    )
+
+
+def _detail_response(db: Session, batch: DeliveryBatch) -> BatchDetailRead:
+    orders = load_batch_orders(db, batch)
+    preparation: dict[int, PreparationItemRead] = {}
+    order_reads: list[BatchOrderRead] = []
+    for order in orders:
+        item_reads = [
+            BatchOrderItemRead(
+                menu_item_id=item.menu_item_id,
+                name=item.menu_item_name,
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+                line_total=item.line_total,
+            )
+            for item in order.items
+        ]
+        for item in order.items:
+            current = preparation.get(item.menu_item_id)
+            if current is None:
+                preparation[item.menu_item_id] = PreparationItemRead(
+                    menu_item_id=item.menu_item_id,
+                    name=item.menu_item_name,
+                    quantity=item.quantity,
+                )
+            else:
+                current.quantity += item.quantity
+        order_reads.append(
+            BatchOrderRead(
+                id=order.id,
+                status=order.status,
+                payment_status=order.payment_status,
+                items_subtotal=order.items_subtotal,
+                delivery_fee=order.delivery_fee,
+                platform_fee=order.platform_fee,
+                total_amount=order.total_amount,
+                created_at=order.created_at,
+                items=item_reads,
+            )
+        )
+    slot = batch.slot
+    return BatchDetailRead(
+        id=batch.id,
+        created_at=batch.created_at,
+        updated_at=batch.updated_at,
+        slot_id=batch.slot_id,
+        campus_id=batch.campus_id,
+        restaurant_id=batch.restaurant_id,
+        status=batch.status,
+        total_delivery_charge=batch.total_delivery_charge,
+        finalized_at=batch.finalized_at,
+        slot=BatchSlotContextRead(
+            id=slot.id,
+            status=slot.status,
+            starts_at=slot.starts_at,
+            expires_at=slot.expires_at,
+            duration_minutes=slot.duration_minutes,
+        ),
+        orders=order_reads,
+        preparation_items=sorted(
+            preparation.values(), key=lambda item: item.name.lower()
+        ),
+    )
+
+
+def _detail_after_action(db: Session, batch_id: int, user: User) -> BatchDetailRead:
+    batch = get_batch_detail(db, user, batch_id)
+    return _detail_response(db, batch)
+
+
+@router.get("/overview", response_model=RestaurantOverviewRead)
+def overview(
+    user: User = Depends(restaurant_user),
+    db: Session = Depends(get_db),
+) -> RestaurantOverviewRead:
+    restaurant, status_counts, pending = restaurant_overview(db, user)
+    return RestaurantOverviewRead(
+        restaurant=RestaurantSummaryRead(
+            id=restaurant.id,
+            name=restaurant.name,
+            cuisine_type=restaurant.cuisine_type,
+            campus_id=restaurant.campus_id,
+            base_delivery_fee=restaurant.base_delivery_fee,
+            is_active=restaurant.is_active,
+        ),
+        status_counts=status_counts,
+        pending_decisions=pending,
+    )
+
+
+@router.get("/batches", response_model=BatchQueuePage)
+def list_batch_queue(
+    status_filter: BatchStatus | None = Query(default=None, alias="status"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    user: User = Depends(restaurant_user),
+    db: Session = Depends(get_db),
+) -> BatchQueuePage:
+    batches, counts, total = list_batches(
+        db, user, status=status_filter, page=page, page_size=page_size
+    )
+    return BatchQueuePage(
+        items=[_queue_item(batch, counts) for batch in batches],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/batches/{batch_id}", response_model=BatchDetailRead)
+def batch_detail(
+    batch_id: int,
+    user: User = Depends(restaurant_user),
+    db: Session = Depends(get_db),
+) -> BatchDetailRead:
+    batch = get_batch_detail(db, user, batch_id)
+    return _detail_response(db, batch)
+
+
+@router.post(
+    "/batches/{batch_id}/accept",
+    response_model=BatchDetailRead,
+    status_code=status.HTTP_200_OK,
+)
+async def accept(
+    batch_id: int,
+    user: User = Depends(restaurant_user),
+    db: Session = Depends(get_db),
+) -> BatchDetailRead:
+    batch = accept_batch(db, user, batch_id)
+    payload = batch_event_payload(batch)
+    await publish_batch_event(batch, EventType.RESTAURANT_BATCH_ACCEPTED, payload)
+    await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
+    return _detail_after_action(db, batch.id, user)
+
+
+@router.patch(
+    "/batches/{batch_id}/preparation",
+    response_model=BatchDetailRead,
+    status_code=status.HTTP_200_OK,
+)
+async def update_preparation(
+    batch_id: int,
+    body: PreparationUpdateRequest,
+    user: User = Depends(restaurant_user),
+    db: Session = Depends(get_db),
+) -> BatchDetailRead:
+    if body.status != BatchStatus.PREPARING:
+        raise DomainError(
+            "Only the PREPARING status is supported by this endpoint", status_code=422
+        )
+    batch = mark_preparing(db, user, batch_id)
+    payload = batch_event_payload(batch)
+    await publish_batch_event(batch, EventType.RESTAURANT_PREPARATION_UPDATED, payload)
+    await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
+    return _detail_after_action(db, batch.id, user)
+
+
+@router.post(
+    "/batches/{batch_id}/ready",
+    response_model=BatchDetailRead,
+    status_code=status.HTTP_200_OK,
+)
+async def ready(
+    batch_id: int,
+    user: User = Depends(restaurant_user),
+    db: Session = Depends(get_db),
+) -> BatchDetailRead:
+    batch = mark_ready(db, user, batch_id)
+    payload = batch_event_payload(batch)
+    await publish_batch_event(batch, EventType.BATCH_READY, payload)
+    await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
+    return _detail_after_action(db, batch.id, user)
