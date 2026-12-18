@@ -1,8 +1,8 @@
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from threading import Barrier, BrokenBarrierError, Event
-import time
 
 import pytest
 from sqlalchemy import select
@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.exceptions import DomainError
+from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
 from app.models.enums import (
     AssignmentStatus,
@@ -18,7 +19,6 @@ from app.models.enums import (
     PaymentStatus,
     Role,
 )
-from app.models.batch import DeliveryBatch
 from app.models.delivery import DeliveryAssignment
 from app.models.order import Order
 from app.models.pickup import PickupRecord
@@ -26,7 +26,11 @@ from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot, SlotParticipant
 from app.models.user import User
 from app.services.batch_service import finalize_batch
-from app.services.operations_service import assign_delivery_partner
+from app.services.operations_service import (
+    assign_delivery_partner,
+    dispatch_batch,
+    mark_delivery_in_transit,
+)
 from app.services.pickup_service import verify_pickup
 from app.services.slot_service import create_slot, join_slot
 
@@ -74,7 +78,7 @@ def create_slot_with_users(db: Session) -> tuple[Slot, User, User]:
     return slot, first_student, second_student
 
 
-def test_partial_indexes_enforce_only_active_participant_and_order(db: Session) -> None:
+def test_partial_index_enforces_active_participant_but_allows_multiple_orders(db: Session) -> None:
     slot, first_student, second_student = create_slot_with_users(db)
     participant = join_slot(db, slot_id=slot.id, user_id=second_student.id)
 
@@ -102,7 +106,8 @@ def test_partial_indexes_enforce_only_active_participant_and_order(db: Session) 
         status=OrderStatus.PENDING_PAYMENT,
         payment_status=PaymentStatus.PENDING,
         items_subtotal=Decimal("10.00"),
-        delivery_share=Decimal("0.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
         total_amount=Decimal("10.00"),
     )
     db.add(active_order)
@@ -115,19 +120,17 @@ def test_partial_indexes_enforce_only_active_participant_and_order(db: Session) 
         status=OrderStatus.CONFIRMED,
         payment_status=PaymentStatus.PAID,
         items_subtotal=Decimal("10.00"),
-        delivery_share=Decimal("0.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
         total_amount=Decimal("10.00"),
     )
     db.add(duplicate_order)
-    with pytest.raises(IntegrityError):
-        db.commit()
-    db.rollback()
+    db.commit()
+    assert duplicate_order.id != active_order.id
 
     active_order = db.get(Order, active_order.id)
     assert active_order is not None
     active_order.status = OrderStatus.CANCELLED
-    db.commit()
-    db.add(duplicate_order)
     db.commit()
 
 
@@ -144,7 +147,8 @@ def test_postgres_slot_lock_serializes_join_with_batch_finalization(db: Session)
         status=OrderStatus.CONFIRMED,
         payment_status=PaymentStatus.PAID,
         items_subtotal=Decimal("10.00"),
-        delivery_share=Decimal("0.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
         total_amount=Decimal("10.00"),
     )
     db.add(order)
@@ -227,7 +231,8 @@ def test_postgres_rejects_slot_campus_or_restaurant_mismatches(
             status=OrderStatus.CONFIRMED,
             payment_status=PaymentStatus.PAID,
             items_subtotal=Decimal("10.00"),
-            delivery_share=Decimal("0.00"),
+            delivery_fee=Decimal("0.00"),
+            platform_fee=Decimal("0.00"),
             total_amount=Decimal("10.00"),
         )
     else:
@@ -289,7 +294,8 @@ def test_postgres_rejects_incorrect_order_total(db: Session) -> None:
             status=OrderStatus.CONFIRMED,
             payment_status=PaymentStatus.PAID,
             items_subtotal=Decimal("10.00"),
-            delivery_share=Decimal("1.00"),
+            delivery_fee=Decimal("1.00"),
+            platform_fee=Decimal("0.00"),
             total_amount=Decimal("10.00"),
         )
     )
@@ -390,6 +396,58 @@ def test_postgres_concurrent_assignment_allows_one_winner(db: Session) -> None:
     assert len(assignments) == 1
 
 
+def test_postgres_concurrent_in_transit_transition_is_idempotent(db: Session) -> None:
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("Concurrent row locking semantics require PostgreSQL")
+
+    slot, _, _ = create_slot_with_users(db)
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=slot.campus_id,
+        restaurant_id=slot.restaurant_id,
+        status=BatchStatus.READY,
+        total_delivery_charge=Decimal("10.00"),
+        finalized_at=datetime.now(timezone.utc),
+    )
+    db.add(batch)
+    db.commit()
+    assign_delivery_partner(
+        db,
+        batch_id=batch.id,
+        partner_name="Campus Driver",
+        partner_phone="+10000000000",
+    )
+    dispatch_batch(db, batch_id=batch.id)
+
+    session_factory = sessionmaker(bind=db.get_bind())
+    barrier = Barrier(2)
+    outcomes: list[str] = []
+
+    def mark_in_transit() -> None:
+        worker_db = session_factory()
+        try:
+            barrier.wait(timeout=5)
+            _, changed = mark_delivery_in_transit(worker_db, batch_id=batch.id)
+            outcomes.append("changed" if changed else "already")
+        except (DomainError, BrokenBarrierError):
+            outcomes.append("rejected")
+        finally:
+            worker_db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(mark_in_transit) for _ in range(2)]
+        for future in futures:
+            future.result(timeout=10)
+
+    db.expire_all()
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    )
+    assert sorted(outcomes) == ["already", "changed"]
+    assert assignment is not None
+    assert assignment.status == AssignmentStatus.IN_TRANSIT
+
+
 def test_postgres_concurrent_pickup_verification_allows_one_winner(db: Session) -> None:
     if db.get_bind().dialect.name != "postgresql":
         pytest.skip("Concurrent row locking semantics require PostgreSQL")
@@ -403,7 +461,8 @@ def test_postgres_concurrent_pickup_verification_allows_one_winner(db: Session) 
         status=OrderStatus.ARRIVED,
         payment_status=PaymentStatus.PAID,
         items_subtotal=Decimal("10.00"),
-        delivery_share=Decimal("0.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
         total_amount=Decimal("10.00"),
     )
     db.add(order)

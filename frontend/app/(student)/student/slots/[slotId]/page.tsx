@@ -151,6 +151,14 @@ export default function SlotDetailPage() {
             </button>
           )}
         </div>
+        {slot.is_joined && canMutate ? (
+          <Link
+            className="mt-4 inline-flex rounded-lg bg-[#f28b45] px-4 py-2.5 text-sm font-bold text-[#2b261f] hover:bg-[#ffad69]"
+            href={`/student/slots/${slotId}/order`}
+          >
+            Choose menu items
+          </Link>
+        ) : null}
         {!canMutate ? (
           <p className="mt-4 text-sm text-muted">This slot is closed. Joining and leaving are locked.</p>
         ) : null}

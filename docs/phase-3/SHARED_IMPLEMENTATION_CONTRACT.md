@@ -9,16 +9,17 @@ implementation contract and impact record, not a claim that the listed Phase 3 f
 
 | Area | Existing code | Gap against finalized rules |
 |---|---|---|
-| Slots | `Slot` stores `OPEN`, duration, start, and expiry; creation defaults to 45 minutes and validates 30–60; students can discover, create, join, and leave campus slots; a managed scheduler closes expired slots and queues `slot.expired`; final-window reminders are persisted once per active participant and delivered privately through the WebSocket manager | Order cancellation/refunds and their interaction with participation leave remain pending |
-| Orders and payment | `create_order` persists an individual `Order` in `PENDING_PAYMENT` with `PaymentStatus.PENDING`; item prices are snapshotted | No payment endpoint/service, failed-payment state/record, active-slot refund workflow, or payment attempt history |
-| Order price | `Order` stores `items_subtotal`, `delivery_share`, and `total_amount`; the database constrains total to subtotal plus delivery share | No platform-fee field or per-order full delivery-fee contract; `delivery_share` reflects the old shared-fee model |
+| Slots | `Slot` stores `OPEN`, duration, start, and expiry; creation defaults to 45 minutes and validates 30–60; students can discover, create, join, and leave campus slots; a managed scheduler closes expired slots and queues `slot.expired`; final-window reminders are persisted once per active participant and delivered privately through the WebSocket manager | Batch 3A blocks leaving while an uncancelled order exists; payment/refund cancellation arrives in Batch 3B |
+| Orders and payment | Batch 3A implements student order create/list/detail APIs; the service persists individual pending orders with immutable item name/price snapshots and server-calculated fee breakdowns | Batch 3B payment endpoint/service and durable attempt/refund history remain unimplemented |
+| Order price | The development database remains at the pre-Batch-3A schema with legacy `delivery_share`; migration `d3c7b9a2e615` adds `delivery_fee` and `platform_fee`, preserves existing totals, snapshots item names, and removes the one-order-per-slot index | Runtime pricing uses item subtotal + full per-order restaurant base delivery fee + configured platform fee; the migration must be applied before using the updated model against PostgreSQL |
 | Batch membership | `DeliveryBatch` has one unique `slot_id`; `Order` has no batch reference or association | The exact eligible order set cannot be persisted; coordinated migration required |
-| Finalization | `finalize_batch` locks the slot, selects confirmed/paid orders, accepts `total_delivery_charge` from its caller, calculates shared delivery shares, creates `CREATED`, and commits | It does not own slot closure/payment, price each order's full fees, persist membership, transition to restaurant-visible `SUBMITTED`, or publish `batch.created` |
+| Finalization | The existing `finalize_batch` locks the slot, selects confirmed/paid orders, accepts a caller-supplied delivery charge, creates `CREATED`, and commits; it does not allocate shared fees or persist membership | Batch 3C replaces this incomplete workflow with slot-close selection, nullable `orders.batch_id`, `CREATED` → `SUBMITTED`, and post-commit `batch.created`; zero eligible orders create no batch |
 | WebSockets | Phase 2 envelope, ticketing, authorization, manager, and event constants exist; slot expiry and reminder events use a PostgreSQL outbox with stable event IDs and retryable delivery | The socket manager remains process-local; general domain events have no durable replay or cross-process broadcast |
 | Rewards | No coin model, ledger, service, endpoint, or event exists | Reward tiers, values, redemption, credit timing, persistence, and interface are pending |
 
-These are source-code observations, not proposed behavior. Feature owners must reuse the existing
-auth, service, and WebSocket infrastructure and coordinate changes to shared files.
+These are source-code observations, not proposed behavior. The order schema migration is pending
+against the shared development database. Feature owners must reuse the existing auth, service, and
+WebSocket infrastructure and coordinate changes to shared files.
 
 Restaurant discovery is platform-wide. All participating active restaurants are visible to
 authenticated students across campuses. Campus association applies to fulfilment workflows, not
@@ -33,8 +34,9 @@ restaurant ownership or discovery.
   There is no participant cap.
 - Each individual order can enter simulated payment immediately after order placement. The amount is
   for that order and includes applicable item, delivery, and platform fees.
-- Participation and cancellation are allowed only while the slot is active. Paid order cancellation
-  during that time requires corresponding refund handling. No cancellation is allowed after closure.
+- Participation and cancellation are allowed only while the slot is active. An order must be
+  cancelled before its participant can leave; paid cancellation requires a full simulated refund.
+  No cancellation is allowed after closure.
 - The slot closes at its scheduled expiry. A reminder is sent in-app during the final 5–10 minutes.
   The current scheduler uses a configurable 15-second polling interval and a final 10-minute
   window; reminder persistence and its private WebSocket event use the same PostgreSQL transaction.
@@ -47,25 +49,27 @@ persist one batch and its exact membership, and prevent a second finalization. A
 no partial batch or published event. Implement the transaction with the existing PostgreSQL/SQLAlchemy
 patterns and test the races using PostgreSQL.
 
-The exact payment state representation, failed-payment representation, amount-composition fields,
-refund operation/timing/retry behavior, and whether payment is a row or an order-owned record are
-**PENDING shared API/database decisions**. The finalized eligibility rule is not pending: only
-successfully paid, eligible, non-cancelled orders at slot closure may be included; pending, failed,
-unpaid, and cancelled orders are excluded.
+Batch 3B must preserve each order's payment-attempt and refund history, record failed attempts, allow
+retries only while the slot is active, and make successful payment idempotent. Exact simulator
+outcome behavior and retry mechanics remain implementation details; they must not introduce a real
+provider. The finalized eligibility rule is not pending: only successfully paid, eligible,
+non-cancelled orders at slot closure may be included; pending, failed, unpaid, and cancelled orders
+are excluded.
 
 ## 2. Individual amount and payment contract
 
 - Keep each order and its payment result attributable to its student/order.
 - Never allocate or split a delivery charge across orders.
-- The business amount includes normal item price, applicable delivery fee, and platform fee.
+- The order amount is `items_subtotal + delivery_fee + platform_fee`.
+- `delivery_fee` is the restaurant's configured `base_delivery_fee`, charged in full per order.
+- `platform_fee` is server-configured and defaults to `Decimal("0.00")`.
 - Use `Decimal` and PostgreSQL `Numeric(10, 2)` for every persisted monetary component.
-- Existing `Restaurant.base_delivery_fee` is available, but how it determines each order's full
-  delivery fee, and the platform-fee source/calculation, must be specified before payment routes or
-  totals are implemented.
-- The meaning of the existing `DeliveryBatch.total_delivery_charge` under full individual fees is
-  also pending. Do not treat it as a pool to divide or as a discount source.
+- Do not divide, pool, or discount the delivery fee. The client never calculates authoritative prices.
+- `DeliveryBatch.total_delivery_charge` must not be used to divide or discount individual order fees;
+  its future reporting meaning remains to be specified.
 - `PaymentStatus` currently has `PENDING`, `PAID`, and `REFUNDED`; it has no `FAILED` value. Do not
-  overload an existing state to represent failure without an approved contract and migration.
+  overload an existing state to represent failure. Batch 3B must represent failed attempts and
+  preserve attempt/refund history through an approved schema change.
 
 See the proposed route inventory in [API ownership](API_OWNERSHIP.md) and
 [API contract](../../contracts/api/API_CONTRACT.md). Route names and exact request/response fields
@@ -78,10 +82,10 @@ Membership is immutable after finalization; one order cannot belong to multiple 
 and operations reads, item aggregation, delivery, pickup, and reward eligibility must use this
 relationship, never `orders.slot_id == batch.slot_id` as a substitute.
 
-The current schema has only `DeliveryBatch.slot_id` and `Order.slot_id`. A coordinated Alembic
-migration is required before any feature relies on finalized membership. The team must choose and
-review the representation (for example, an order foreign key or an association table) and enforce
-batch/order slot, campus, and restaurant consistency. This document does not select a schema shape.
+The current schema has only `DeliveryBatch.slot_id` and `Order.slot_id`. Batch 3C adds nullable
+`orders.batch_id`; one order can reference at most one batch. The coordinated migration must enforce
+matching slot, campus, and restaurant and prevent membership changes after assignment. Do not
+reconstruct historical membership by assigning every order sharing a slot to an old batch.
 
 **Ownership:** Member 1 owns selecting and persisting membership in the finalization workflow.
 Shared backend/data ownership coordinates the model, migration, constraints, and backfill/release
@@ -96,17 +100,15 @@ Use the agreed lifecycle meanings:
 
 - Member 1 creates the batch from paid eligible orders at slot closure, persists its permanent
   membership, and makes it available as `SUBMITTED`.
-- Whether `CREATED` is persisted separately or is an internal step in the same commit is a
-  **PENDING implementation detail**. Do not publish an event while the restaurant cannot retrieve
-  the submitted batch.
+- Persist the agreed lifecycle `CREATED` → `SUBMITTED`; both states must be reached within the
+  finalization transaction so the restaurant sees only committed `SUBMITTED` batches.
 - Member 2's restaurant query is scoped to the authenticated restaurant and returns the batch's
   persisted members only. Restaurant acknowledgement is not discretionary approval. No reject
   endpoint/action is allowed.
 - `READY` means all food is packed and ready for delivery-partner collection **at the restaurant**.
   Member 3 may assign only after that state. `READY` is not campus arrival.
 - Member 3 owns simulated assignment, dispatch, arrival, pickup verification, and completion.
-- A slot with zero eligible paid orders has no approved batch behavior yet; deciding between no batch
-  and an empty batch is **PENDING** and must not be guessed.
+- A slot with zero eligible paid orders is closed/expired without creating a batch.
 
 The existing `BatchStatus.CANCELLED` enum value is not part of this finalized normal lifecycle.
 Do not use it as an invented rejection/refund path. Any decision to remove or use that persisted

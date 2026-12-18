@@ -8,7 +8,12 @@ import type { ReactNode } from 'react'
 import type { Role } from '@/types/api'
 import { BackendHealthBadge } from '@/components/common/BackendHealthBadge'
 import { RoleGuard } from '@/components/common/RoleGuard'
-import { clearRestaurantQueries, clearSlotQueries } from '@/services/api/client'
+import {
+  clearOrderQueries,
+  clearRestaurantQueries,
+  clearSlotQueries,
+} from '@/services/api/client'
+import { useCartStore } from '@/store/useCartStore'
 import { useAuthStore } from '@/store/useAuthStore'
 
 const workspaceInfo: Record<Role, { name: string; href: string; title: string }> = {
@@ -33,6 +38,7 @@ export function WorkspaceShell({
   const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
   const clearSession = useAuthStore((state) => state.clearSession)
+  const clearCart = useCartStore((state) => state.clearCart)
   const info = workspaceInfo[role]
 
   return (
@@ -53,6 +59,8 @@ export function WorkspaceShell({
               onClick={() => {
                 clearRestaurantQueries(queryClient)
                 clearSlotQueries(queryClient)
+                clearOrderQueries(queryClient)
+                clearCart()
                 clearSession()
                 router.replace('/login')
               }}
@@ -75,12 +83,20 @@ export function WorkspaceShell({
               {info.title}
             </Link>
             {role === 'STUDENT' ? (
-              <Link
-                className="mt-2 block rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-emerald-50 hover:text-primary"
-                href="/student/slots"
-              >
-                Campus slots
-              </Link>
+              <>
+                <Link
+                  className="mt-2 block rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-emerald-50 hover:text-primary"
+                  href="/student/slots"
+                >
+                  Campus slots
+                </Link>
+                <Link
+                  className="mt-2 block rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-emerald-50 hover:text-primary"
+                  href="/student/orders"
+                >
+                  My orders
+                </Link>
+              </>
             ) : null}
           </aside>
           <main className="p-5 sm:p-8">{children}</main>

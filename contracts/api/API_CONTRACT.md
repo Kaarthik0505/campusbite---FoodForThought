@@ -27,6 +27,9 @@ route below is not implemented merely because its behavior has been agreed.
 | `GET /slots/{slot_id}` | Bearer JWT, `STUDENT` role | Positive slot ID | Campus-owned `SlotRead` | `401`; `403` wrong role; `404` other-campus/missing slot |
 | `POST /slots/{slot_id}/join` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead` | `401`; `403` wrong role/campus; `404` slot; `409` duplicate/closed/expired/finalized |
 | `DELETE /slots/{slot_id}/participants/me` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead`; repeated leave is idempotent | `401`; `403` wrong role/campus; `404` slot; `409` closed/expired |
+| `POST /orders` | Bearer JWT, `STUDENT` role | `OrderCreateRequest`: `slot_id`, nonempty `items` of `menu_item_id` and positive `quantity` | `OrderRead`: owner/campus/restaurant derived server-side; item name/price snapshots and subtotal/delivery/platform/total fees | `401`; `403` wrong role/campus; `404` slot/menu item; `409` nonparticipant, closed slot, unavailable/mismatched menu; `422` invalid request |
+| `GET /orders/me` | Bearer JWT, `STUDENT` role | Optional `limit` (1–100, default 20), `offset` (default 0), `status` | Caller-owned `OrderRead[]`, newest first | `401`; `403` wrong role; `422` invalid query |
+| `GET /orders/{order_id}` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `OrderRead` with item snapshots and fee breakdown | `401`; `403` wrong role; `404` absent or another user's order |
 
 Slot expiry and final-window reminders are processed by a managed backend scheduler,
 independently of `GET /slots`. The polling interval is configured by
@@ -39,8 +42,9 @@ Restaurant discovery is platform-wide. All participating active restaurants are 
 authenticated students across campuses. Campus association applies to fulfilment workflows, not
 restaurant ownership or discovery.
 
-Unavailable menu items are returned for display but must not be selectable. Future order-creation
-APIs must re-check `is_available` on the server and reject unavailable items.
+Unavailable menu items are returned for display but must not be selectable. The order-creation API
+rechecks `is_available` on the server and rejects unavailable items. Client prices and totals are
+never authoritative.
 | `POST /auth/ws-ticket` | Bearer JWT | None | `{ "ticket": "<opaque-one-time-ticket>", "expires_in": 30 }` | `401` missing/invalid/expired token |
 | `GET /operations/health` | Bearer JWT, `OPERATIONS` role | None | `{ "status": "ok" }` | `401` missing/invalid token; `403` wrong role |
 | WebSocket `/ws` | One-time ticket, see WS contract | Subscription/control messages | Connection control frames and typed event envelopes | Close `4401` invalid ticket, `4403` unsupported user association; subscription errors stay on socket |
@@ -51,32 +55,30 @@ ticket endpoint is.
 
 ## Remaining proposed Phase 3 route inventory
 
-Restaurant discovery and the five campus slot routes are implemented and documented in the table
-above. The remaining routes below are an ownership and capability plan; **none of these remaining
-routes are implemented**. Exact response fields, pagination, status transitions, and request schemas
-must be ratified in a contract PR before implementation. Existing models/schemas describe only the
-current implementation; do not infer missing fields or treat proposed routes as implemented
-behavior.
+Restaurant discovery, the five campus slot routes, and Batch 3A order create/read routes are
+implemented and documented in the table above. The remaining routes below are an ownership and
+capability plan; **none of these remaining routes are implemented**. Exact response fields,
+pagination, status transitions, and request schemas must be ratified in a contract PR before
+implementation. Existing models/schemas describe only the current implementation; do not infer
+missing fields or treat proposed routes as implemented behavior.
 
 ### Member 1 — student application
 
 | Proposed method and path | Role | Intent | Proposed request/response |
 |---|---|---|---|
 | `GET /campuses` | Public or authenticated (decision pending) | List active campuses and central pickup point names | Query filters/pagination TBD; returns campus summaries |
-| `POST /orders` | Student | Create one independently identifiable order after joining | Body carries `slot_id` and menu-item ids/quantities; user, campus, restaurant, and prices are server-derived; returns own order |
-| `POST /orders/{order_id}/payment/confirm` | Student | Initiate/confirm simulated payment for the caller's own order immediately after order placement | Complete individual amount includes applicable item, delivery, and platform fees. Exact payment result and fee composition are pending; no payment service exists |
-| `GET /orders/me` | Student | List only the caller's orders | Status/date pagination TBD |
-| `GET /orders/{order_id}` | Student | Read an owned order and its line items | Other users' orders return 404/403 per agreed enumeration policy |
-| `POST /orders/{order_id}/cancel` | Student | Cancel the caller's own order while its slot is active | Paid cancellation requires refund handling; mechanics are pending. After slot closure return a lifecycle conflict |
+| `POST /orders/{order_id}/payment/confirm` | Student | Batch 3B: initiate/confirm simulated payment for the caller's order | Full individual amount is item subtotal + restaurant base delivery fee + configured platform fee. Payment history, failure/retry, and refund workflow are Batch 3B; not implemented in Batch 3A |
+| `POST /orders/{order_id}/cancel` | Student | Batch 3B: cancel the caller's order while its slot is active | A paid order requires a full simulated refund and preserved history before leaving; after slot closure return a lifecycle conflict |
 | `GET /orders/{order_id}/pickup` | Student | Read the caller's pickup availability/credential | Only available after the corresponding batch/order arrival; credential transport/storage policy required |
 
-Member 1 owns immediate individual payment, active-slot cancellation/refund integration, slot-close
-batch finalization, permanent membership, reward eligibility/integration, and the post-commit
-`batch.created` event. Finalization is a shared service workflow, not a student HTTP action. It
-selects successfully paid eligible orders at slot closure and persists their exact membership. Each
-student pays their full individual amount; delivery fees are not shared. The current service accepts
-a caller-supplied delivery charge and does not persist membership. The full per-order delivery and
-platform fee composition, payment persistence, and refund mechanics remain pending.
+Batch 3A implements individual order creation and owner-scoped reads with server-calculated
+`items_subtotal + delivery_fee + platform_fee`, where `delivery_fee` is the restaurant's full
+`base_delivery_fee` and `platform_fee` is server-configured (default ₹0.00). Batch 3B implements
+individual simulated payment, retry/attempt and refund history, and active-slot cancellation. Batch
+3C owns slot-close finalization, permanent `orders.batch_id` membership, and post-commit
+`batch.created`. Finalization is not a student HTTP action; it selects successfully paid eligible
+orders at closure. Zero eligible orders close/expire without a batch. Do not share delivery fees or
+infer membership from a slot.
 Restaurant list, detail, and menu read endpoints are implemented for authenticated students
 platform-wide. Restaurant descriptions are derived from existing cuisine and pickup-point data;
 the database does not store a restaurant bio or image. Menu responses include each item's
@@ -101,10 +103,11 @@ pending in the Business Rules.
 | Proposed method and path | Role | Intent | Proposed request/response |
 |---|---|---|---|
 | `GET /operations/overview` | Operations | Read persisted global batch counts and queues | Implemented; no campus scope |
-| `GET /operations/batches` | Operations | List persisted batches, optionally filtered by status | Implemented |
-| `GET /operations/batches/{batch_id}` | Operations | Read one persisted batch | Implemented; missing IDs return `404` |
+| `GET /operations/batches` | Operations | List persisted batches, optionally filtered by status | Implemented; includes assignment status without partner contact details |
+| `GET /operations/batches/{batch_id}` | Operations | Read one persisted batch | Implemented; includes assignment status; missing IDs return `404` |
 | `POST /operations/batches/{batch_id}/assignment` | Operations | Assign simulated delivery partner details | Implemented only for `READY`; one assignment per batch |
 | `POST /operations/batches/{batch_id}/dispatch` | Operations | Mark a valid assigned batch dispatched | Implemented with committed server timestamps |
+| `PATCH /operations/batches/{batch_id}/assignment/status` | Operations | Advance assignment from `PICKED_UP` to `IN_TRANSIT` | Implemented; only valid after dispatch; repeat is idempotent; emits committed `batch.updated` |
 | `POST /operations/batches/{batch_id}/arrival` | Operations | Record campus pickup-point arrival | Implemented for a dispatched batch |
 | `POST /operations/orders/{order_id}/pickup/verify` | Operations | Verify an order-specific OTP or QR credential | Implemented using the existing secure service; body contains exactly one of `otp_code` or `qr_token` (order ID comes from the path) |
 
@@ -117,8 +120,9 @@ pending in the Business Rules.
   validation. Consistently document the chosen 403/404 resource-enumeration policy.
 - All monetary input and output uses decimal string/JSON number handling backed by `Decimal` and
   `Numeric(10, 2)`; never calculate with binary floats. The server computes each individual order's
-  item, delivery, and platform fees. Do not divide delivery fees between orders; no group-order
-  discounts or promotional subsidies are allowed.
+  item subtotal, full restaurant base delivery fee, and configured platform fee (default ₹0.00).
+  Do not divide delivery fees between orders; no group-order discounts or promotional subsidies
+  are allowed. The client never supplies authoritative prices or totals.
 - Finalized batch membership is permanent and explicit in the database. Restaurant and operations
   queries must use that membership, not slot-wide order queries.
 - Create API request/response Pydantic schemas and tests with each implemented feature. Regenerate

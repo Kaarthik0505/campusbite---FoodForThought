@@ -16,6 +16,15 @@ class OrderCreateRequest(BaseModel):
     items: list[OrderItemCreate] = Field(min_length=1)
 
 
+class OrderItemRead(TimestampedRead):
+    order_id: int
+    menu_item_id: int
+    menu_item_name: str
+    quantity: int
+    unit_price: Decimal
+    line_total: Decimal
+
+
 class OrderRead(TimestampedRead):
     slot_id: int
     user_id: int
@@ -24,5 +33,7 @@ class OrderRead(TimestampedRead):
     status: OrderStatus
     payment_status: PaymentStatus
     items_subtotal: Decimal
-    delivery_share: Decimal
+    delivery_fee: Decimal
+    platform_fee: Decimal
     total_amount: Decimal
+    items: list[OrderItemRead]

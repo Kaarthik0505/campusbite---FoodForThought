@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.exceptions import DomainError
 from app.models.batch import DeliveryBatch
@@ -14,14 +14,22 @@ def list_operations_batches(
     *,
     status: BatchStatus | None = None,
 ) -> list[DeliveryBatch]:
-    statement = select(DeliveryBatch).order_by(DeliveryBatch.id)
+    statement = (
+        select(DeliveryBatch)
+        .options(selectinload(DeliveryBatch.assignment))
+        .order_by(DeliveryBatch.id)
+    )
     if status is not None:
         statement = statement.where(DeliveryBatch.status == status)
     return list(db.scalars(statement))
 
 
 def get_operations_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
-    batch = db.get(DeliveryBatch, batch_id)
+    batch = db.scalar(
+        select(DeliveryBatch)
+        .options(selectinload(DeliveryBatch.assignment))
+        .where(DeliveryBatch.id == batch_id)
+    )
     if batch is None:
         raise DomainError("Batch not found", status_code=404)
     return batch
@@ -120,6 +128,37 @@ def dispatch_batch(db: Session, *, batch_id: int) -> DeliveryAssignment:
         raise
     db.refresh(assignment)
     return assignment
+
+
+def mark_delivery_in_transit(db: Session, *, batch_id: int) -> tuple[DeliveryAssignment, bool]:
+    batch = db.scalar(
+        select(DeliveryBatch).where(DeliveryBatch.id == batch_id).with_for_update()
+    )
+    if batch is None:
+        raise DomainError("Batch not found", status_code=404)
+    if batch.status != BatchStatus.DISPATCHED:
+        raise DomainError("Batch must be DISPATCHED before going in transit", status_code=409)
+
+    assignment = db.scalar(
+        select(DeliveryAssignment)
+        .where(DeliveryAssignment.batch_id == batch_id)
+        .with_for_update()
+    )
+    if assignment is None:
+        raise DomainError("Valid delivery assignment not found", status_code=409)
+    if assignment.status == AssignmentStatus.IN_TRANSIT:
+        return assignment, False
+    if assignment.status != AssignmentStatus.PICKED_UP:
+        raise DomainError("Delivery must be picked up before going in transit", status_code=409)
+
+    assignment.status = AssignmentStatus.IN_TRANSIT
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(assignment)
+    return assignment, True
 
 
 def mark_batch_arrived(db: Session, *, batch_id: int) -> DeliveryAssignment:

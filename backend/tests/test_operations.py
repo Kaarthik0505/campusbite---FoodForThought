@@ -25,6 +25,7 @@ from app.models.user import User
 from app.services.operations_service import (
     assign_delivery_partner,
     dispatch_batch,
+    mark_delivery_in_transit,
     mark_batch_arrived,
 )
 from app.websocket.manager import manager
@@ -119,6 +120,16 @@ def test_student_cannot_use_operations_mutations(client, db, path, payload) -> N
     assert response.status_code == 403
 
 
+def test_student_cannot_mark_delivery_in_transit(client, db) -> None:
+    _, _, student, _, _, _ = create_operations_entities(db)
+    response = client.patch(
+        "/api/v1/operations/batches/1/assignment/status",
+        json={"status": "IN_TRANSIT"},
+        headers={"Authorization": f"Bearer {create_access_token(str(student.id))}"},
+    )
+    assert response.status_code == 403
+
+
 def test_assignment_dispatch_and_arrival_are_transactional(db) -> None:
     _, _, _, _, _, batch = create_operations_entities(db)
 
@@ -169,6 +180,41 @@ def test_invalid_delivery_transitions_leave_batch_unchanged(db) -> None:
     assert batch.status == BatchStatus.READY
 
 
+def test_delivery_progress_moves_from_picked_up_to_in_transit_idempotently(db) -> None:
+    _, _, _, _, _, batch = create_operations_entities(db)
+    assign_delivery_partner(
+        db,
+        batch_id=batch.id,
+        partner_name="Campus Driver",
+        partner_phone="+10000000000",
+    )
+    dispatch_batch(db, batch_id=batch.id)
+
+    assignment, changed = mark_delivery_in_transit(db, batch_id=batch.id)
+    assert changed is True
+    assert assignment.status == AssignmentStatus.IN_TRANSIT
+
+    assignment, changed = mark_delivery_in_transit(db, batch_id=batch.id)
+    assert changed is False
+    assert assignment.status == AssignmentStatus.IN_TRANSIT
+
+
+def test_delivery_cannot_go_in_transit_before_dispatch(db) -> None:
+    _, _, _, _, _, batch = create_operations_entities(db)
+    assign_delivery_partner(
+        db,
+        batch_id=batch.id,
+        partner_name="Campus Driver",
+        partner_phone="+10000000000",
+    )
+
+    with pytest.raises(DomainError, match="DISPATCHED"):
+        mark_delivery_in_transit(db, batch_id=batch.id)
+
+    db.refresh(batch)
+    assert batch.status == BatchStatus.ASSIGNED
+
+
 def test_duplicate_assignment_is_rejected_without_state_change(db) -> None:
     _, _, _, _, _, batch = create_operations_entities(db)
     first = assign_delivery_partner(
@@ -197,6 +243,53 @@ def test_duplicate_assignment_is_rejected_without_state_change(db) -> None:
     assert assignments[0].id == first.id
 
 
+def test_in_transit_route_publishes_committed_status_and_exposes_it_in_queue(
+    client,
+    db,
+    monkeypatch,
+) -> None:
+    _, _, _, operations, _, batch = create_operations_entities(db)
+    assign_delivery_partner(
+        db,
+        batch_id=batch.id,
+        partner_name="Campus Driver",
+        partner_phone="+10000000000",
+    )
+    dispatch_batch(db, batch_id=batch.id)
+    events: list[dict[str, object]] = []
+
+    async def capture_broadcast(
+        rooms: tuple[tuple[str, str], ...],
+        message: dict[str, object],
+    ) -> None:
+        assert rooms[0] == ("batch", str(batch.id))
+        assert message["payload"]["assignment_status"] == "IN_TRANSIT"
+        assignment = db.scalar(
+            select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+        )
+        assert assignment is not None
+        assert assignment.status == AssignmentStatus.IN_TRANSIT
+        events.append(message)
+
+    monkeypatch.setattr(manager, "broadcast_rooms", capture_broadcast)
+    token = create_access_token(str(operations.id))
+    response = client.patch(
+        f"/api/v1/operations/batches/{batch.id}/assignment/status",
+        json={"status": "IN_TRANSIT"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "IN_TRANSIT"
+    assert len(events) == 1
+    queue_response = client.get(
+        "/api/v1/operations/batches?status=DISPATCHED",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert queue_response.status_code == 200
+    assert queue_response.json()[0]["assignment_status"] == "IN_TRANSIT"
+
+
 def test_pickup_completion_event_is_order_scoped_and_contains_no_credentials(
     client,
     db,
@@ -212,7 +305,8 @@ def test_pickup_completion_event_is_order_scoped_and_contains_no_credentials(
         status=OrderStatus.ARRIVED,
         payment_status=PaymentStatus.PAID,
         items_subtotal=Decimal("10.00"),
-        delivery_share=Decimal("0.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
         total_amount=Decimal("10.00"),
     )
     db.add(order)

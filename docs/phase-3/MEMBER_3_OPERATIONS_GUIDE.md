@@ -2,9 +2,9 @@
 
 Member 3 owns the operations view, simulated delivery assignment/dispatch/arrival, and pickup
 verification. The operations overview, batch reads, READY-gated assignment, dispatch, arrival,
-pickup verification, and post-commit event publication are implemented. Permanent batch
-membership, credential creation, batch completion, and order-status propagation remain dependent
-on shared data and lifecycle decisions.
+in-transit progress, pickup verification, and post-commit event publication are implemented.
+Permanent batch membership, credential creation, batch completion, and order-status propagation
+remain dependent on shared data and lifecycle decisions.
 Follow the [authoritative Business Rules](BUSINESS_RULES.md): operations receives only submitted,
 permanently finalized batches that the restaurant has marked `READY`.
 Use the [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) for finalized membership,
@@ -17,6 +17,9 @@ the `READY` handoff, and event boundaries.
 - The operations page is
   [`frontend/app/(operations)/operations/dashboard/page.tsx`](../../frontend/app/(operations)/operations/dashboard/page.tsx).
 - Existing models are `DeliveryBatch`, `DeliveryAssignment`, `Order`, `PickupRecord`, and `Campus`.
+- Batch 3A introduces per-order fees and item snapshots; apply its development database migration
+  before using the updated model against PostgreSQL. Batch 3C must persist exact batch membership
+  before operations queries consume batches.
 - `AssignmentStatus` covers `UNASSIGNED`, `ASSIGNED`, `PICKED_UP`, `IN_TRANSIT`, `ARRIVED`, and
   `COMPLETED`. `BatchStatus` and `OrderStatus` also include delivery/arrival/collection states.
 - `verify_pickup` validates exactly one OTP/QR against the specified order, requires both order and
@@ -46,13 +49,14 @@ with status filters so operations can find batches ready for assignment, dispatc
 arrivals. Do not invent counts or statuses not represented in the database.
 
 The operations overview and batch read routes are implemented; they use persisted batch records and
-an optional persisted-status filter. Assignment is allowed only after `READY`.
+an optional persisted-status filter. Batch reads include assignment status without partner contact
+details. Assignment is allowed only after `READY`.
 
 ### C. Simulated delivery assignment
 
 Use `DeliveryAssignment` to persist a simulated partner name/phone, assignment status, and
-timestamps. There is no external delivery partner integration. `DeliveryAssignmentUpdate` currently
-contains `partner_name` and `partner_phone`; no API route uses it.
+timestamps. There is no external delivery partner integration. `DeliveryAssignmentUpdate` contains
+`partner_name` and `partner_phone` and is used by the assignment route.
 
 Assign only a restaurant-ready (`READY`) batch. `READY` means packed and awaiting delivery-partner
 collection at the restaurant; it does not mean arrival at the campus pickup point. Ensure one
@@ -62,10 +66,11 @@ representable by the model, but the code does not currently define the workflow.
 
 ### D. Dispatch and arrival
 
-The assignment enum also has `PICKED_UP` and `IN_TRANSIT`. Operations needs a proposed status-update
-action for these simulated progress states, in addition to dispatch and arrival. Only allow
-`READY` → `ASSIGNED` → `DISPATCHED` → `ARRIVED` → `COMPLETED` in the agreed order. Update the assignment, batch, and
-relevant individual order statuses in one database transaction. Do not allow direct client-supplied
+Dispatch records `PICKED_UP`; operations can then move the assignment to `IN_TRANSIT` through the
+assignment-status endpoint. Only allow `READY` → `ASSIGNED` → `DISPATCHED` → `ARRIVED` →
+`COMPLETED` in the agreed order. Update the assignment, batch, and only the individual orders permanently assigned through
+`orders.batch_id` in one database transaction. Do not advance other orders merely because they share
+the slot. Do not allow direct client-supplied
 timestamps or statuses to skip transitions unless the contract explicitly allows it.
 
 `DeliveryAssignment` stores assigned/dispatched/arrived timestamps; it has no delay/SLA state.
@@ -90,11 +95,12 @@ Never put credentials in the `pickup.available` event.
 `COMPLETED` is reached only after the required individual pickup verifications are complete; agree
 the transactional rule for determining that every batch member has been collected.
 
-## 3. Proposed frontend workspace
+## 3. Frontend workspace
 
 Existing route:
 
-- `frontend/app/(operations)/operations/dashboard/page.tsx` (placeholder)
+- `frontend/app/(operations)/operations/dashboard/page.tsx` (implemented overview, status filter,
+  assignment, dispatch, in-transit progress, arrival, and pickup verification)
 
 Suggested future routes:
 
@@ -116,9 +122,10 @@ Reuse the common workspace shell, states, API client, and typed WebSocket hook.
 ## 4. Backend ownership and remaining integration
 
 Member 3 owns the operations overview, active-batch listing, delivery assignment/dispatch/arrival,
-and order pickup verification endpoints in [API ownership](API_OWNERSHIP.md). These routes are
-implemented in the operations router. Progress actions for `PICKED_UP` / `IN_TRANSIT`, coordinated
-order status propagation, and completion after all required pickups remain outstanding.
+in-transit progress, and order pickup verification endpoints in [API ownership](API_OWNERSHIP.md).
+These routes are implemented in the operations router. Coordinated order status propagation and
+completion after all required pickups remain outstanding until permanent batch membership is
+available.
 
 The service is in `backend/app/services/operations_service.py`; routes and request/read schemas are
 in `backend/app/api/v1/endpoints/operations.py` and `backend/app/schemas/`. The pickup route uses a
@@ -142,8 +149,8 @@ Backend tests should cover:
 
 - Student/restaurant users are denied all operations writes.
 - Operations can access only existing records; missing IDs are handled explicitly.
-- Assignment is refused until the batch is `READY`; invalid dispatch or arrival transitions do not
-  partially update related rows.
+- Assignment is refused until the batch is `READY`; invalid dispatch, progress, or arrival
+  transitions do not partially update related rows.
 - Duplicate assignment is prevented.
 - Only one credential is accepted; a credential for another order is rejected.
 - Pickup before arrival, already-collected pickup, and cross-order OTP/QR fail without mutation.
@@ -158,7 +165,8 @@ PostgreSQL.
 ## 7. Coordinate with the team
 
 - Member 2 owns restaurant readiness; agree the exact batch status that makes a batch assignable.
-- Member 1 owns student order display; agree order status propagation and credential retrieval.
+- Member 1 owns student order display and Batch 3C membership. Delivery/arrival/pickup updates must
+  operate only on persisted batch members; agree order status propagation and credential retrieval.
 - Shared backend must confirm that `batch` and `order` events target only permitted recipients.
 - Agree global operations scope vs future campus-scoped operations before changing `User`.
 - Coordinate all model, schema, router, migration, and event changes.
@@ -181,6 +189,10 @@ queues, simulated assignment/dispatch/arrival, pickup verification, and their po
 Consume restaurant `batch.ready` and only the authorized batch/campus/order events needed by
 operations. Reuse the existing `api/client.ts`, auth store, `RoleGuard`, common workspace components,
 and ticketed WebSocket client.
+
+Batch 3A adds individual order fee and item snapshots; Batch 3B adds payment/refund history; Batch
+3C establishes immutable `orders.batch_id` membership. Operations may consume only that persisted
+membership and must not infer batch contents from `slot_id`.
 
 Do not independently modify shared models, Alembic revisions, shared schemas, router registration,
 WebSocket definitions/authorization, common frontend components, API/OpenAPI/generated types, or

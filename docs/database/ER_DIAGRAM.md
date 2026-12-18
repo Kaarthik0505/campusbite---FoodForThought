@@ -1,14 +1,15 @@
 # Database ER diagram
 
-This diagram reflects the thirteen SQLAlchemy tables and constraints through Alembic revision
-`b7d5f3a2c841`. It does not imply that missing feature routes or payment records exist. In particular, the
-diagram intentionally has no order-to-batch membership relationship: Business Rules require
-permanent membership for a finalized batch, so a coordinated schema change is required before that
-invariant is implemented. The diagram is an **as-is** schema snapshot, not the Phase 3 target: the
-displayed `delivery_share` field and total constraint reflect the former shared-fee model, and there
-is currently no platform-fee component or CampusBite Coins storage. See the
+This diagram reflects the development database schema through Alembic revision
+`b7d5f3a2c841`; it is the pre-Batch-3A schema snapshot. It does not imply that missing feature routes
+or payment records exist. In particular, the diagram has no order-to-batch membership relationship;
+Batch 3C must persist exact membership before restaurant/operations batch queries are implemented.
+The displayed `delivery_share` field and total constraint are legacy storage only, not the current
+pricing rule. The Batch 3A migration adds per-order `delivery_fee` and `platform_fee` components and
+immutable menu-name snapshots, and removes the old one-order-per-slot index. The development
+database has not yet been migrated. See the
 [shared implementation contract](../phase-3/SHARED_IMPLEMENTATION_CONTRACT.md) before proposing a
-migration; do not treat future fields/relationships as already present.
+migration; do not treat Batch 3B/3C fields or relationships as already present.
 
 ```mermaid
 erDiagram
@@ -187,9 +188,10 @@ erDiagram
 ```
 
 `slots(id, campus_id, restaurant_id)` is unique to support composite foreign keys from orders and
-delivery batches. Partial unique indexes allow only one active participant and one non-cancelled
-order per user and slot. The database has no separate payment-history table; payment is currently
-represented by `orders.payment_status`. The current `delivery_share` column is not permission to
-split delivery fees under the finalized Phase 3 rules. The legacy `restaurants.campus_id` association
-does not restrict platform-wide discovery. Reminder timestamp defaults are provided by revision
-`b7d5f3a2c841`; reminder/outbox records are not deleted by that migration.
+delivery batches. This pre-Batch-3A revision permits only one non-cancelled order per user and slot;
+the Batch 3A migration removes that restriction. The database has no separate payment-history table;
+payment is currently represented by `orders.payment_status`. The legacy `delivery_share` column is
+not permission to split delivery fees under the finalized Phase 3 rules. The legacy
+`restaurants.campus_id` association does not restrict platform-wide discovery. Reminder timestamp
+defaults are provided by revision `b7d5f3a2c841`; reminder/outbox records are not deleted by that
+migration.

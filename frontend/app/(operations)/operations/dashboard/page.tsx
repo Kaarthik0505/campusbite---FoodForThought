@@ -10,7 +10,7 @@ import { useAuthStore } from '@/store/useAuthStore'
 import type {
   BatchStatus,
   DeliveryAssignmentRead,
-  DeliveryBatchRead,
+  OperationsBatchRead,
   OperationsOverview,
 } from '@/types/api'
 import type { CampusBiteEvent } from '@/types/websocket'
@@ -18,7 +18,7 @@ import type { CampusBiteEvent } from '@/types/websocket'
 export default function OperationsDashboardPage() {
   const accessToken = useAuthStore((state) => state.accessToken)
   const [overview, setOverview] = useState<OperationsOverview | null>(null)
-  const [batches, setBatches] = useState<DeliveryBatchRead[]>([])
+  const [batches, setBatches] = useState<OperationsBatchRead[]>([])
   const [status, setStatus] = useState<BatchStatus | ''>('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -96,14 +96,16 @@ export default function OperationsDashboardPage() {
 
   const transition = async (
     batchId: number,
-    action: 'dispatch' | 'arrive',
+    action: 'dispatch' | 'in-transit' | 'arrive',
   ): Promise<DeliveryAssignmentRead | null> => {
     if (!accessToken) return null
     try {
       const result =
         action === 'dispatch'
           ? await operationsApi.dispatch(accessToken, batchId)
-          : await operationsApi.arrive(accessToken, batchId)
+          : action === 'in-transit'
+            ? await operationsApi.markInTransit(accessToken, batchId)
+            : await operationsApi.arrive(accessToken, batchId)
       await load()
       return result
     } catch (caught) {
@@ -282,13 +284,26 @@ export default function OperationsDashboardPage() {
                 </button>
               ) : null}
               {batch.status === 'DISPATCHED' ? (
-                <button
-                  type="button"
-                  className="rounded bg-primary px-3 py-2 text-sm text-white"
-                  onClick={() => void transition(batch.id, 'arrive')}
-                >
-                  Mark arrived
-                </button>
+                <div className="flex items-center gap-2">
+                  {batch.assignment_status === 'PICKED_UP' ? (
+                    <button
+                      type="button"
+                      className="rounded bg-primary px-3 py-2 text-sm text-white"
+                      onClick={() => void transition(batch.id, 'in-transit')}
+                    >
+                      Mark in transit
+                    </button>
+                  ) : batch.assignment_status === 'IN_TRANSIT' ? (
+                    <span className="text-sm text-muted">In transit</span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="rounded bg-primary px-3 py-2 text-sm text-white"
+                    onClick={() => void transition(batch.id, 'arrive')}
+                  >
+                    Mark arrived
+                  </button>
+                </div>
               ) : null}
             </div>
           </article>

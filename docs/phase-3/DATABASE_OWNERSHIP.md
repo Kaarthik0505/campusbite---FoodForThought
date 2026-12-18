@@ -9,8 +9,10 @@ membership, and reward eligibility basis. The
 [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) records current model gaps.
 
 The source of truth is `backend/app/models/` plus Alembic revisions
-`1974890c3e40`, `6d37725dbbfa`, `8f2c1d4e5a60`, `a6c4e2f1b930`, and
-`b7d5f3a2c841`. The current head is `b7d5f3a2c841`. The diagram is in
+`1974890c3e40`, `6d37725dbbfa`, `8f2c1d4e5a60`, `a6c4e2f1b930`, `b7d5f3a2c841`, and
+`d3c7b9a2e615`. The repository migration head is `d3c7b9a2e615`. The previously applied
+development-schema revision is `b7d5f3a2c841`; do not assume the repository head has been applied
+to that database. The diagram is in
 [`docs/database/ER_DIAGRAM.md`](../database/ER_DIAGRAM.md).
 
 ## Table responsibilities
@@ -25,9 +27,9 @@ The source of truth is `backend/app/models/` plus Alembic revisions
 | `slot_participants` | Join/leave history connecting user and slot | Member 1 owns join/leave behavior; Member 2 may read aggregate counts; Member 3 may read counts for operations | Partial unique index permits one active row per `(slot_id,user_id)` where `left_at IS NULL`; no contact details in broad event payloads |
 | `slot_reminders` | One persisted reminder record per slot participant | Member 1 sends in-app reminder once and prevents duplicates across retries/restarts | Unique `(slot_id,user_id)`; no credential or contact data |
 | `slot_event_outbox` | Durable pending/delivered event records for slot expiry and participant reminders | Member 1 scheduler claims and dispatches; authorized clients receive only scoped events | Unique event and dedupe IDs; expiring row claims; reminder targets one user; timestamp defaults are supplied by the database |
-| `orders` | One student's order in a slot, with campus/restaurant, status/payment status and totals; parent to items and pickup | Member 1 creates, pays, cancels while active, reads own, and finalizes; Member 2 reads permanent batch members; Member 3 updates delivery/collection lifecycle with reviewed service | Composite FK enforces slot/campus/restaurant match; partial unique index allows one non-cancelled order per student/slot. Current `total_amount = items_subtotal + delivery_share` is the old pricing formula; platform fee/full individual delivery fee and permanent batch membership are not represented and need coordinated schema review |
-| `order_items` | Individual menu item, quantity, and price snapshot for one order | Member 1 creates line items; Member 2 reads and aggregates kitchen quantities; Member 3 only reads what a delivery/pickup workflow needs | Quantity > 0; unit price/line total non-negative; never combine order identity or overwrite historical item price |
-| `delivery_batches` | One consolidated batch for a slot, campus and restaurant; parent to one assignment and exact finalized order membership | Member 1 owns payment/finalization; Member 2 acknowledges and prepares; Member 3 handles dispatch/arrival; Member 1 follows its individual orders | Unique slot; composite FK enforces slot/campus/restaurant match; non-negative `total_delivery_charge`. Its meaning under full individual delivery fees is pending; permanent order membership needs a coordinated migration |
+| `orders` | One student's order in a slot, with campus/restaurant, status/payment status, fee breakdown, and optional permanent batch membership; parent to items and pickup | Member 1 creates, reads, and later pays/cancels/finalizes; Member 2 reads permanent batch members; Member 3 updates delivery/collection only for batch members | Composite FK enforces slot/campus/restaurant match; multiple orders per user/slot are allowed. `total_amount = items_subtotal + delivery_fee + platform_fee`; `batch_id` is nullable until Batch 3C and must match the order's slot/campus/restaurant |
+| `order_items` | Individual menu item with quantity and immutable menu-item name/price snapshots for one order | Member 1 creates line items; Member 2 reads and aggregates kitchen quantities; Member 3 reads only required delivery/pickup data | Quantity > 0; unit price/line total non-negative; current menu changes never rewrite snapshots |
+| `delivery_batches` | One consolidated batch for a slot, campus and restaurant; parent to one assignment and exact finalized order membership | Member 1 owns Batch 3C finalization; Member 2 acknowledges/prepares; Member 3 handles delivery; Member 1 follows individual orders | Unique slot; composite FK enforces slot/campus/restaurant match; membership is persisted via `orders.batch_id`. `total_delivery_charge` is not a pool to allocate across orders |
 | `delivery_assignments` | Simulated partner fields, status, and assignment/dispatched/arrival timestamps; belongs to one batch | Member 3 creates/updates assignment; Members 1 and 2 read only relevant status | Unique `batch_id`; partner name/phone are nullable; no external partner integration and no delivery SLA field |
 | `pickup_records` | One order's OTP/QR, collection state/time, and verifying user | Member 3 verifies and completes collection; Member 1 reads only its own credential after availability; Member 2 may read completion status, never credential | Unique `order_id` and `qr_token`; do not include OTP/QR in broad API responses, logs, or WebSocket events; creation service is not implemented |
 
@@ -39,20 +41,23 @@ The source of truth is `backend/app/models/` plus Alembic revisions
   with their assigned restaurant.
 - A slot belongs to exactly one campus and restaurant, and many students can have participation
   history in it.
-- Each student's `Order` remains separate. It has many `OrderItem` rows, each referencing a menu
-  item and preserving its price at order time.
+- Each student's `Order` remains separate and can have multiple orders in one slot. It has many
+  `OrderItem` rows, each referencing a menu item and preserving its name and price at order time.
 - A slot can produce at most one `DeliveryBatch`. The batch groups delivery, not order identity.
-- The current schema has only `DeliveryBatch.slot_id`; it cannot persist which subset of slot orders
-  was eligible and finalized. Phase 3 requires a permanent one-to-many batch-to-order relationship
-  with each order belonging to at most one batch. Add it through a coordinated migration before
-  feature code relies on membership. A nullable `orders.batch_id` FK or an association table may be
-  evaluated; whichever is approved must enforce batch/order slot, campus, and restaurant consistency.
+- Batch 3C uses nullable `orders.batch_id` to persist exact order membership. Each order belongs to
+  at most one batch; a batch can contain many orders. A forward-only migration must enforce matching
+  slot, campus, and restaurant, and membership cannot change after assignment. Never reconstruct
+  legacy membership by selecting all orders sharing the batch's slot.
 - A batch has at most one `DeliveryAssignment`. Each order has at most one `PickupRecord`.
 - `payment_status` is a field on `orders`; there is no separate payment table or payment ledger.
-- The current order amount has no platform-fee field and uses `delivery_share`. Phase 3 requires each
-  student to pay their complete individual item, delivery, and platform fees without a shared
-  delivery-fee reduction. The amount fields/constraints and whether payment-attempt records are
-  needed are coordinated schema decisions.
+- Batch 3A stores `items_subtotal`, full per-order `delivery_fee` from
+  `Restaurant.base_delivery_fee`, and server-configured `platform_fee` (default ₹0.00), with
+  `total_amount` constrained to their sum. The prior `delivery_share` formula is removed. Existing
+  order amounts must be preserved during migration; legacy fee values are copied without
+  reinterpreting or recalculating historical totals.
+- Batch 3B must preserve independent payment-attempt and full-refund history per order, record
+  failures, permit retry only while the slot is active, and make successful payment idempotent.
+  The specific payment-history table shape is decided with the shared schema owner before 3B.
 - There is no CampusBite Coins table/ledger or reward service. The reward eligibility source is the
   exact finalized paid eligible membership; persistence and credit timing are pending.
 
@@ -60,9 +65,8 @@ The source of truth is `backend/app/models/` plus Alembic revisions
 
 - Money uses `Numeric(10, 2)` in PostgreSQL and `Decimal` in Python. Never use binary floating
   point for persisted currency or fee allocation.
-- Each student's persisted total must represent that order's item prices plus its applicable full
-  delivery fee and platform fee. The existing `delivery_share` formula is legacy and must not be
-  used to reduce that amount; the exact fields/source calculation require a coordinated contract.
+- Each order's persisted total is its server-priced item subtotal plus the full configured
+  restaurant delivery fee and configured platform fee. No delivery fee is divided or reduced.
 - Orders are not merged when a batch is finalized. Menu items and simulated payment state remain
   attributable to the individual order.
 - Finalized batch membership is immutable. A late payment or an order created/cancelled outside the
@@ -109,10 +113,9 @@ unilaterally alter a shared model.
 8. Keep student orders, order items, simulated payment state, delivery batch, assignment, and pickup
    state properly attributable; never flatten orders into a batch total.
 9. Keep model, schema, API contract, OpenAPI, generated TypeScript, services, and tests consistent.
-10. Do not add a menu category, reward value/ledger, payment attempt/failure model, delay state, or
-    other unapproved field without agreement and a migration plan. No participant cap is a finalized
-    rule, not a feature choice. Permanent batch membership and individual fee composition require
-    coordinated schema changes before dependent features rely on them.
+10. Do not add a menu category, invented reward value/ledger, delay state, or unrelated field. No
+    participant cap or one-order-per-slot restriction may be introduced. Payment/refund history and
+    permanent batch membership must follow the approved Batch 3B/3C contracts and forward migrations.
 
 ## Migration and validation checklist
 

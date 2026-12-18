@@ -1,13 +1,14 @@
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
 from app.models.campus import Campus
-from app.models.enums import Role, SlotStatus
+from app.models.enums import OrderStatus, PaymentStatus, Role, SlotStatus
+from app.models.order import Order
 from app.models.restaurant import Restaurant
 from app.models.slot import Slot, SlotEventOutbox, SlotParticipant, SlotReminder
 from app.models.user import User
@@ -172,7 +173,25 @@ def leave_slot(
     user_id: int,
     now: datetime | None = None,
 ) -> bool:
-    slot = ensure_slot_accepts_members(db, slot_id, now=now)
+    ensure_slot_accepts_members(db, slot_id, now=now)
+    order_needing_cancellation = db.scalar(
+        select(Order.id)
+        .where(
+            Order.slot_id == slot_id,
+            Order.user_id == user_id,
+            or_(
+                Order.status != OrderStatus.CANCELLED,
+                Order.payment_status == PaymentStatus.PAID,
+            ),
+        )
+        .limit(1)
+    )
+    if order_needing_cancellation is not None:
+        db.rollback()
+        raise DomainError(
+            "Cancel your order and complete any required refund before leaving the slot",
+            status_code=409,
+        )
     participant = db.scalar(
         select(SlotParticipant).where(
             SlotParticipant.slot_id == slot_id,
@@ -181,6 +200,7 @@ def leave_slot(
         ).with_for_update()
     )
     if participant is None:
+        db.rollback()
         return False
     participant.left_at = datetime.now(timezone.utc)
     db.commit()

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -27,3 +28,7 @@ class DeliveryAssignmentUpdate(BaseModel):
         if not value:
             raise ValueError("Value must not be blank")
         return value
+
+
+class DeliveryAssignmentProgressRequest(BaseModel):
+    status: Literal["IN_TRANSIT"]

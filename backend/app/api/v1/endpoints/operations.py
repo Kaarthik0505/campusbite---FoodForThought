@@ -2,17 +2,18 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from pydantic import AliasPath, BaseModel, Field
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.dependencies import require_role
 from app.db.session import get_db
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
-from app.models.enums import BatchStatus, Role
+from app.models.enums import AssignmentStatus, BatchStatus, Role
 from app.models.user import User
 from app.schemas.batch import DeliveryBatchRead
 from app.schemas.delivery import (
+    DeliveryAssignmentProgressRequest,
     DeliveryAssignmentRead,
     DeliveryAssignmentUpdate,
 )
@@ -24,6 +25,7 @@ from app.services.operations_service import (
     get_operations_batch,
     get_operations_overview,
     list_operations_batches,
+    mark_delivery_in_transit,
     mark_batch_arrived,
 )
 from app.services.pickup_service import verify_pickup
@@ -38,6 +40,13 @@ class OperationsOverview(BaseModel):
     active_deliveries: int
     arrived_batches: int
     completed_batches: int
+
+
+class OperationsBatchRead(DeliveryBatchRead):
+    assignment_status: AssignmentStatus | None = Field(
+        default=None,
+        validation_alias=AliasPath("assignment", "status"),
+    )
 
 
 async def publish_event(
@@ -79,7 +88,7 @@ def operations_overview(
     return get_operations_overview(db)
 
 
-@router.get("/batches", response_model=list[DeliveryBatchRead])
+@router.get("/batches", response_model=list[OperationsBatchRead])
 def operations_batches(
     status: BatchStatus | None = Query(default=None),
     _: User = Depends(require_role(Role.OPERATIONS)),
@@ -88,7 +97,7 @@ def operations_batches(
     return list_operations_batches(db, status=status)
 
 
-@router.get("/batches/{batch_id}", response_model=DeliveryBatchRead)
+@router.get("/batches/{batch_id}", response_model=OperationsBatchRead)
 def operations_batch_detail(
     batch_id: int,
     _: User = Depends(require_role(Role.OPERATIONS)),
@@ -158,6 +167,34 @@ async def operations_dispatch_batch(
         rooms,
         {"status": "DISPATCHED", "changed_at": assignment.dispatched_at},
     )
+    return assignment
+
+
+@router.patch(
+    "/batches/{batch_id}/assignment/status",
+    response_model=DeliveryAssignmentRead,
+)
+async def operations_update_assignment_status(
+    batch_id: int,
+    request: DeliveryAssignmentProgressRequest,
+    _: User = Depends(require_role(Role.OPERATIONS)),
+    db: Session = Depends(get_db),
+) -> object:
+    assignment, changed = mark_delivery_in_transit(db, batch_id=batch_id)
+    if changed:
+        batch = db.get(DeliveryBatch, batch_id)
+        if batch is None:
+            raise HTTPException(status_code=404, detail="Batch not found")
+        await publish_event(
+            EventType.BATCH_UPDATED,
+            batch.id,
+            batch_rooms(batch.id, batch.campus_id, batch.restaurant_id),
+            {
+                "status": batch.status.value,
+                "assignment_status": assignment.status.value,
+                "changed_at": assignment.updated_at,
+            },
+        )
     return assignment
 
 

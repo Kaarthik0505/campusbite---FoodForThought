@@ -3,6 +3,9 @@ import type { components } from './generated-api'
 export type Role = components['schemas']['Role']
 export type LoginRequest = components['schemas']['LoginRequest']
 export type MenuItemRead = components['schemas']['MenuItemRead']
+export type OrderCreateRequest = components['schemas']['OrderCreateRequest']
+export type OrderRead = components['schemas']['OrderRead']
+export type OrderStatus = components['schemas']['OrderStatus']
 export type RestaurantRead = components['schemas']['RestaurantRead']
 export type SlotCreateRequest = components['schemas']['SlotCreateRequest']
 export type SlotRead = components['schemas']['SlotRead']
@@ -54,4 +57,8 @@ export type DeliveryAssignmentRead = {
   arrived_at: string | null
   created_at: string
   updated_at: string
+}
+
+export type OperationsBatchRead = DeliveryBatchRead & {
+  assignment_status: DeliveryAssignmentRead['status'] | null
 }
