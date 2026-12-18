@@ -25,6 +25,7 @@ class OrderItemRead(TimestampedRead):
     special_instructions: str | None
     unit_price: Decimal
     line_total: Decimal
+    direct_tax_amount: Decimal
 
 
 class OrderRead(TimestampedRead):
@@ -35,6 +36,8 @@ class OrderRead(TimestampedRead):
     status: OrderStatus
     payment_status: PaymentStatus
     items_subtotal: Decimal
+    direct_item_tax_total: Decimal
+    shared_item_charge_amount: Decimal
     delivery_fee: Decimal
     platform_fee: Decimal
     total_amount: Decimal

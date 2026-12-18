@@ -11,11 +11,11 @@ below.
 | Area | Existing code | Gap against finalized rules |
 |---|---|---|
 | Slots | `Slot` stores `OPEN`, duration, start, and expiry; creation defaults to 45 minutes and validates 30–60; students can discover, create, join, and leave campus slots; every managed expiry path uses the shared close/finalize transaction and queues slot events; final-window reminders are persisted once per active participant | API/service consumers and scheduler share the same finalization implementation |
-| Orders and payment | Batch 3A implements student order create/list/detail APIs; Batch 3B adds owner-scoped simulated payment/refund endpoints and durable attempt history | Batch 3C finalization verifies `CONFIRMED`/`PAID`, a persisted successful payment attempt, and no cancellation or successful refund |
-| Order price | Repository migration `d3c7b9a2e615` adds `delivery_fee` and `platform_fee`, preserves existing totals, snapshots item names, and removes the one-order-per-slot index | Runtime pricing uses item subtotal + full per-order restaurant base delivery fee + configured platform fee; development database was at `b7d5f3a2c841` before Batch 3B and is not assumed migrated |
-| Payment attempts | Batch 3B persists append-only `PAYMENT`/`REFUND` attempts with `PENDING`/`SUCCEEDED`/`FAILED` outcomes, globally unique UUID keys for new attempts, server-derived amount fingerprints, safe simulation references, and timestamps | Historical keys that collided across old order/type scopes are retained in `legacy_idempotency_key` and replay only in their original scope; no payment WebSocket event is emitted. Only one successful payment and one successful refund per order; failures remain retryable only while the slot is active |
+| Orders and payment | Batch 3A implements student order create/list/detail APIs; Batch 3B adds owner-scoped simulated payment/refund endpoints and durable attempt history | Batch 3C finalization verifies `CONFIRMED`/`PAID`, a persisted successful payment attempt, and no cancellation or successful full refund |
+| Order price | Migration `d3c7b9a2e615` adds per-order fees and snapshots; migration `i8f4c2b9d1a0` adds item/order tax and shared item-charge snapshots with zero defaults for existing orders | Runtime total is item subtotal + direct item tax total + shared item charge + full per-order restaurant delivery fee + configured platform fee. Delivery/platform fees are never allocated to other orders |
+| Payment attempts | Attempts remain append-only. Every refund records its original successful payment and `FULL` or `ITEM_PARTIAL` scope; item-level allocations are stored in append-only `refund_attempt_items` rows. New attempts use globally unique UUID keys and server-derived fingerprints | Multiple item partial refunds are allowed; a unique successful-payment guard remains. Cumulative successful refunds are serialized and capped at the original payment amount. Legacy key replay/fingerprints remain unchanged. The payment/refund service emits no WebSocket event |
 | Batch membership | `DeliveryBatch` has one unique `slot_id`; `Order.batch_id` is nullable, indexed, and backed by a composite slot/campus/restaurant FK; PostgreSQL prevents assignment except during new-batch creation and blocks later removal/reassignment | Restaurant and operations implementations must consume `Order.batch_id`; do not infer members by slot |
-| Finalization | `finalize_batch` locks slot → orders → payment attempts, verifies confirmed/paid state plus successful persisted payment and no successful refund, writes exact immutable membership, submits one batch, and queues outbox events atomically; empty eligible sets expire without a batch | Restaurant/operations feature APIs and consumers remain Member 2/3 work |
+| Finalization | `finalize_batch` locks slot → orders → payment attempts, verifies confirmed/paid state plus successful persisted payment and no successful full refund, writes exact immutable membership, submits one batch, and queues outbox events atomically; empty eligible sets expire without a batch | Restaurant/operations feature APIs and consumers remain Member 2/3 work |
 | WebSockets | Slot expiry, reminders, and `batch.created` use the PostgreSQL outbox with stable event IDs; batch events route to authorized batch, restaurant, and campus rooms after commit | Other lifecycle events remain with their feature owners and are not implemented here |
 | Rewards | No coin model, ledger, service, endpoint, or event exists | Reward tiers, values, redemption, credit timing, persistence, and interface are pending |
 
@@ -61,33 +61,41 @@ slot lock and transaction and does not commit independently. `None` means the sl
 eligible orders.
 
 Batch 3B preserves each order's payment-attempt and refund history, records failed attempts, allows
-retries only while the slot is active, and makes successful payment idempotent. Payment and
-cancellation lock in slot → order → attempt order, matching the existing finalizer's slot → order
-lock order. The simulator is injectable for tests and has a development-only server setting to
-demonstrate failure; no client-supplied payment outcome or external provider is used. The finalized
-eligibility rule is not pending: only successfully paid, eligible, non-cancelled orders at slot
-closure may be included; pending, failed, unpaid, refunded, and cancelled orders are excluded.
+student cancellation retries only while the slot is active, and makes successful payment
+idempotent. Payment and cancellation lock in slot → order → attempt order, matching the existing
+finalizer's slot → order lock order. Item-level refunds use the same lock order and may occur after
+batch finalization. Only a successful `FULL` refund sets order status `CANCELLED` and payment status
+`REFUNDED`; a successful `ITEM_PARTIAL` refund leaves the remaining order active and `PAID`.
+Finalization excludes successful full refunds but does not interpret a partial refund as a fully
+refunded order. The simulator is injectable for tests and has a development-only server setting to
+demonstrate failure; no client-supplied payment outcome or external provider is used.
 
-Every new payment/refund attempt uses a globally unique `Idempotency-Key`. Its persisted SHA-256
-fingerprint binds authenticated user, order, attempt type, and the server-derived amount formatted
-to two decimal places. An exact replay returns the original attempt; key reuse with a changed
-fingerprint returns `409 Conflict`. Extra client payment fields are rejected (`422`), not ignored.
-PostgreSQL uniqueness handles cross-order key races, while slot → order row locks serialize same
-order payment/refund and slot closure. The old schema allowed duplicate keys across order/type
-scopes; `f5a1d9e7c432` preserves those attempts and keys in `legacy_idempotency_key`, and the service
-recognizes a replay only in the original order/type scope after verifying the fingerprint. Existing
-attempts are never updated or deleted by services; the PostgreSQL trigger also blocks direct SQL
-mutation. The idempotency migration downgrade restores the old key representation without deleting
-attempts. The `e4b8c6d1a930` downgrade aborts before schema changes if history exists;
-downgrade/re-upgrade checks belong only in disposable PostgreSQL.
+Every new payment/refund attempt uses a globally unique `Idempotency-Key`. Payment and cancellation
+continue using the existing v1 fingerprint over authenticated user, order, attempt type, and
+server-derived amount. Item-refund attempts use v2, binding the restaurant actor, order, original
+payment attempt, exact operation item IDs, and server-derived amount. An exact replay returns the
+original attempt; key reuse with changed scope returns `409 Conflict`. Extra client payment fields
+are rejected (`422`), not ignored. PostgreSQL uniqueness handles cross-order key races, while
+slot → order row locks serialize same-order payment/refund and slot closure. The old schema allowed
+duplicate keys across order/type scopes; `f5a1d9e7c432` preserves those attempts and keys in
+`legacy_idempotency_key`, and the service recognizes a replay only in the original order/type scope
+after verifying the legacy fingerprint. Existing attempts and refund-item allocations are never
+updated or deleted by services; PostgreSQL triggers block direct SQL mutation. The
+`e4b8c6d1a930` downgrade aborts before schema changes if attempt history exists; downgrade/re-upgrade
+checks belong only in disposable PostgreSQL.
 
 ## 2. Individual amount and payment contract
 
 - Keep each order and its payment result attributable to its student/order.
 - Never allocate or split a delivery charge across orders.
-- The order amount is `items_subtotal + delivery_fee + platform_fee`.
+- The order amount is
+  `items_subtotal + direct_item_tax_total + shared_item_charge_amount + delivery_fee + platform_fee`.
 - `delivery_fee` is the restaurant's configured `base_delivery_fee`, charged in full per order.
 - `platform_fee` is server-configured and defaults to `Decimal("0.00")`.
+- `direct_item_tax_total` is the sum of persisted item-level direct tax snapshots.
+  `shared_item_charge_amount` is the persisted order-time total of item-level taxes/charges shared
+  across items. Both currently default to zero and must be populated from an approved pricing source
+  before a future tax/charge is included in a payment.
 - Use `Decimal` and PostgreSQL `Numeric(10, 2)` for every persisted monetary component.
 - Do not divide, pool, or discount the delivery fee. The client never calculates authoritative prices.
 - `DeliveryBatch.total_delivery_charge` is not authoritative and is not populated for new batches.
@@ -95,13 +103,103 @@ downgrade/re-upgrade checks belong only in disposable PostgreSQL.
   aggregate from batch members' individual order fees.
 - `PaymentStatus` remains `PENDING`, `PAID`, or `REFUNDED`; it has no `FAILED` value. Do not
   overload an order-level state to represent failure. Attempt status records `FAILED` and preserves
-  retry/refund history.
+  retry/refund history. Successful item partial refunds keep the order `PAID`; only a successful
+  full refund changes it to `REFUNDED` and `CANCELLED`.
 
 See the implemented payment routes and remaining proposals in [API ownership](API_OWNERSHIP.md) and
 [API contract](../../contracts/api/API_CONTRACT.md). Implemented routes are represented in
 generated OpenAPI.
 
-## 3. Permanent order-to-batch membership
+## 3. Member 1 ↔ Member 2 item-refund service contract
+
+The shared refund operation is internal backend service code; it does not add a public refund API.
+Member 2 owns restaurant authorization and item rejection validation, reason/status persistence,
+restaurant UI, and student notification integration. Member 1 owns refund calculation/execution,
+association with the original successful payment, append-only refund history, idempotency, and
+accounting. The service performs a defensive restaurant-user/restaurant match but does not persist
+the rejection reason or item status.
+
+The callable interface in `backend/app/services/payment_service.py` is:
+
+```python
+refund_rejected_items(
+    db: Session,
+    *,
+    request: RejectedItemsRefundRequest,
+    simulator: PaymentSimulator | None = None,
+    now: datetime | None = None,
+) -> ItemRefundAction
+```
+
+`RejectedItemsRefundRequest` is an immutable internal dataclass:
+
+```python
+RejectedItemsRefundRequest(
+    order_id: int,
+    original_payment_attempt_id: UUID,
+    restaurant_user_id: int,
+    rejected_item_ids: tuple[int, ...],
+    all_rejected_item_ids: tuple[int, ...],
+    idempotency_key: UUID,
+)
+```
+
+- `rejected_item_ids` contains the exact item IDs rejected by this operation. Keep it unchanged
+  when retrying that operation.
+- `all_rejected_item_ids` contains every item currently rejected for this order, including this
+  operation's IDs. Member 2 derives it from persisted item-status records in the same transaction.
+  The service treats the order as unfulfillable only when this set exactly equals all persisted
+  `OrderItem.id` values.
+- `restaurant_user_id` is the authenticated restaurant actor. `original_payment_attempt_id` must
+  identify this order's successful `PAYMENT` attempt. `idempotency_key` is a new globally unique
+  UUID per rejection/refund operation.
+
+`ItemRefundAction` returns:
+
+```python
+ItemRefundAction(
+    order: Order,
+    attempt: PaymentAttempt,
+    refund_kind: RefundKind,  # FULL or ITEM_PARTIAL
+    allocations: tuple[RefundItemAllocation, ...],
+    remaining_refundable_amount: Decimal,
+)
+```
+
+Each `RefundItemAllocation` contains `order_item_id`, `item_refund_amount` (persisted line subtotal
+plus direct item tax), and `shared_charge_refund_amount`. The same values are appended to
+`refund_attempt_items` for each attempt, including failed attempts. `PaymentAttempt.amount` is the
+attempted total; for a final full refund it includes outstanding delivery/platform fees and equals
+the original successful payment less prior successful refunds.
+
+The service validates non-empty unique positive item IDs; order/batch eligibility; restaurant user
+scope; original payment association; item ownership; order/item tax snapshot consistency; available
+refund balance; and the cumulative successful-refund cap. It locks slot → order → order items →
+original payment before calculation and writes. The call commits internally: Member 2 must acquire
+the same slot → order locks and stage the rejection status/reason in the same `Session` transaction
+before calling. The service re-locks the rows, flushes those staged changes, and commits them
+atomically with the refund attempt and item allocations. Any raised exception rolls back both the
+rejection changes and refund attempt. An injected simulator failure is not an exception: it commits
+an append-only `FAILED` attempt and the rejection state, without changing order/payment full-refund
+state; retry with a new key.
+
+Expected domain errors are `404` for a missing order, `403` for a mismatched restaurant actor,
+`422` for malformed/duplicate/empty IDs, and `409` for missing original payment, unfinalized or
+ineligible order, foreign item IDs, changed request fingerprint, already-refunded items, inconsistent
+persisted snapshots, or a refund balance/cap conflict. Unexpected database failures are rolled back
+and propagated; callers must not convert them to a success-shaped response.
+
+Idempotency binds the restaurant actor, order, original payment, exact operation item IDs, and
+server-computed amount in a versioned SHA-256 request fingerprint. A matching key returns the
+original attempt; changed scope returns `409`. Existing payment/cancellation v1 fingerprints and
+legacy-key compatibility are unchanged. Refund history is append-only; failed attempts remain
+retryable with new keys; cumulative successful refunds are serialized by the order/payment locks
+and cannot exceed the original payment. The service emits no WebSocket event. Member 2 sends its
+student notification only after this service returns successfully (the attempt may have `FAILED`
+status). The current event registry has no item-refund-specific event, so any new notification
+payload/recipient contract must be coordinated before it is introduced.
+
+## 4. Permanent order-to-batch membership
 
 The finalized batch must store the exact set of eligible individual order IDs in PostgreSQL.
 Membership is immutable after finalization; one order cannot belong to multiple batches. Restaurant
@@ -119,7 +217,7 @@ an optional, bounded `special_instructions` snapshot for restaurant detail.
 Shared backend/data ownership coordinates the model, migration, constraints, and backfill/release
 sequence. Members 2 and 3 consume the relation and must not independently redefine it.
 
-## 4. Batch states and restaurant/operations handoff
+## 5. Batch states and restaurant/operations handoff
 
 Use the agreed lifecycle meanings:
 
@@ -140,15 +238,16 @@ Use the agreed lifecycle meanings:
 - Member 3 owns simulated assignment, dispatch, arrival, pickup verification, and completion.
 - A slot with zero eligible paid orders is closed/expired without creating a batch.
 
-The approved future unavailable-item rule is item-level only: require a reason, refund only the
-rejected item's amount and attributable charges, preserve other order items and all original payment
-history, and never reject the batch for one unavailable item. This is not implemented in Batch 3C.
+The approved unavailable-item rule is item-level only: require a reason, refund only the rejected
+item's amount and attributable charges while other items remain active, preserve the order/payment
+history, and never reject the batch for one unavailable item. The refund service is Member 1-owned;
+the rejection workflow remains Member 2-owned.
 
 The existing `BatchStatus.CANCELLED` enum value is not part of this finalized normal lifecycle.
 Do not use it as an invented rejection/refund path. Any decision to remove or use that persisted
 value is coordinated schema work.
 
-## 5. `batch.created` event
+## 6. `batch.created` event
 
 | Contract element | Agreed boundary |
 |---|---|
@@ -166,7 +265,7 @@ adds its outbox persistence and routing. A committed state change must never emi
 commit or after a rolled-back transaction. See [WebSocket ownership](WEBSOCKET_EVENT_OWNERSHIP.md) and the
 [WebSocket contract](../../contracts/websocket/WS_CONTRACT.md).
 
-## 6. CampusBite Coins integration boundary
+## 7. CampusBite Coins integration boundary
 
 Reward eligibility is based on the number of successfully paid eligible orders in the finalized
 batch. Every eligible order receives the same approved coin reward; the reward is not divided from a
@@ -185,7 +284,7 @@ model, or service exists. Before crediting is implemented, the team must agree:
 The interface description above is a boundary recommendation, not an implemented API or approved
 coin value. Until those decisions are approved, do not create arbitrary tiers or issue coins.
 
-## 7. Feature branch authorization and shared-file rules
+## 8. Feature branch authorization and shared-file rules
 
 The integration branch is `main`; the student finalization implementation is on
 `feature/student-batch-finalization`. This does not authorize unilateral shared model, migration,

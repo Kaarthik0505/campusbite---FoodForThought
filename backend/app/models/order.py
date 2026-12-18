@@ -8,6 +8,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    text,
 )
 from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -30,11 +31,20 @@ class Order(TimestampMixin, Base):
     __tablename__ = "orders"
     __table_args__ = (
         CheckConstraint("items_subtotal >= 0", name="items_subtotal_nonnegative"),
+        CheckConstraint(
+            "direct_item_tax_total >= 0",
+            name="direct_item_tax_total_nonnegative",
+        ),
+        CheckConstraint(
+            "shared_item_charge_amount >= 0",
+            name="shared_item_charge_amount_nonnegative",
+        ),
         CheckConstraint("delivery_fee >= 0", name="delivery_fee_nonnegative"),
         CheckConstraint("platform_fee >= 0", name="platform_fee_nonnegative"),
         CheckConstraint("total_amount >= 0", name="total_amount_nonnegative"),
         CheckConstraint(
-            "total_amount = round(items_subtotal + delivery_fee + platform_fee, 2)",
+            "total_amount = round(items_subtotal + direct_item_tax_total + "
+            "shared_item_charge_amount + delivery_fee + platform_fee, 2)",
             name="total_amount_matches_components",
         ),
         ForeignKeyConstraint(
@@ -81,6 +91,18 @@ class Order(TimestampMixin, Base):
         default=PaymentStatus.PENDING,
     )
     items_subtotal: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    direct_item_tax_total: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
+    )
+    shared_item_charge_amount: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
+    )
     delivery_fee: Mapped[Decimal] = mapped_column(
         Numeric(10, 2), nullable=False, default=Decimal("0.00")
     )
@@ -108,6 +130,7 @@ class OrderItem(TimestampMixin, Base):
         CheckConstraint("quantity > 0", name="quantity_positive"),
         CheckConstraint("unit_price >= 0", name="unit_price_nonnegative"),
         CheckConstraint("line_total >= 0", name="line_total_nonnegative"),
+        CheckConstraint("direct_tax_amount >= 0", name="direct_tax_amount_nonnegative"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -120,6 +143,12 @@ class OrderItem(TimestampMixin, Base):
     special_instructions: Mapped[str | None] = mapped_column(String(500))
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     line_total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    direct_tax_amount: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2),
+        nullable=False,
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
+    )
 
     order: Mapped[Order] = relationship(back_populates="items")
     menu_item: Mapped["MenuItem"] = relationship(back_populates="order_items")

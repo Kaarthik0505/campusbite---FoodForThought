@@ -49,14 +49,18 @@ contract and test both workflows.
   consume that permanent membership. Never backfill legacy membership by assigning every order in a
   slot to an old batch.
 - Batch 3A replaces the legacy `delivery_share` total formula with
-  `items_subtotal + delivery_fee + platform_fee`; preserve existing order totals during migration.
-  Delivery fee is the restaurant's full configured base fee per order; platform fee is configured
-  server-side and defaults to ₹0.00.
-- Batch 3B preserves failed payment attempts, idempotency, active-slot retries, and full-refund
-  history. The simulator is backend-controlled; do not introduce a real provider or accept a
-  client-declared outcome. New idempotency keys are globally unique; `f5a1d9e7c432` preserves
-  historical duplicate keys in their original order/type scopes for exact replay. Only
-  non-cancelled `PAID` orders qualify for Batch 3C; refunded orders are ineligible.
+  `items_subtotal + direct_item_tax_total + shared_item_charge_amount + delivery_fee + platform_fee`;
+  preserve existing totals with zero-default tax/charge migration values. Delivery fee is the
+  restaurant's full configured base fee per order; platform fee is configured server-side and
+  defaults to ₹0.00.
+- Batch 3B preserves failed payment attempts, idempotency, active-slot cancellation, and full-refund
+  history. Migration `i8f4c2b9d1a0` adds original-payment association, refund scope, order-time tax/
+  shared-charge snapshots, and immutable item allocations. Multiple partial refunds can occur after
+  slot closure; only a successful full refund makes the order `CANCELLED` / `REFUNDED`. The simulator
+  is backend-controlled; do not introduce a real provider or accept a client-declared outcome. New
+  idempotency keys are globally unique; `f5a1d9e7c432` preserves historical duplicate keys in their
+  original order/type scopes for exact replay. Only non-cancelled `PAID` orders qualify for Batch 3C;
+  fully refunded orders are ineligible.
 - No coin ledger or reward interface exists. Keep reward values and tiers pending; reward eligibility
   uses the exact successfully paid members in a finalized batch.
 - Coordinate one migration author and one revision branch at a time.
@@ -107,6 +111,12 @@ Add focused tests with each behavior:
   concurrent replay of duplicate legacy keys in separate valid scopes. Include legacy duplicate keys
   across orders and attempt types, replay each original scope, and verify a new key remains globally
   unique.
+- Item refund service tests: one and multiple item refunds; direct-tax and shared-charge snapshots;
+  integer-paise largest-remainder allocation and stable ties; all-items-rejected full refund;
+  duplicate operation replay; failed-refund retry with a new key; original successful-payment
+  association; cumulative refund cap; concurrent different-item refunds; and existing student
+  cancellation/full-refund regression. Run locking, migration, and concurrency cases on PostgreSQL;
+  SQLite results are not a substitute.
 - Batch 3C slot-close finalization with immutable exact membership; unpaid, failed, pending, and
   cancelled orders must not appear as batch members; zero eligible orders close without a batch.
   Finalization persists `batch.created` in the same transaction and submits the batch before
@@ -214,12 +224,15 @@ separate acceptance snapshot below; automated PostgreSQL/WebSocket coverage does
 - Use service functions for business rules; do not calculate authoritative fees in React.
 - Preserve per-student order/payment state when grouping deliveries; charge each complete individual
   amount and do not split delivery fees.
+- Member 1 owns refund calculation, payment association, append-only refund history, idempotency,
+  and cumulative accounting. Member 2 stages item rejection/reason and calls the internal service;
+  its student notification requires a separately agreed order-scoped event contract.
 - Persist finalized batch membership and use it in restaurant/operations queries; never substitute
   slot-wide order reads.
 - Treat restaurant `READY` as packed and ready for delivery-partner collection at the restaurant;
   campus arrival is the later operations `ARRIVED` state.
-- Member 1 owns Batch 3A individual orders, Batch 3B simulated payment/active-slot cancellation and
-  full refunds, and Batch 3C slot-close finalization, permanent membership, reward eligibility, and
+- Member 1 owns Batch 3A individual orders, Batch 3B simulated payment/active-slot cancellation,
+  full and item-level refund accounting, and Batch 3C slot-close finalization, permanent membership, reward eligibility, and
   post-commit `batch.created`; Member 2 owns
   restaurant acknowledgement/preparation events; Member 3 owns delivery/pickup events.
 - Make batch/order status changes transactional and cover rollback behavior.

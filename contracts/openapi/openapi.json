@@ -2159,7 +2159,8 @@
           "total_delivery_charge": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -2230,10 +2231,12 @@
           },
           "unit_price": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Unit Price"
           },
           "line_total": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Line Total"
           }
         },
@@ -2261,18 +2264,22 @@
           },
           "items_subtotal": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Items Subtotal"
           },
           "delivery_fee": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Delivery Fee"
           },
           "platform_fee": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Platform Fee"
           },
           "total_amount": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Total Amount"
           },
           "created_at": {
@@ -2336,7 +2343,8 @@
           "total_delivery_charge": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -2654,6 +2662,7 @@
           },
           "price": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Price"
           },
           "is_available": {
@@ -2706,7 +2715,8 @@
           "total_delivery_charge": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -2834,7 +2844,8 @@
           "total_delivery_charge": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -3072,11 +3083,18 @@
           },
           "unit_price": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Unit Price"
           },
           "line_total": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Line Total"
+          },
+          "direct_tax_amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Direct Tax Amount"
           }
         },
         "type": "object",
@@ -3090,7 +3108,8 @@
           "quantity",
           "special_instructions",
           "unit_price",
-          "line_total"
+          "line_total",
+          "direct_tax_amount"
         ],
         "title": "OrderItemRead"
       },
@@ -3134,18 +3153,32 @@
           },
           "items_subtotal": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Items Subtotal"
+          },
+          "direct_item_tax_total": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Direct Item Tax Total"
+          },
+          "shared_item_charge_amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Shared Item Charge Amount"
           },
           "delivery_fee": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Delivery Fee"
           },
           "platform_fee": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Platform Fee"
           },
           "total_amount": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Total Amount"
           },
           "items": {
@@ -3168,6 +3201,8 @@
           "status",
           "payment_status",
           "items_subtotal",
+          "direct_item_tax_total",
+          "shared_item_charge_amount",
           "delivery_fee",
           "platform_fee",
           "total_amount",
@@ -3216,12 +3251,35 @@
             "type": "integer",
             "title": "Order Id"
           },
+          "original_payment_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Payment Attempt Id"
+          },
           "attempt_type": {
             "$ref": "#/components/schemas/PaymentAttemptType"
           },
           "amount": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Amount"
+          },
+          "refund_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefundKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/PaymentAttemptStatus"
@@ -3253,8 +3311,10 @@
         "required": [
           "id",
           "order_id",
+          "original_payment_attempt_id",
           "attempt_type",
           "amount",
+          "refund_kind",
           "status",
           "completed_at",
           "created_at",
@@ -3377,6 +3437,14 @@
         ],
         "title": "PreparationUpdateRequest"
       },
+      "RefundKind": {
+        "type": "string",
+        "enum": [
+          "FULL",
+          "ITEM_PARTIAL"
+        ],
+        "title": "RefundKind"
+      },
       "RestaurantOverviewRead": {
         "properties": {
           "restaurant": {
@@ -3422,6 +3490,7 @@
           },
           "base_delivery_fee": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Base Delivery Fee"
           },
           "is_active": {
@@ -3480,6 +3549,7 @@
           },
           "base_delivery_fee": {
             "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Base Delivery Fee"
           },
           "is_active": {
@@ -3725,6 +3795,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",

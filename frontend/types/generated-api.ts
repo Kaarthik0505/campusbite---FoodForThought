@@ -883,6 +883,8 @@ export interface components {
             unit_price: string;
             /** Line Total */
             line_total: string;
+            /** Direct Tax Amount */
+            direct_tax_amount: string;
         };
         /** OrderRead */
         OrderRead: {
@@ -910,6 +912,10 @@ export interface components {
             payment_status: components["schemas"]["PaymentStatus"];
             /** Items Subtotal */
             items_subtotal: string;
+            /** Direct Item Tax Total */
+            direct_item_tax_total: string;
+            /** Shared Item Charge Amount */
+            shared_item_charge_amount: string;
             /** Delivery Fee */
             delivery_fee: string;
             /** Platform Fee */
@@ -938,9 +944,12 @@ export interface components {
             id: string;
             /** Order Id */
             order_id: number;
+            /** Original Payment Attempt Id */
+            original_payment_attempt_id: string | null;
             attempt_type: components["schemas"]["PaymentAttemptType"];
             /** Amount */
             amount: string;
+            refund_kind: components["schemas"]["RefundKind"] | null;
             status: components["schemas"]["PaymentAttemptStatus"];
             /** Completed At */
             completed_at: string | null;
@@ -1006,6 +1015,11 @@ export interface components {
         PreparationUpdateRequest: {
             status: components["schemas"]["BatchStatus"];
         };
+        /**
+         * RefundKind
+         * @enum {string}
+         */
+        RefundKind: "FULL" | "ITEM_PARTIAL";
         /** RestaurantOverviewRead */
         RestaurantOverviewRead: {
             restaurant: components["schemas"]["RestaurantSummaryRead"];
@@ -1158,6 +1172,10 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
         /** WebSocketTicketResponse */
         WebSocketTicketResponse: {

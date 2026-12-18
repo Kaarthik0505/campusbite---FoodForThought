@@ -30,9 +30,9 @@ remain proposals; do not treat them as current server behavior.
 | `DELETE /api/v1/slots/{slot_id}/participants/me` (**IMPLEMENTED**) | Student role | Idempotently leave an active campus slot |
 | `POST /api/v1/orders` (**BATCH 3A IMPLEMENTED**) | Student role | Create an individually priced order for an active slot participant |
 | `GET /api/v1/orders/me` (**BATCH 3A IMPLEMENTED**) | Student role | Paginated, owner-scoped order history |
-| `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student role | Owner-scoped order detail and immutable item/price snapshots |
+| `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student role | Owner-scoped order detail and immutable item/price/direct-tax snapshots |
 | `POST /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student role | Create or idempotently replay a backend-simulated payment attempt; new `Idempotency-Key` values are globally unique and bound to the user/order/type/server amount; valid historical scoped keys remain replayable |
-| `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student role | Read only the caller's payment/refund attempt history for that order |
+| `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student role | Read only the caller's attempt history, including refund kind and original successful payment association |
 | `POST /api/v1/orders/{order_id}/cancel` (**BATCH 3B IMPLEMENTED**) | Student role | Cancel unpaid order or simulate full refund before cancelling paid order; refund attempt keys use the same global idempotency contract |
 | `GET /api/v1/operations/health` | Operations role | Health only, not dashboard data |
 | WebSocket `/api/v1/ws?ticket=...` | One-use ticket | Authorized room subscriptions and event delivery |
@@ -56,18 +56,22 @@ request/response summaries and earlier proposed route names.
 | `DELETE /api/v1/slots/{slot_id}/participants/me` (**IMPLEMENTED**) | Student | No body -> updated `SlotRead` | Allowed only while the slot is active; repeated leave is idempotent if no active membership; an uncancelled order must be cancelled/refunded before leaving |
 | `POST /api/v1/orders` (**BATCH 3A IMPLEMENTED**) | Student | `{slot_id, items:[{menu_item_id, quantity, special_instructions?}]}` -> order with immutable item, price, and optional instruction snapshots plus fee breakdown | Active participant; available items from slot restaurant; derive user/campus/restaurant/prices server-side; multiple orders per user/slot allowed |
 | `GET /api/v1/orders/me` (**BATCH 3A IMPLEMENTED**) | Student | Bounded pagination/status filter -> caller's order summaries | Derive owner from auth; no cross-user IDs |
-| `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student | None -> owned order with item, price, optional special-instruction snapshots, and fee breakdown | Must belong to caller; use 404 for another user's order |
+| `GET /api/v1/orders/{order_id}` (**BATCH 3A IMPLEMENTED**) | Student | None -> owned order with item, price, optional special-instruction/direct-tax snapshots, and fee/charge breakdown | Must belong to caller; use 404 for another user's order |
 | `POST /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header; no payment fields -> attempt and current order | Server derives full amount from persisted order; exact key replay returns original result; another user/order/type/amount with same key returns `409`; historical colliding keys replay only in their original order/type scope; new key for retry; active slot and unpaid order required; outcome is controlled by backend simulator |
-| `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | None -> caller's payment/refund attempt history | Owner-only; never exposes idempotency keys or internal provider details |
+| `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | None -> caller's attempts, including refund kind and original successful payment attempt ID | Owner-only; never exposes idempotency keys or internal provider details |
 | `POST /api/v1/orders/{order_id}/cancel` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header, no payment fields -> cancellation result and optional refund attempt | Active slot only; refund key shares the global payment keyspace; mismatched reuse returns `409`; paid order becomes cancelled only after successful full refund; failed refund leaves order paid and confirmed |
 | `GET /api/v1/orders/{order_id}/pickup` | Student | None -> `{order_id, otp_code, qr_token}` or another agreed credential representation | Must belong to caller and be available after arrival; creation/read schema and credential protection are not implemented |
 
 Slot finalization is deliberately not a student HTTP action. The Batch 3C internal finalization
 workflow closes expired slots, selects only `CONFIRMED`/`PAID` orders with a successful persisted
-payment attempt and no successful refund, persists exact `orders.batch_id` membership, and makes the
+payment attempt and no successful full refund, persists exact `orders.batch_id` membership, and makes the
 batch available as `SUBMITTED`. It must not wait for post-closure payment, divide delivery charges,
 admit late payments, or create a batch when no eligible paid orders exist. Batch 3A implements
 server-priced order APIs; Batch 3B implements simulated payment and full-refund cancellation.
+Order totals also persist direct item-tax and shared item-charge snapshots, currently zero by
+default. Item-level refunds do not add a public endpoint: Member 2 invokes Member 1's internal
+`refund_rejected_items` service using the exact request/result contract in the
+[shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 Member 1 owns reward eligibility from finalized
 members; reward tiers and values remain pending. Only `PAID` orders with successful payment and
 non-cancelled status are eligible; refunded/cancelled orders are excluded.

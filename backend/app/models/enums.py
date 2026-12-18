@@ -38,6 +38,11 @@ class PaymentAttemptType(str, Enum):
     REFUND = "REFUND"
 
 
+class RefundKind(str, Enum):
+    FULL = "FULL"
+    ITEM_PARTIAL = "ITEM_PARTIAL"
+
+
 class PaymentAttemptStatus(str, Enum):
     PENDING = "PENDING"
     SUCCEEDED = "SUCCEEDED"

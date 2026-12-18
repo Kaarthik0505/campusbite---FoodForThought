@@ -102,6 +102,43 @@ order states transactionally as specified by the agreed contract. `READY` means 
 partner collection at the restaurant, and is the handoff point at which Member 3 may assign a
 delivery partner; it does not mean the delivery arrived at campus.
 
+### Item-level rejection and refund integration
+
+Restaurants may reject individual unavailable items with a mandatory persisted reason; whole-batch
+rejection remains prohibited. Member 2 owns rejection authorization/validation, reason and item
+status persistence, restaurant UI, and student notification integration. Member 1 owns all refund
+calculation and payment accounting. Do not write `PaymentAttempt` rows or change `Order.payment_status`
+directly.
+
+After acquiring the slot → order locks and staging the rejection status/reason in the same SQLAlchemy
+`Session`, call Member 1's internal
+`refund_rejected_items(db, *, request, simulator=None, now=None) -> ItemRefundAction`. Use
+`RejectedItemsRefundRequest` from `app.services.payment_service` with:
+
+- `order_id`, `original_payment_attempt_id`, and the authenticated `restaurant_user_id`.
+- `rejected_item_ids`: exactly the item IDs in this rejection operation; keep this tuple unchanged
+  for retries of that operation.
+- `all_rejected_item_ids`: every item currently rejected in this order, including this operation's
+  items, read from persisted rejection state in the same transaction.
+- A new globally unique `idempotency_key` UUID for each operation/retry.
+
+The service commits the staged rejection and reason atomically with the refund attempt and immutable
+item allocations. If the simulated refund fails, the item rejection and append-only `FAILED` refund
+attempt are still committed; the order remains active/`PAID`, and retry with a new key. A successful
+partial refund keeps delivery/platform fees unchanged and leaves other items active. If all items are
+rejected, the service refunds the remaining original payment balance (including fees) and only on
+success sets the order `CANCELLED` / `REFUNDED`. Preserve original order and payment history.
+Use `allocations` and `attempt` from `ItemRefundAction`; do not recalculate amounts in the restaurant
+service.
+
+The full input/result types, status-code errors, lock order, transaction semantics, allocation
+rounding, and idempotency fingerprint are authoritative in the
+[shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md). The payment service emits no
+event. Notify the student only after its successful commit. There is currently no
+item-refund-specific event type/payload in the event registry, so coordinate the required student
+notification event and authorized order-room scope with the shared event owners before implementing
+that part; do not broadcast refund details to restaurant/campus rooms.
+
 ### E. Dashboard updates
 
 Reuse `frontend/services/websocket/client.ts`; subscribe to authorized restaurant/batch/slot rooms

@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models.enums import PaymentAttemptStatus, PaymentAttemptType
+from app.models.enums import PaymentAttemptStatus, PaymentAttemptType, RefundKind
 from app.schemas.common import ORMModel
 from app.schemas.order import OrderRead
 
@@ -16,8 +16,10 @@ class PaymentOperationRequest(BaseModel):
 class PaymentAttemptRead(ORMModel):
     id: UUID
     order_id: int
+    original_payment_attempt_id: UUID | None
     attempt_type: PaymentAttemptType
     amount: Decimal
+    refund_kind: RefundKind | None
     status: PaymentAttemptStatus
     completed_at: datetime | None
     created_at: datetime

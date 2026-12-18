@@ -21,17 +21,24 @@ from app.models.enums import (
     PaymentAttemptStatus,
     PaymentAttemptType,
     PaymentStatus,
+    RefundKind,
     Role,
     SlotStatus,
 )
-from app.models.order import Order
-from app.models.payment import PaymentAttempt
+from app.models.order import Order, OrderItem
+from app.models.payment import PaymentAttempt, RefundAttemptItem
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
 from app.models.user import User
 from app.services.batch_service import finalize_batch
 from app.services.order_service import create_order
-from app.services.payment_service import PaymentSimulator, cancel_order, initiate_payment
+from app.services.payment_service import (
+    PaymentSimulator,
+    RejectedItemsRefundRequest,
+    cancel_order,
+    initiate_payment,
+    refund_rejected_items,
+)
 from app.services.slot_service import create_slot, join_slot, leave_slot
 
 
@@ -101,6 +108,95 @@ def create_payment_order(
     )
 
 
+def finalized_item_refund_context(
+    db: Session,
+    *,
+    item_prices: tuple[Decimal, ...],
+    item_taxes: tuple[Decimal, ...] | None = None,
+    shared_charge: Decimal = Decimal("0.00"),
+) -> tuple[Order, PaymentAttempt, User, tuple[OrderItem, ...]]:
+    slot, student, _, first_menu_item = payment_context(db)
+    taxes = item_taxes or tuple(Decimal("0.00") for _ in item_prices)
+    if len(item_prices) < 2 or len(taxes) != len(item_prices):
+        raise ValueError("Refund test orders require matching multiple item prices and taxes")
+    menu_items = [first_menu_item]
+    first_menu_item.price = item_prices[0]
+    for index, price in enumerate(item_prices[1:], start=1):
+        menu_item = MenuItem(
+            restaurant_id=slot.restaurant_id,
+            name=f"Refund item {index}",
+            description="Refund test item",
+            price=price,
+            is_available=True,
+        )
+        db.add(menu_item)
+        menu_items.append(menu_item)
+    db.commit()
+    order = create_order(
+        db,
+        slot_id=slot.id,
+        user_id=student.id,
+        items=[(menu_item.id, 1) for menu_item in menu_items],
+    )
+    order_items = tuple(sorted(order.items, key=lambda row: row.id))
+    for order_item, tax in zip(order_items, taxes, strict=True):
+        order_item.direct_tax_amount = tax
+    order.direct_item_tax_total = sum(taxes, Decimal("0.00"))
+    order.shared_item_charge_amount = shared_charge
+    order.total_amount = (
+        order.items_subtotal
+        + order.direct_item_tax_total
+        + order.shared_item_charge_amount
+        + order.delivery_fee
+        + order.platform_fee
+    )
+    restaurant_user = User(
+        email=f"{uuid4().hex}@restaurant.test",
+        full_name="Refund Restaurant",
+        hashed_password="unused",
+        role=Role.RESTAURANT,
+        restaurant_id=slot.restaurant_id,
+    )
+    db.add(restaurant_user)
+    db.commit()
+
+    payment = initiate_payment(
+        db,
+        order_id=order.id,
+        user_id=student.id,
+        idempotency_key=uuid4(),
+        simulator=lambda _: True,
+    ).attempt
+    assert payment is not None
+    batch = finalize_batch(
+        db,
+        slot_id=slot.id,
+        now=slot.expires_at + timedelta(seconds=1),
+    )
+    assert batch is not None
+    db.refresh(order)
+    return order, payment, restaurant_user, order_items
+
+
+def rejected_items_request(
+    *,
+    order: Order,
+    payment: PaymentAttempt,
+    restaurant_user: User,
+    item_ids: tuple[int, ...],
+    all_rejected_item_ids: tuple[int, ...] | None = None,
+    key: UUID | None = None,
+) -> RejectedItemsRefundRequest:
+    return RejectedItemsRefundRequest(
+        order_id=order.id,
+        original_payment_attempt_id=payment.id,
+        restaurant_user_id=restaurant_user.id,
+        rejected_item_ids=item_ids,
+        all_rejected_item_ids=all_rejected_item_ids or item_ids,
+        idempotency_key=key or uuid4(),
+    )
+
+
 def payment_headers(student: User, key: str | None = None) -> dict[str, str]:
     headers = {"Authorization": f"Bearer {create_access_token(str(student.id))}"}
     if key is not None:
@@ -112,6 +208,265 @@ def attempt_count(db: Session, order_id: int) -> int:
     return db.scalar(
         select(func.count(PaymentAttempt.id)).where(PaymentAttempt.order_id == order_id)
     ) or 0
+
+
+def test_item_refund_uses_order_snapshots_and_is_idempotent(db: Session) -> None:
+    order, payment, restaurant_user, items = finalized_item_refund_context(
+        db,
+        item_prices=(Decimal("20.00"), Decimal("10.00")),
+        item_taxes=(Decimal("0.50"), Decimal("0.25")),
+        shared_charge=Decimal("3.00"),
+    )
+    key = uuid4()
+    request = rejected_items_request(
+        order=order,
+        payment=payment,
+        restaurant_user=restaurant_user,
+        item_ids=(items[0].id,),
+        key=key,
+    )
+
+    action = refund_rejected_items(
+        db,
+        request=request,
+        simulator=lambda _: True,
+    )
+    replay = refund_rejected_items(
+        db,
+        request=request,
+        simulator=lambda _: False,
+    )
+
+    assert action.attempt.id == replay.attempt.id
+    assert action.refund_kind == RefundKind.ITEM_PARTIAL
+    assert action.attempt.original_payment_attempt_id == payment.id
+    assert action.attempt.amount == Decimal("22.50")
+    assert action.allocations == replay.allocations
+    assert action.allocations[0].item_refund_amount == Decimal("20.50")
+    assert action.allocations[0].shared_charge_refund_amount == Decimal("2.00")
+    assert action.remaining_refundable_amount == Decimal("29.50")
+    assert action.order.payment_status == PaymentStatus.PAID
+    assert action.order.status == OrderStatus.CONFIRMED
+    assert action.order.delivery_fee == Decimal("18.25")
+    assert action.order.platform_fee == Decimal("0.00")
+    assert attempt_count(db, order.id) == 2
+    assert db.scalar(
+        select(func.count(RefundAttemptItem.order_item_id)).where(
+            RefundAttemptItem.refund_attempt_id == action.attempt.id
+        )
+    ) == 1
+
+
+def test_multiple_partial_refunds_allocate_shared_charge_in_stable_paise(
+    db: Session,
+) -> None:
+    order, payment, restaurant_user, items = finalized_item_refund_context(
+        db,
+        item_prices=(Decimal("0.01"), Decimal("0.01"), Decimal("0.01")),
+        shared_charge=Decimal("0.02"),
+    )
+
+    first = refund_rejected_items(
+        db,
+        request=rejected_items_request(
+            order=order,
+            payment=payment,
+            restaurant_user=restaurant_user,
+            item_ids=(items[0].id,),
+        ),
+        simulator=lambda _: True,
+    )
+    second = refund_rejected_items(
+        db,
+        request=rejected_items_request(
+            order=order,
+            payment=payment,
+            restaurant_user=restaurant_user,
+            item_ids=(items[1].id,),
+            all_rejected_item_ids=(items[0].id, items[1].id),
+        ),
+        simulator=lambda _: True,
+    )
+
+    assert first.refund_kind == second.refund_kind == RefundKind.ITEM_PARTIAL
+    assert first.allocations[0].shared_charge_refund_amount == Decimal("0.01")
+    assert second.allocations[0].order_item_id == items[1].id
+    assert second.allocations[0].shared_charge_refund_amount == Decimal("0.01")
+    assert first.attempt.amount + second.attempt.amount == Decimal("0.04")
+    assert first.attempt.original_payment_attempt_id == payment.id
+    assert second.attempt.original_payment_attempt_id == payment.id
+    assert first.order.payment_status == second.order.payment_status == PaymentStatus.PAID
+    assert attempt_count(db, order.id) == 3
+
+
+def test_all_items_rejected_refunds_remaining_original_payment_and_cancels(
+    db: Session,
+) -> None:
+    order, payment, restaurant_user, items = finalized_item_refund_context(
+        db,
+        item_prices=(Decimal("20.00"), Decimal("10.00")),
+        shared_charge=Decimal("3.00"),
+    )
+    first = refund_rejected_items(
+        db,
+        request=rejected_items_request(
+            order=order,
+            payment=payment,
+            restaurant_user=restaurant_user,
+            item_ids=(items[0].id,),
+        ),
+        simulator=lambda _: True,
+    )
+    final = refund_rejected_items(
+        db,
+        request=rejected_items_request(
+            order=order,
+            payment=payment,
+            restaurant_user=restaurant_user,
+            item_ids=(items[1].id,),
+            all_rejected_item_ids=(items[0].id, items[1].id),
+        ),
+        simulator=lambda _: True,
+    )
+
+    assert final.refund_kind == RefundKind.FULL
+    assert first.attempt.amount + final.attempt.amount == payment.amount
+    assert final.attempt.original_payment_attempt_id == payment.id
+    assert final.order.payment_status == PaymentStatus.REFUNDED
+    assert final.order.status == OrderStatus.CANCELLED
+    assert final.remaining_refundable_amount == Decimal("0.00")
+
+
+def test_failed_item_refund_is_retryable_with_a_new_key(db: Session) -> None:
+    order, payment, restaurant_user, items = finalized_item_refund_context(
+        db,
+        item_prices=(Decimal("12.00"), Decimal("8.00")),
+    )
+    request = rejected_items_request(
+        order=order,
+        payment=payment,
+        restaurant_user=restaurant_user,
+        item_ids=(items[0].id,),
+    )
+    failed = refund_rejected_items(db, request=request, simulator=lambda _: False)
+    retried = refund_rejected_items(
+        db,
+        request=rejected_items_request(
+            order=order,
+            payment=payment,
+            restaurant_user=restaurant_user,
+            item_ids=(items[0].id,),
+        ),
+        simulator=lambda _: True,
+    )
+
+    assert failed.attempt.status == PaymentAttemptStatus.FAILED
+    assert failed.order.payment_status == PaymentStatus.PAID
+    assert failed.order.status == OrderStatus.CONFIRMED
+    assert retried.attempt.status == PaymentAttemptStatus.SUCCEEDED
+    assert retried.attempt.id != failed.attempt.id
+    assert retried.attempt.original_payment_attempt_id == payment.id
+    assert attempt_count(db, order.id) == 3
+
+
+def test_item_refund_cannot_exceed_original_successful_payment(db: Session) -> None:
+    order, payment, restaurant_user, items = finalized_item_refund_context(
+        db,
+        item_prices=(Decimal("1.00"), Decimal("1.00")),
+    )
+    db.add(
+        PaymentAttempt(
+            order_id=order.id,
+            original_payment_attempt_id=payment.id,
+            attempt_type=PaymentAttemptType.REFUND,
+            amount=payment.amount - Decimal("0.01"),
+            status=PaymentAttemptStatus.SUCCEEDED,
+            idempotency_key=uuid4(),
+            request_fingerprint="c" * 64,
+            refund_kind=RefundKind.ITEM_PARTIAL.value,
+            simulation_reference=f"sim_{uuid4().hex}",
+            completed_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+    with pytest.raises(DomainError, match="Cumulative refunds"):
+        refund_rejected_items(
+            db,
+            request=rejected_items_request(
+                order=order,
+                payment=payment,
+                restaurant_user=restaurant_user,
+                item_ids=(items[0].id,),
+            ),
+            simulator=lambda _: True,
+        )
+    assert attempt_count(db, order.id) == 2
+
+
+def test_postgres_concurrent_item_refunds_preserve_cumulative_cap(db: Session) -> None:
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("Concurrent refund behavior requires PostgreSQL")
+    order, payment, restaurant_user, items = finalized_item_refund_context(
+        db,
+        item_prices=(Decimal("10.00"), Decimal("10.00")),
+        shared_charge=Decimal("0.01"),
+    )
+    session_factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+    refund_started = Event()
+    continue_refund = Event()
+    second_started = Event()
+
+    def slow_success(_: PaymentAttemptType) -> bool:
+        refund_started.set()
+        if not continue_refund.wait(timeout=5):
+            raise TimeoutError("Concurrent item refund test timed out")
+        return True
+
+    def refund(item: OrderItem, simulator: PaymentSimulator) -> UUID:
+        with session_factory() as session:
+            action = refund_rejected_items(
+                session,
+                request=rejected_items_request(
+                    order=order,
+                    payment=payment,
+                    restaurant_user=restaurant_user,
+                    item_ids=(item.id,),
+                ),
+                simulator=simulator,
+            )
+            return action.attempt.id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(refund, items[0], slow_success)
+        assert refund_started.wait(timeout=5)
+
+        def second_refund() -> UUID:
+            second_started.set()
+            return refund(items[1], lambda _: True)
+
+        second = pool.submit(second_refund)
+        assert second_started.wait(timeout=5)
+        sleep(0.15)
+        assert not second.done()
+        continue_refund.set()
+        first_id = first.result(timeout=5)
+        second_id = second.result(timeout=5)
+
+    db.expire_all()
+    refunds = list(
+        db.scalars(
+            select(PaymentAttempt).where(
+                PaymentAttempt.order_id == order.id,
+                PaymentAttempt.attempt_type == PaymentAttemptType.REFUND,
+                PaymentAttempt.status == PaymentAttemptStatus.SUCCEEDED,
+            )
+        ).all()
+    )
+    assert {attempt.id for attempt in refunds} == {first_id, second_id}
+    assert sum((attempt.amount for attempt in refunds), Decimal("0.00")) <= payment.amount
+    assert all(attempt.original_payment_attempt_id == payment.id for attempt in refunds)
+    assert db.get(Order, order.id).payment_status == PaymentStatus.PAID
 
 
 def test_successful_payment_uses_persisted_amount_and_is_idempotent(
@@ -423,29 +778,31 @@ def test_finalizer_excludes_unpaid_and_refunded_orders(db: Session) -> None:
     refunded_order = create_payment_order(db, slot, other_student, item)
     refunded_order.status = OrderStatus.CANCELLED
     refunded_order.payment_status = PaymentStatus.REFUNDED
-    db.add_all(
-        [
-            PaymentAttempt(
-                order_id=refunded_order.id,
-                attempt_type=PaymentAttemptType.PAYMENT,
-                amount=refunded_order.total_amount,
-                status=PaymentAttemptStatus.SUCCEEDED,
-                idempotency_key=uuid4(),
-                request_fingerprint="0" * 64,
-                simulation_reference=f"sim_{uuid4().hex}",
-                completed_at=datetime.now(UTC),
-            ),
-            PaymentAttempt(
-                order_id=refunded_order.id,
-                attempt_type=PaymentAttemptType.REFUND,
-                amount=refunded_order.total_amount,
-                status=PaymentAttemptStatus.SUCCEEDED,
-                idempotency_key=uuid4(),
-                request_fingerprint="1" * 64,
-                simulation_reference=f"sim_{uuid4().hex}",
-                completed_at=datetime.now(UTC),
-            ),
-        ]
+    successful_payment = PaymentAttempt(
+        order_id=refunded_order.id,
+        attempt_type=PaymentAttemptType.PAYMENT,
+        amount=refunded_order.total_amount,
+        status=PaymentAttemptStatus.SUCCEEDED,
+        idempotency_key=uuid4(),
+        request_fingerprint="0" * 64,
+        simulation_reference=f"sim_{uuid4().hex}",
+        completed_at=datetime.now(UTC),
+    )
+    db.add(successful_payment)
+    db.flush()
+    db.add(
+        PaymentAttempt(
+            order_id=refunded_order.id,
+            original_payment_attempt_id=successful_payment.id,
+            attempt_type=PaymentAttemptType.REFUND,
+            amount=refunded_order.total_amount,
+            status=PaymentAttemptStatus.SUCCEEDED,
+            idempotency_key=uuid4(),
+            request_fingerprint="1" * 64,
+            refund_kind=RefundKind.FULL.value,
+            simulation_reference=f"sim_{uuid4().hex}",
+            completed_at=datetime.now(UTC),
+        )
     )
     db.commit()
 

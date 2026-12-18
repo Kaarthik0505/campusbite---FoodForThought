@@ -88,6 +88,11 @@ contract need a different recipient, update the contract with all affected owner
 - Do not publish from inside a transaction before commit. Slot expiry, reminders, and `batch.created`
   use the transactional outbox; other events remain process-local and are not guaranteed across a
   process crash.
+- The current `EventType` registry has no item-rejection/partial-refund event, and payment services
+  publish no events. Member 2 owns the student notification integration, but must coordinate an
+  order-scoped event type, payload, and authorized recipient room with the shared event owners before
+  implementing it. Do not put item rejection/payment details in the existing broad batch, restaurant,
+  or campus event payloads.
 
 ## Testing event ownership
 

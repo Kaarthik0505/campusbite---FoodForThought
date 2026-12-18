@@ -46,9 +46,10 @@ observed at `b7d5f3a2c841`; do not infer that current repository migrations have
 | `slot_participants` | Student participation history, including join and leave times |
 | `slot_reminders` | One persisted reminder per slot participant |
 | `slot_event_outbox` | Retryable slot expiry, reminder, and batch-created events |
-| `orders` | One student's order, payment state, permanent nullable batch membership, per-order fee breakdown, totals, and lifecycle |
-| `order_items` | Menu item, name/price snapshots, quantity, optional special instructions, and line total for one order |
-| `payment_attempts` | Immutable individual simulated payment/refund attempts with retry/idempotency history |
+| `orders` | One student's order, payment state, permanent nullable batch membership, per-order fee/tax snapshots, totals, and lifecycle |
+| `order_items` | Menu item, name/price/direct-tax snapshots, quantity, optional special instructions, and line total for one order |
+| `payment_attempts` | Immutable individual simulated payment/refund attempts, original-payment association, refund scope, and retry/idempotency history |
+| `refund_attempt_items` | Append-only item associations and saved item/shared-charge allocation for each refund attempt |
 | `delivery_batches` | One consolidated batch per slot with permanent individual-order membership and lifecycle |
 | `delivery_assignments` | Simulated partner details and assignment/dispatched/arrival timestamps |
 | `pickup_records` | One OTP/QR record and collection state for one order |
@@ -70,14 +71,16 @@ Services are reusable backend functions, not HTTP endpoints. Existing service fi
   final 10-minute window. There is no participant limit.
 - `backend/app/services/order_service.py`: `create_order` requires active slot participation,
   available items from that slot's restaurant, positive quantities, and creates an individual order
-  using server-read prices and immutable item name/price snapshots. It calculates the full
+  using server-read prices and immutable item name/price/tax snapshots. It calculates the full
   per-order restaurant delivery fee and configured platform fee, marks payment pending, and does
-  not initiate payment.
-- `backend/app/services/payment_service.py`: Batch 3B derives every simulated payment/refund amount
-  from the persisted order, records immutable attempts, and serializes against slot closure.
+  not initiate payment. New direct-tax/shared-charge snapshots currently default to zero.
+- `backend/app/services/payment_service.py`: derives simulated payment/refund amounts from persisted
+  order-time snapshots, records append-only attempts/allocations, associates every refund with its
+  original successful payment, and serializes cumulative refunds against the order/payment locks.
+  Member 2 invokes `refund_rejected_items`; it is not a public endpoint.
 - `backend/app/services/batch_service.py`: Batch 3C locks slot → orders → payment attempts, checks
-  successful persisted payment and refund history, persists exact membership, submits one batch,
-  and inserts transactional outbox events. Empty eligible sets expire without a batch.
+  successful persisted payment and full-refund history, persists exact membership, submits one
+  batch, and inserts transactional outbox events. Empty eligible sets expire without a batch.
 - `backend/app/services/pickup_service.py`: `verify_pickup` requires exactly one credential,
   matches it to the specified order after both order and batch have arrived, and prevents repeat
   collection.

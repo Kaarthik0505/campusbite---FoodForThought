@@ -27,11 +27,11 @@ route below is not implemented merely because its behavior has been agreed.
 | `GET /slots/{slot_id}` | Bearer JWT, `STUDENT` role | Positive slot ID | Campus-owned `SlotRead` | `401`; `403` wrong role; `404` other-campus/missing slot |
 | `POST /slots/{slot_id}/join` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead` | `401`; `403` wrong role/campus; `404` slot; `409` duplicate/closed/expired/finalized |
 | `DELETE /slots/{slot_id}/participants/me` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead`; repeated leave is idempotent | `401`; `403` wrong role/campus; `404` slot; `409` closed/expired |
-| `POST /orders` | Bearer JWT, `STUDENT` role | `OrderCreateRequest`: `slot_id`, nonempty `items` of `menu_item_id`, positive `quantity`, optional `special_instructions` (max 500 characters) | `OrderRead`: owner/campus/restaurant derived server-side; item name/price/instruction snapshots and subtotal/delivery/platform/total fees | `401`; `403` wrong role/campus; `404` slot/menu item; `409` nonparticipant, closed slot, unavailable/mismatched menu; `422` invalid request |
+| `POST /orders` | Bearer JWT, `STUDENT` role | `OrderCreateRequest`: `slot_id`, nonempty `items` of `menu_item_id`, positive `quantity`, optional `special_instructions` (max 500 characters) | `OrderRead`: owner/campus/restaurant derived server-side; item name/price/instruction/direct-tax snapshots and subtotal/tax/shared-charge/delivery/platform/total breakdown | `401`; `403` wrong role/campus; `404` slot/menu item; `409` nonparticipant, closed slot, unavailable/mismatched menu; `422` invalid request |
 | `GET /orders/me` | Bearer JWT, `STUDENT` role | Optional `limit` (1–100, default 20), `offset` (default 0), `status` | Caller-owned `OrderRead[]`, newest first | `401`; `403` wrong role; `422` invalid query |
-| `GET /orders/{order_id}` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `OrderRead` with item snapshots and fee breakdown | `401`; `403` wrong role; `404` absent or another user's order |
+| `GET /orders/{order_id}` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `OrderRead` with item snapshots and fee/charge breakdown | `401`; `403` wrong role; `404` absent or another user's order |
 | `POST /orders/{order_id}/payments` | Bearer JWT, `STUDENT` role | Required UUID `Idempotency-Key` header; no payment fields | `PaymentActionRead`: attempt and current order; failed outcome is recorded and returned as a normal result | `401`; `403`; `404` absent/other student's order; `409` closed slot, ineligible order, or key/fingerprint mismatch; `422` missing/invalid key or unexpected body fields |
-| `GET /orders/{order_id}/payments` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `PaymentAttemptRead[]`, oldest first; no idempotency key or simulator internals | `401`; `403`; `404` absent/other student's order |
+| `GET /orders/{order_id}/payments` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `PaymentAttemptRead[]`, oldest first; refund attempts include `refund_kind` and `original_payment_attempt_id`; no idempotency key or simulator internals | `401`; `403`; `404` absent/other student's order |
 | `POST /orders/{order_id}/cancel` | Bearer JWT, `STUDENT` role | Required UUID `Idempotency-Key` header; no payment fields | `OrderCancellationRead`: updated order and optional refund attempt; failed refund leaves order paid and confirmed | `401`; `403`; `404` absent/other student's order; `409` closed slot, invalid lifecycle, or key/fingerprint mismatch; `422` missing/invalid key or unexpected body fields |
 | `POST /auth/ws-ticket` | Bearer JWT | None | `{ "ticket": "<opaque-one-time-ticket>", "expires_in": 30 }` | `401` missing/invalid/expired token |
 | `GET /operations/health` | Bearer JWT, `OPERATIONS` role | None | `{ "status": "ok" }` | `401` missing/invalid token; `403` wrong role |
@@ -55,15 +55,23 @@ never authoritative.
 Payment and cancellation mutations publish no WebSocket event; student order/payment views refresh
 their REST queries after the response. The backend simulator outcome is configured with
 `CAMPUSBITE_PAYMENT_SIMULATOR_OUTCOME` (`success` by default; `failure` is development-only).
-Payment and refund attempt keys are globally unique across orders and operation types. The backend
-stores a deterministic SHA-256 fingerprint over the authenticated user ID, order ID, attempt type,
-and server-derived amount normalized to two decimal places. A matching replay returns the original
-attempt; any changed fingerprint returns `409 Conflict`. Clients must use a new key for each failed
-payment retry. Extra JSON fields such as `amount`, `success`, and `outcome` are rejected with `422`.
-Attempt history is immutable, and the original payment-history migration refuses downgrade when
-any attempt exists. PostgreSQL also protects the current/legacy key namespace: migration
-`g6c1d2e3f4a5b` prevents a new current key from matching a historical legacy key, including for
-direct database writes.
+Payment and refund attempt keys are globally unique across orders and operation types. Existing
+payment/cancellation requests retain their v1 SHA-256 fingerprint over authenticated user ID, order
+ID, attempt type, and server-derived amount normalized to two decimal places. The internal item
+refund service uses v2, binding the restaurant actor, order, original payment attempt, exact
+rejection-operation item IDs, and server-derived amount. A matching replay returns the original
+attempt; changed scope returns `409 Conflict`. Clients must use a new key for each failed payment or
+refund retry. Extra JSON fields such as `amount`, `success`, and `outcome` are rejected with `422`.
+Refund history and item allocations are append-only. Multiple successful refunds are permitted, but
+their cumulative amount cannot exceed the original successful payment. The original payment-history
+migration refuses downgrade when any attempt exists. PostgreSQL also protects the current/legacy key
+namespace: migration `g6c1d2e3f4a5b` prevents a new current key from matching a historical legacy
+key, including for direct database writes.
+
+Item-level refunds do not add a public endpoint. Member 2's restaurant service calls Member 1's
+internal `refund_rejected_items(db, *, request, simulator=None, now=None) -> ItemRefundAction`;
+the exact dataclass inputs, result fields, errors, transaction behavior, and ownership are specified
+in the [shared implementation contract](../../docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).
 
 `Role` values are `STUDENT`, `RESTAURANT`, and `OPERATIONS`. `UserRead` deliberately excludes
 password hashes. The WebSocket transport itself is not represented as a REST OpenAPI path; the

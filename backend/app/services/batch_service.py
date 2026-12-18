@@ -12,6 +12,7 @@ from app.models.enums import (
     PaymentAttemptStatus,
     PaymentAttemptType,
     PaymentStatus,
+    RefundKind,
     SlotStatus,
 )
 from app.models.order import Order
@@ -131,7 +132,10 @@ def finalize_locked_slot(
             continue
         if attempt.attempt_type == PaymentAttemptType.PAYMENT:
             payment_by_order[attempt.order_id] = attempt
-        elif attempt.attempt_type == PaymentAttemptType.REFUND:
+        elif (
+            attempt.attempt_type == PaymentAttemptType.REFUND
+            and attempt.refund_kind == RefundKind.FULL.value
+        ):
             refunded_order_ids.add(attempt.order_id)
 
     eligible_orders: list[Order] = []

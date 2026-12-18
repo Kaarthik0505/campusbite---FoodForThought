@@ -22,6 +22,7 @@ from app.models.enums import (
     PaymentAttemptStatus,
     PaymentAttemptType,
     PaymentStatus,
+    RefundKind,
     Role,
 )
 from app.models.order import Order
@@ -74,6 +75,15 @@ def _run_revision(db: Session, filename: str, module_name: str, operation: str) 
         getattr(migration, operation)()
 
 
+def _run_item_refund_migration(db: Session, operation: str) -> None:
+    _run_revision(
+        db,
+        "i8f4c2b9d1a0_add_item_refund_accounting.py",
+        "i8_item_refund_migration",
+        operation,
+    )
+
+
 def _insert_legacy_attempt(
     db: Session,
     *,
@@ -84,20 +94,38 @@ def _insert_legacy_attempt(
     created_at: datetime,
 ) -> UUID:
     attempt_id = uuid4()
+    original_payment_attempt_id = None
+    refund_kind = None
+    if attempt_type == PaymentAttemptType.REFUND.value:
+        original_payment_attempt_id = db.scalar(
+            text(
+                "SELECT id FROM payment_attempts WHERE order_id = :order_id "
+                "AND attempt_type = 'PAYMENT' AND status = 'SUCCEEDED' "
+                "ORDER BY created_at, id LIMIT 1"
+            ),
+            {"order_id": order.id},
+        )
+        if original_payment_attempt_id is None:
+            raise RuntimeError("Legacy refund test requires a successful payment attempt")
+        refund_kind = RefundKind.FULL.value
     db.execute(
         text(
             """
             INSERT INTO payment_attempts
-                (id, order_id, attempt_type, amount, status, idempotency_key,
+                (id, order_id, original_payment_attempt_id, refund_kind,
+                 attempt_type, amount, status, idempotency_key,
                  simulation_reference, completed_at, created_at, updated_at)
             VALUES
-                (:id, :order_id, :attempt_type, :amount, :status, :idempotency_key,
+                (:id, :order_id, :original_payment_attempt_id, :refund_kind,
+                 :attempt_type, :amount, :status, :idempotency_key,
                  :simulation_reference, :completed_at, :created_at, :updated_at)
             """
         ),
         {
             "id": attempt_id,
             "order_id": order.id,
+            "original_payment_attempt_id": original_payment_attempt_id,
+            "refund_kind": refund_kind,
             "attempt_type": attempt_type,
             "amount": order.total_amount,
             "status": status,
@@ -210,16 +238,20 @@ def _seed_attempt_history(
     )
     attempts = [payment]
     if attempt_type == PaymentAttemptType.REFUND:
+        db.add(payment)
+        db.flush()
         order.payment_status = PaymentStatus.REFUNDED
         order.status = OrderStatus.CANCELLED
         attempts.append(
             PaymentAttempt(
                 order_id=order.id,
+                original_payment_attempt_id=payment.id,
                 attempt_type=PaymentAttemptType.REFUND,
                 amount=order.total_amount,
                 status=PaymentAttemptStatus.SUCCEEDED,
                 idempotency_key=uuid4(),
                 request_fingerprint="b" * 64,
+                refund_kind=RefundKind.FULL.value,
                 simulation_reference=f"sim_{uuid4().hex}",
                 completed_at=now,
                 created_at=now + timedelta(seconds=1),
@@ -717,16 +749,142 @@ def test_empty_payment_attempt_table_can_be_downgraded_and_reupgraded(db: Sessio
         pytest.skip("Payment migration operations require PostgreSQL")
     _install_immutability_trigger(db)
 
+    _run_item_refund_migration(db, "downgrade")
     _run_payment_migration_chain(db, "downgrade")
     db.commit()
     assert db.execute(text("SELECT to_regclass('payment_attempts')")).scalar_one() is None
 
     _run_payment_migration_chain(db, "upgrade")
+    _run_item_refund_migration(db, "upgrade")
     db.commit()
     assert (
         db.execute(text("SELECT to_regclass('payment_attempts')")).scalar_one()
         == "payment_attempts"
     )
+
+
+def test_item_refund_migration_backfills_original_payment_association(db: Session) -> None:
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("Item refund migration operations require PostgreSQL")
+    _install_immutability_trigger(db)
+    order = _seed_order(db)
+    _run_item_refund_migration(db, "downgrade")
+    payment_id = uuid4()
+    refund_id = uuid4()
+    now = datetime.now(UTC)
+    common = {
+        "order_id": order.id,
+        "amount": order.total_amount,
+        "simulation_reference": f"sim_{uuid4().hex}",
+        "completed_at": now,
+        "created_at": now,
+        "updated_at": now,
+    }
+    db.execute(
+        text(
+            """
+            INSERT INTO payment_attempts
+                (id, order_id, attempt_type, amount, status, idempotency_key,
+                 request_fingerprint, simulation_reference, completed_at, created_at, updated_at)
+            VALUES
+                (:id, :order_id, 'PAYMENT', :amount, 'SUCCEEDED', :idempotency_key,
+                 :request_fingerprint, :simulation_reference, :completed_at,
+                 :created_at, :updated_at)
+            """
+        ),
+        {
+            **common,
+            "id": payment_id,
+            "idempotency_key": uuid4(),
+            "request_fingerprint": "a" * 64,
+            "simulation_reference": f"sim_{uuid4().hex}",
+        },
+    )
+    db.execute(
+        text(
+            """
+            INSERT INTO payment_attempts
+                (id, order_id, attempt_type, amount, status, idempotency_key,
+                 request_fingerprint, simulation_reference, completed_at, created_at, updated_at)
+            VALUES
+                (:id, :order_id, 'REFUND', :amount, 'SUCCEEDED', :idempotency_key,
+                 :request_fingerprint, :simulation_reference, :completed_at,
+                 :created_at, :updated_at)
+            """
+        ),
+        {
+            **common,
+            "id": refund_id,
+            "idempotency_key": uuid4(),
+            "request_fingerprint": "b" * 64,
+            "simulation_reference": f"sim_{uuid4().hex}",
+        },
+    )
+    db.commit()
+
+    _run_item_refund_migration(db, "upgrade")
+    db.commit()
+    migrated_refund = db.execute(
+        text(
+            "SELECT original_payment_attempt_id, refund_kind FROM payment_attempts "
+            "WHERE id = :refund_id"
+        ),
+        {"refund_id": refund_id},
+    ).one()
+    assert migrated_refund.original_payment_attempt_id == payment_id
+    assert migrated_refund.refund_kind == RefundKind.FULL.value
+    assert db.execute(
+        text(
+            "SELECT COUNT(*) FROM pg_trigger WHERE tgname = 'trg_payment_attempts_immutable' "
+            "AND tgrelid = 'payment_attempts'::regclass AND NOT tgisinternal"
+        )
+    ).scalar_one() == 1
+    with pytest.raises(DBAPIError, match="append-only"):
+        db.execute(
+            text("UPDATE payment_attempts SET refund_kind = 'ITEM_PARTIAL' WHERE id = :id"),
+            {"id": refund_id},
+        )
+    db.rollback()
+
+
+def test_item_refund_migration_refuses_unassociated_historical_refund(db: Session) -> None:
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("Item refund migration operations require PostgreSQL")
+    order = _seed_order(db)
+    _run_item_refund_migration(db, "downgrade")
+    now = datetime.now(UTC)
+    db.execute(
+        text(
+            """
+            INSERT INTO payment_attempts
+                (id, order_id, attempt_type, amount, status, idempotency_key,
+                 request_fingerprint, simulation_reference, completed_at, created_at, updated_at)
+            VALUES
+                (:id, :order_id, 'REFUND', :amount, 'FAILED', :idempotency_key,
+                 :request_fingerprint, :simulation_reference, :completed_at,
+                 :created_at, :updated_at)
+            """
+        ),
+        {
+            "id": uuid4(),
+            "order_id": order.id,
+            "amount": order.total_amount,
+            "idempotency_key": uuid4(),
+            "request_fingerprint": "c" * 64,
+            "simulation_reference": f"sim_{uuid4().hex}",
+            "completed_at": now,
+            "created_at": now,
+            "updated_at": now,
+        },
+    )
+    db.commit()
+
+    with pytest.raises(RuntimeError, match="no successful payment"):
+        _run_item_refund_migration(db, "upgrade")
+    db.rollback()
+    assert db.scalar(
+        text("SELECT COUNT(*) FROM payment_attempts WHERE attempt_type = 'REFUND'")
+    ) == 1
 
 
 @pytest.mark.parametrize(

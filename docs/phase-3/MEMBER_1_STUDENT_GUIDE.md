@@ -4,7 +4,8 @@ Member 1 owns the student-facing discovery, slot, individual-order, tracking, an
 experience. This guide distinguishes implemented restaurant and slot workflows from proposed work.
 Batch 3A covers cart and individual orders. Batch 3B covers simulated payments, attempt/refund
 history, and active-slot cancellation. Batch 3C covers slot-close finalization and permanent batch
-membership. Rewards, tracking, and pickup workflows remain **NOT IMPLEMENTED** unless explicitly
+membership. Member 1 also owns the shared item-refund accounting service and original-payment
+association; restaurant rejection remains Member 2's responsibility. Rewards, tracking, and pickup workflows remain **NOT IMPLEMENTED** unless explicitly
 marked as existing.
 Follow the [authoritative Business Rules](BUSINESS_RULES.md), especially independent individual
 pricing/payment, active-slot cancellation, slot-close finalization, and permanent batch membership.
@@ -27,6 +28,8 @@ transaction, event, and reward boundaries.
   Batch 2 implements campus-scoped slot discovery, creation, joining, leaving, expiry, and reminders.
 - Batch 3A implements individual cart/order creation and owner-scoped order history/detail. Batch
   3B implements simulated payments, attempt history, full-refund cancellation, and retry rules.
+  Migration `i8f4c2b9d1a0` adds order-time direct-tax/shared-charge snapshots and append-only item
+  refund allocations; `refund_rejected_items` is the internal Member 1 service for Member 2 to call.
   Finalization/membership remains Batch 3C work.
 - `SlotCreateRequest` and `SlotRead` back implemented slot routes. Order schemas include item
   snapshots and the per-order fee breakdown.
@@ -140,8 +143,9 @@ backend derives the persisted order total and controls the simulated outcome. Th
 the action as simulated, renders payment-attempt history, and only displays success after the
 backend response confirms it. No real payment integration is permitted.
 
-The backend is authoritative for immutable item name/price snapshots, `items_subtotal`,
-`delivery_fee`, `platform_fee`, and total. Use `Decimal`/`Numeric(10, 2)`. The delivery fee is the
+The backend is authoritative for immutable item name/price/direct-tax snapshots, `items_subtotal`,
+`direct_item_tax_total`, `shared_item_charge_amount`, `delivery_fee`, `platform_fee`, and total.
+Tax/charge snapshots currently default to zero. Use `Decimal`/`Numeric(10, 2)`. The delivery fee is the
 restaurant's full `base_delivery_fee`; the platform fee is server-configured and defaults to
 ₹0.00. Failed attempts remain in history and can be retried with a new key only while the slot is
 active. Repeated keys replay the original attempt, and successful payments are not duplicated.
@@ -166,6 +170,14 @@ without deleting it; a paid order requires a successful full simulated refund be
 cancelled or the participant may leave. A failed refund leaves the order confirmed and paid.
 After slot closure, cancellation and payment retries are rejected. Only `PAID`, non-cancelled
 orders are eligible for Batch 3C; pending, failed, refunded, and cancelled orders are excluded.
+
+Member 1's `refund_rejected_items` internal service accepts
+`RejectedItemsRefundRequest` and returns `ItemRefundAction`; it adds no public refund route. The
+exact request fields, exception behavior, locking/commit boundary, idempotency, append-only refund
+history, and item allocation policy are in the
+[shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md). Partial refunds leave the
+order `PAID` and active. Only the successful all-items-rejected full refund changes it to
+`CANCELLED` / `REFUNDED`. Do not bypass this service or directly update payment status.
 
 ### CampusBite Coins
 

@@ -102,6 +102,7 @@ def create_order(
                     special_instructions=selection.special_instructions,
                     unit_price=menu_item.price,
                     line_total=line_total,
+                    direct_tax_amount=Decimal("0.00"),
                 )
             )
 
@@ -119,9 +120,17 @@ def create_order(
             status=OrderStatus.PENDING_PAYMENT,
             payment_status=PaymentStatus.PENDING,
             items_subtotal=subtotal,
+            direct_item_tax_total=Decimal("0.00"),
+            shared_item_charge_amount=Decimal("0.00"),
             delivery_fee=delivery_fee,
             platform_fee=platform_fee,
-            total_amount=subtotal + delivery_fee + platform_fee,
+            total_amount=(
+                subtotal
+                + Decimal("0.00")
+                + Decimal("0.00")
+                + delivery_fee
+                + platform_fee
+            ),
             items=order_items,
         )
         db.add(order)
