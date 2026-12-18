@@ -295,6 +295,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_v1_operations_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Batches */
+        get: operations["list_batches_api_v1_operations_batches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch Detail */
+        get: operations["batch_detail_api_v1_operations_batches__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}/assignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Assignment */
+        post: operations["create_assignment_api_v1_operations_batches__batch_id__assignment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}/assignment/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Assignment Status Endpoint */
+        patch: operations["update_assignment_status_endpoint_api_v1_operations_batches__batch_id__assignment_status_patch"];
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dispatch */
+        post: operations["dispatch_api_v1_operations_batches__batch_id__dispatch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}/arrival": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Arrival */
+        post: operations["arrival_api_v1_operations_batches__batch_id__arrival_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/orders/{order_id}/pickup/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Pickup Endpoint */
+        post: operations["verify_pickup_endpoint_api_v1_operations_orders__order_id__pickup_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/restaurant/overview": {
         parameters: {
             query?: never;
@@ -401,6 +537,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AssignmentStatus
+         * @enum {string}
+         */
+        AssignmentStatus: "UNASSIGNED" | "ASSIGNED" | "PICKED_UP" | "IN_TRANSIT" | "ARRIVED" | "COMPLETED";
+        /** AssignmentStatusUpdate */
+        AssignmentStatusUpdate: {
+            status: components["schemas"]["AssignmentStatus"];
+        };
         /** BatchDetailRead */
         BatchDetailRead: {
             /** Id */
@@ -531,6 +676,41 @@ export interface components {
          * @enum {string}
          */
         BatchStatus: "CREATED" | "SUBMITTED" | "ACCEPTED" | "PREPARING" | "READY" | "ASSIGNED" | "DISPATCHED" | "ARRIVED" | "COMPLETED" | "CANCELLED";
+        /** DeliveryAssignmentCreate */
+        DeliveryAssignmentCreate: {
+            /** Partner Name */
+            partner_name: string;
+            /** Partner Phone */
+            partner_phone: string;
+        };
+        /** DeliveryAssignmentRead */
+        DeliveryAssignmentRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Batch Id */
+            batch_id: number;
+            /** Partner Name */
+            partner_name: string | null;
+            /** Partner Phone */
+            partner_phone: string | null;
+            status: components["schemas"]["AssignmentStatus"];
+            /** Assigned At */
+            assigned_at: string | null;
+            /** Dispatched At */
+            dispatched_at: string | null;
+            /** Arrived At */
+            arrived_at: string | null;
+        };
         /** ErrorResponse */
         ErrorResponse: {
             /** Detail */
@@ -562,6 +742,97 @@ export interface components {
             price: string;
             /** Is Available */
             is_available: boolean;
+        };
+        /** OperationsBatchDetailRead */
+        OperationsBatchDetailRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Slot Id */
+            slot_id: number;
+            /** Campus Id */
+            campus_id: number;
+            /** Restaurant Id */
+            restaurant_id: number;
+            status: components["schemas"]["BatchStatus"];
+            /** Total Delivery Charge */
+            total_delivery_charge: string | null;
+            /** Finalized At */
+            finalized_at: string | null;
+            /** Assignment Id */
+            assignment_id: number | null;
+            assignment_status: components["schemas"]["AssignmentStatus"] | null;
+            /** Partner Name */
+            partner_name: string | null;
+            /** Partner Phone */
+            partner_phone: string | null;
+            /** Pickup Point Name */
+            pickup_point_name: string | null;
+        };
+        /** OperationsBatchRead */
+        OperationsBatchRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Slot Id */
+            slot_id: number;
+            /** Campus Id */
+            campus_id: number;
+            /** Restaurant Id */
+            restaurant_id: number;
+            status: components["schemas"]["BatchStatus"];
+            /** Total Delivery Charge */
+            total_delivery_charge: string | null;
+            /** Finalized At */
+            finalized_at: string | null;
+        };
+        /** OperationsOverviewRead */
+        OperationsOverviewRead: {
+            /** Campus Count */
+            campus_count: number;
+            /** Batch Count */
+            batch_count: number;
+            /** Batch Status Counts */
+            batch_status_counts: {
+                [key: string]: number;
+            };
+            /** Assignment Count */
+            assignment_count: number;
+            /** Assignment Status Counts */
+            assignment_status_counts: {
+                [key: string]: number;
+            };
+            /** Order Count */
+            order_count: number;
+            /** Order Status Counts */
+            order_status_counts: {
+                [key: string]: number;
+            };
+        };
+        /** OperationsPickupVerifyRequest */
+        OperationsPickupVerifyRequest: {
+            /** Otp Code */
+            otp_code?: string | null;
+            /** Qr Token */
+            qr_token?: string | null;
         };
         /** OrderCancellationRead */
         OrderCancellationRead: {
@@ -701,6 +972,27 @@ export interface components {
          * @enum {string}
          */
         PaymentStatus: "PENDING" | "PAID" | "REFUNDED";
+        /** PickupRecordRead */
+        PickupRecordRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Order Id */
+            order_id: number;
+            /** Is Collected */
+            is_collected: boolean;
+            /** Collected At */
+            collected_at: string | null;
+        };
         /** PreparationItemRead */
         PreparationItemRead: {
             /** Menu Item Id */
@@ -1843,6 +2135,257 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    overview_api_v1_operations_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsOverviewRead"];
+                };
+            };
+        };
+    };
+    list_batches_api_v1_operations_batches_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["BatchStatus"] | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsBatchRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_detail_api_v1_operations_batches__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsBatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_assignment_api_v1_operations_batches__batch_id__assignment_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryAssignmentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAssignmentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_assignment_status_endpoint_api_v1_operations_batches__batch_id__assignment_status_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentStatusUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryAssignmentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dispatch_api_v1_operations_batches__batch_id__dispatch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsBatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    arrival_api_v1_operations_batches__batch_id__arrival_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsBatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_pickup_endpoint_api_v1_operations_orders__order_id__pickup_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OperationsPickupVerifyRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PickupRecordRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

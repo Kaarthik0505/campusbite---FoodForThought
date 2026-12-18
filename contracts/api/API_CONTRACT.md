@@ -130,13 +130,25 @@ events published after commit: `restaurant.batch_accepted`, `restaurant.preparat
 
 ### Member 3 — operations dashboard
 
-| Proposed method and path | Role | Intent | Proposed request/response |
-|---|---|---|---|
-| `GET /operations/overview` | Operations | Read campus-level live counts and queues | Query campus/status filters and response metrics TBD |
-| `POST /operations/batches/{batch_id}/assignment` | Operations | Assign simulated delivery partner details | Partner name/phone request; no external partner API |
-| `POST /operations/batches/{batch_id}/dispatch` | Operations | Mark assignment/batch dispatched | No body; only after restaurant `READY` and valid assignment; transition guarded by current state |
-| `POST /operations/batches/{batch_id}/arrival` | Operations | Record arrival at the campus pickup point | No body or arrival timestamp policy TBD |
-| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Verify an order-specific OTP or QR credential | Exactly one credential; rate limit, expiry, authorization, and audit requirements must be specified |
+Implemented under `/operations`. All routes require the `OPERATIONS` role. Operations is a global
+scope, so filters are never access controls, and every batch query reads permanent
+`orders.batch_id` membership rather than slot-wide orders.
+
+| Method and path | Role | Behavior |
+|---|---|---|
+| `GET /operations/overview` | Operations | Counts by batch, assignment, and order status plus campus, batch, assignment, and order totals |
+| `GET /operations/batches` | Operations | Paginated batch summaries (`status` filter, `page`, `page_size` 1–100); `total_delivery_charge` is not authoritative for new batches and may be `null` |
+| `GET /operations/batches/{batch_id}` | Operations | Batch fields, assignment summary, and pickup-point context; 404 for an unknown batch |
+| `POST /operations/batches/{batch_id}/assignment` | Operations | `partner_name`/`partner_phone` -> assignment; requires a `READY` batch and moves it to `ASSIGNED`; re-posting updates the existing partner |
+| `PATCH /operations/batches/{batch_id}/assignment/status` | Operations | `{status}` -> updated assignment; only `ASSIGNED` -> `PICKED_UP` -> `IN_TRANSIT` -> `ARRIVED` -> `COMPLETED` are allowed, else 409 |
+| `POST /operations/batches/{batch_id}/dispatch` | Operations | No body; requires an `ASSIGNED` batch; transactionally moves the batch to `DISPATCHED`, the assignment to `IN_TRANSIT`, and member orders to `DISPATCHED` |
+| `POST /operations/batches/{batch_id}/arrival` | Operations | No body; requires a `DISPATCHED` batch; moves the batch to `ARRIVED`, the assignment to `ARRIVED`, member orders to `ARRIVED`, and creates each member order's pickup credential |
+| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Body with exactly one OTP or QR credential -> collection result; the order id comes from the path, and verification requires an `ARRIVED` order and batch |
+
+Notes: `READY` is a restaurant state, not campus arrival; assignment and dispatch follow readiness,
+and pickup verification follows `ARRIVED`. Operations events (`delivery.assigned`,
+`delivery.dispatched`, `delivery.arrived`, `pickup.completed`) are published after the state
+transaction commits to the batch, restaurant, campus, and operations rooms.
 
 ## Shared HTTP behavior to retain
 

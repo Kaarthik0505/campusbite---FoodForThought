@@ -108,21 +108,26 @@ Ordinary restaurant rejection is prohibited by the Business Rules.
 
 ## Operations APIs - Member 3
 
-| Proposed endpoint (NOT IMPLEMENTED) | Role | Request -> response proposal | Validation and dependencies |
+Implemented (see `contracts/api/API_CONTRACT.md` for behavior and transition rules). Every route
+requires the `OPERATIONS` role; operations is a global scope, so filters are never access controls.
+
+| Endpoint | Role | Request -> response | Notes |
 |---|---|---|---|
-| `GET /api/v1/operations/overview` | Operations | Optional campus/status filters -> agreed counts by batch, assignment, and order status | Operations is currently global; filters are not access controls |
-| `GET /api/v1/operations/batches` | Operations | Status/page filters -> `DeliveryBatchRead` summaries | Include only current persisted statuses; define queue groupings |
-| `GET /api/v1/operations/batches/{batch_id}` | Operations | None -> `DeliveryBatchRead`, assignment summary, pickup-point context | Existing rows only; omit secrets |
-| `POST /api/v1/operations/batches/{batch_id}/assignment` | Operations | Existing `DeliveryAssignmentUpdate` shape: partner name/phone -> `DeliveryAssignmentRead` | Simulated only; one assignment per batch; agree create-vs-update semantics |
-| `PATCH /api/v1/operations/batches/{batch_id}/assignment/status` | Operations | `{status}` -> updated `DeliveryAssignmentRead` | Allow only valid transitions such as `ASSIGNED` -> `PICKED_UP` -> `IN_TRANSIT`; use `batch.updated` unless a shared event-contract change is approved |
-| `POST /api/v1/operations/batches/{batch_id}/dispatch` | Operations | No body -> updated assignment, batch and order states | Require agreed ready/assigned state; transactionally update related statuses/timestamps |
-| `POST /api/v1/operations/batches/{batch_id}/arrival` | Operations | No body -> updated assignment, batch and order states | Require dispatched state; update individual orders to arrived consistently |
-| `POST /api/v1/operations/orders/{order_id}/pickup/verify` | Operations | Proposed body with exactly one OTP/QR, no duplicate order ID -> `PickupRecordRead` collection result | Existing service verifies exact order after arrival; current `PickupVerificationRequest` also includes `order_id`, so reconcile schema/path before implementation |
+| `GET /api/v1/operations/overview` | Operations | None -> counts by batch, assignment, and order status plus campus/batch/assignment/order totals | Metrics are backed by tables; status counts use persisted enum values |
+| `GET /api/v1/operations/batches` | Operations | `status`, `page`, `page_size` -> paginated `OperationsBatchRead` summaries | Returns persisted batches for all campuses; `total_delivery_charge` is not authoritative for new batches and may be `null` |
+| `GET /api/v1/operations/batches/{batch_id}` | Operations | None -> batch fields, assignment summary, pickup-point context | Existing rows only; 404 for an unknown batch; no secrets exposed |
+| `POST /api/v1/operations/batches/{batch_id}/assignment` | Operations | `partner_name`, `partner_phone` -> `DeliveryAssignmentRead` | Simulated only; one assignment per batch; requires a `READY` batch and moves it to `ASSIGNED`; re-posting updates the existing partner |
+| `PATCH /api/v1/operations/batches/{batch_id}/assignment/status` | Operations | `{status}` -> updated `DeliveryAssignmentRead` | Only valid transitions are allowed: `ASSIGNED` -> `PICKED_UP` -> `IN_TRANSIT` -> `ARRIVED` -> `COMPLETED`; invalid transitions return 409 |
+| `POST /api/v1/operations/batches/{batch_id}/dispatch` | Operations | No body -> updated assignment, batch and order states | Requires an `ASSIGNED` batch; transactionally moves the batch to `DISPATCHED`, the assignment to `IN_TRANSIT`, and member orders to `DISPATCHED` |
+| `POST /api/v1/operations/batches/{batch_id}/arrival` | Operations | No body -> updated assignment, batch and order states | Requires a `DISPATCHED` batch; moves the batch to `ARRIVED`, the assignment to `ARRIVED`, member orders to `ARRIVED`, and creates the pickup credential for each member order |
+| `POST /api/v1/operations/orders/{order_id}/pickup/verify` | Operations | Body with exactly one OTP or QR credential, no order id in the body -> `PickupRecordRead` collection result | The order id comes from the path; the existing `verify_pickup` service verifies the exact order after arrival and marks it `COLLECTED`; the order id is not duplicated in the body |
 
 The pickup verification action both verifies and marks collection complete in the existing
 `verify_pickup` service. `READY` is a restaurant state, not campus arrival; assignment/dispatch
 must follow readiness, and pickup verification follows `ARRIVED`. Do not create a second completion
-endpoint unless the team identifies a separate legitimate workflow.
+endpoint unless the team identifies a separate legitimate workflow. Operations events
+(`delivery.assigned`, `delivery.dispatched`, `delivery.arrived`, `pickup.completed`) are published
+after the state transaction commits to the batch, restaurant, campus, and operations rooms.
 
 ## Shared HTTP behavior
 

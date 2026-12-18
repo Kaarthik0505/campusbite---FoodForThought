@@ -43,7 +43,11 @@ const workspaceInfo: Record<
     name: 'Operations workspace',
     href: '/operations/dashboard',
     title: 'Operations dashboard',
-    links: [{ href: '/operations/dashboard', label: 'Operations dashboard' }],
+    links: [
+      { href: '/operations/dashboard', label: 'Dashboard' },
+      { href: '/operations/batches', label: 'Batches' },
+      { href: '/operations/deliveries', label: 'Deliveries' },
+    ],
   },
 }
 
