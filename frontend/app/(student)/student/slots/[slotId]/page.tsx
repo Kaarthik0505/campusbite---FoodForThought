@@ -97,73 +97,97 @@ export default function SlotDetailPage() {
   const slot = slotQuery.data
   const canMutate = slot.status === 'OPEN'
   const remainingMs = Math.max(0, new Date(slot.expires_at).getTime() - now)
-  const remaining = remainingMs
-    ? `${Math.floor(remainingMs / 60000)}m ${Math.floor((remainingMs % 60000) / 1000)}s`
-    : 'Closed'
+  const remaining =
+    now === 0
+      ? 'Calculating…'
+      : remainingMs
+        ? `${Math.floor(remainingMs / 60000)}m ${Math.floor((remainingMs % 60000) / 1000)}s`
+        : 'Closed'
 
   return (
     <div className="space-y-6">
-      <Link className="inline-flex items-center gap-2 text-sm font-semibold text-primary" href="/student/slots">
+      <Link className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-green-dark" href="/student/slots">
         <ArrowLeft aria-hidden="true" className="size-4" />
         All campus slots
       </Link>
-      <section className="rounded-[2rem] border border-border bg-card p-6 sm:p-8">
+      <section className="rounded-2xl border border-swiggy-border bg-white p-5 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
         {reminder?.accessToken === accessToken && reminder.slotId === slotId ? (
           <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" role="status">
             This slot closes within the next 10 minutes.
           </p>
         ) : null}
-        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-primary">{slot.status}</span>
-        <h1 className="mt-4 text-3xl font-bold">{slot.restaurant_name}</h1>
-        <p className="mt-2 text-sm text-muted">{slot.cuisine_type}</p>
-        <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <div className="rounded-xl bg-background p-4">
-            <p className="text-xs text-muted">Duration</p>
-            <p className="mt-1 font-bold">{slot.duration_minutes} minutes</p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="truncate text-2xl font-extrabold tracking-tight text-swiggy-ink">
+              {slot.restaurant_name}
+            </h1>
+            <p className="mt-1 text-sm text-swiggy-muted">{slot.cuisine_type}</p>
           </div>
-          <div className="rounded-xl bg-background p-4">
-            <p className="text-xs text-muted">Remaining</p>
-            <p className="mt-1 inline-flex items-center gap-2 font-bold"><Clock3 className="size-4" />{remaining}</p>
-          </div>
-          <div className="rounded-xl bg-background p-4">
-            <p className="text-xs text-muted">Participants</p>
-            <p className="mt-1 inline-flex items-center gap-2 font-bold"><Users className="size-4" />{slot.participant_count}</p>
-          </div>
+          <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${
+            canMutate
+              ? 'bg-swiggy-green-soft text-swiggy-green-dark'
+              : 'bg-swiggy-canvas text-swiggy-muted'
+          }`}>
+            {slot.status}
+          </span>
         </div>
-        <div className="mt-6 flex flex-wrap gap-3">
-          {slot.is_joined ? (
-            <button
-              className="rounded-lg border border-border px-4 py-2.5 text-sm font-bold disabled:opacity-50"
-              disabled={!canMutate || leaveMutation.isPending}
-              onClick={() => leaveMutation.mutate()}
-              type="button"
-            >
-              {leaveMutation.isPending ? 'Leaving...' : 'Leave slot'}
-            </button>
-          ) : (
-            <button
-              className="rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-50"
-              disabled={!canMutate || joinMutation.isPending}
-              onClick={() => joinMutation.mutate()}
-              type="button"
-            >
-              {joinMutation.isPending ? 'Joining...' : 'Join slot'}
-            </button>
-          )}
+        <div className="mt-5 grid grid-cols-1 gap-3">
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-swiggy-canvas p-3.5">
+            <p className="text-sm text-swiggy-muted">Duration</p>
+            <p className="font-bold text-swiggy-ink">{slot.duration_minutes} minutes</p>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-swiggy-canvas p-3.5">
+            <p className="text-sm text-swiggy-muted">Time remaining</p>
+            <p className="inline-flex items-center gap-2 font-bold text-swiggy-ink">
+              <Clock3 aria-hidden="true" className="size-4 text-swiggy-orange" />
+              {remaining}
+            </p>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-swiggy-canvas p-3.5">
+            <p className="text-sm text-swiggy-muted">Participants</p>
+            <p className="inline-flex items-center gap-2 font-bold text-swiggy-ink">
+              <Users aria-hidden="true" className="size-4 text-swiggy-orange" />
+              {slot.participant_count}
+            </p>
+          </div>
         </div>
         {slot.is_joined && canMutate ? (
           <Link
-            className="mt-4 inline-flex rounded-lg bg-[#f28b45] px-4 py-2.5 text-sm font-bold text-[#2b261f] hover:bg-[#ffad69]"
+            className="mt-5 flex min-h-12 w-full items-center justify-center rounded-xl bg-swiggy-orange px-4 py-3 text-sm font-extrabold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
             href={`/student/slots/${slotId}/order`}
           >
-            Choose menu items
+            Order Now
           </Link>
         ) : null}
+        {!slot.is_joined && canMutate ? (
+          <button
+            className="mt-5 min-h-12 w-full rounded-xl bg-swiggy-orange px-4 py-3 text-sm font-extrabold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={joinMutation.isPending}
+            onClick={() => joinMutation.mutate()}
+            type="button"
+          >
+            {joinMutation.isPending ? 'Joining...' : 'Join Slot'}
+          </button>
+        ) : null}
+        {slot.is_joined && canMutate ? (
+          <button
+            className="mt-3 min-h-11 w-full rounded-xl border border-swiggy-border px-4 py-2.5 text-sm font-semibold text-swiggy-muted transition hover:bg-swiggy-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={leaveMutation.isPending}
+            onClick={() => leaveMutation.mutate()}
+            type="button"
+          >
+            {leaveMutation.isPending ? 'Leaving...' : 'Leave Slot'}
+          </button>
+        ) : null}
         {!canMutate ? (
-          <p className="mt-4 text-sm text-muted">This slot is closed. Joining and leaving are locked.</p>
+          <p className="mt-4 rounded-xl bg-swiggy-canvas p-3 text-sm text-swiggy-muted">
+            This slot is closed. Joining and leaving are locked.
+          </p>
         ) : null}
         {joinMutation.isError || leaveMutation.isError ? (
-          <p className="mt-3 text-sm text-red-700">The participation change could not be completed.</p>
+          <p className="mt-3 text-sm text-red-700" role="alert">
+            The participation change could not be completed.
+          </p>
         ) : null}
       </section>
     </div>

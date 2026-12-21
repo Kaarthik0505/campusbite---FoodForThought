@@ -9,7 +9,7 @@ export default function StudentLayout({ children }: Readonly<{ children: ReactNo
     <RoleGuard role="STUDENT">
       <StudentShell>
         <StudentTopBar />
-        <main className="pb-36">{children}</main>
+        <main className="px-4 pb-36">{children}</main>
         <StudentBottomNav />
       </StudentShell>
     </RoleGuard>

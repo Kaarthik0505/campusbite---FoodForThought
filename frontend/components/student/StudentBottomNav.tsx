@@ -11,7 +11,7 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   clearOrderQueries,
   clearRestaurantQueries,
@@ -19,6 +19,7 @@ import {
   slotQueryKeys,
   slotsApi,
 } from '@/services/api/client'
+import { clearUserCartSpecialInstructions } from '@/components/student/cartSpecialInstructions'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useCartStore } from '@/store/useCartStore'
 
@@ -27,10 +28,47 @@ export function StudentBottomNav() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const [accountOpen, setAccountOpen] = useState(false)
+  const accountTriggerRef = useRef<HTMLButtonElement>(null)
+  const accountDialogRef = useRef<HTMLElement>(null)
+  const accountCloseRef = useRef<HTMLButtonElement>(null)
   const accessToken = useAuthStore((state) => state.accessToken)
   const user = useAuthStore((state) => state.user)
   const clearSession = useAuthStore((state) => state.clearSession)
   const clearCart = useCartStore((state) => state.clearCart)
+
+  useEffect(() => {
+    if (!accountOpen) return
+
+    accountCloseRef.current?.focus()
+
+    const closeAndRestoreFocus = () => {
+      setAccountOpen(false)
+      accountTriggerRef.current?.focus()
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeAndRestoreFocus()
+      }
+    }
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (
+        target instanceof Node &&
+        !accountDialogRef.current?.contains(target) &&
+        !accountTriggerRef.current?.contains(target)
+      ) {
+        closeAndRestoreFocus()
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
+    }
+  }, [accountOpen])
 
   const slotsQuery = useQuery({
     queryKey: slotQueryKeys.list(user?.id ?? null, user?.campus_id ?? null),
@@ -57,6 +95,7 @@ export function StudentBottomNav() {
     )
 
   const signOut = () => {
+    if (user) clearUserCartSpecialInstructions(user.id)
     clearRestaurantQueries(queryClient)
     clearSlotQueries(queryClient)
     clearOrderQueries(queryClient)
@@ -73,6 +112,11 @@ export function StudentBottomNav() {
       return pathname === href || pathname.startsWith(`${href}/`)
     }
     return pathname.startsWith(href)
+  }
+
+  const closeAccount = () => {
+    setAccountOpen(false)
+    accountTriggerRef.current?.focus()
   }
 
   const navItems = [
@@ -101,22 +145,17 @@ export function StudentBottomNav() {
   return (
     <>
       {accountOpen ? (
-        <button
-          aria-label="Close account menu"
-          className="fixed inset-0 z-40 bg-swiggy-ink/20"
-          onClick={() => setAccountOpen(false)}
-          type="button"
-        />
-      ) : null}
-
-      {accountOpen ? (
         <aside
-          aria-label="Account"
+          ref={accountDialogRef}
+          aria-labelledby="student-account-title"
+          aria-modal="false"
           className="fixed bottom-[82px] left-1/2 z-50 w-[calc(100%-32px)] max-w-[398px] -translate-x-1/2 rounded-2xl border border-swiggy-border bg-white p-4 shadow-floating-cart"
+          id="student-account-dialog"
+          role="dialog"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-sm font-extrabold text-swiggy-ink">
+              <p className="text-sm font-extrabold text-swiggy-ink" id="student-account-title">
                 {user?.full_name || 'Student account'}
               </p>
               <p className="mt-1 text-xs text-swiggy-muted">{user?.email}</p>
@@ -124,7 +163,8 @@ export function StudentBottomNav() {
             <button
               aria-label="Close account menu"
               className="grid size-8 place-items-center rounded-full bg-swiggy-canvas"
-              onClick={() => setAccountOpen(false)}
+              onClick={closeAccount}
+              ref={accountCloseRef}
               type="button"
             >
               <X aria-hidden="true" className="size-4" />
@@ -146,7 +186,10 @@ export function StudentBottomNav() {
       >
         <div className="grid grid-cols-5">
           {navItems.map((item) => {
-            const active = isActive(item.href)
+            const active =
+              item.label === 'Active'
+                ? Boolean(activeSlot && isActive(item.href))
+                : isActive(item.href)
             const Icon = item.icon
             return (
               <Link
@@ -166,13 +209,22 @@ export function StudentBottomNav() {
           })}
 
           <button
+            aria-controls={accountOpen ? 'student-account-dialog' : undefined}
             aria-expanded={accountOpen}
+            aria-haspopup="dialog"
             className={`flex min-h-[58px] flex-col items-center justify-center gap-1 rounded-xl text-[11px] ${
               accountOpen
                 ? 'font-bold text-swiggy-orange'
                 : 'font-medium text-swiggy-muted'
             }`}
-            onClick={() => setAccountOpen((open) => !open)}
+            onClick={() => {
+              if (accountOpen) {
+                closeAccount()
+              } else {
+                setAccountOpen(true)
+              }
+            }}
+            ref={accountTriggerRef}
             type="button"
           >
             <CircleUserRound

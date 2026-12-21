@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, LogOut, MapPin } from 'lucide-react'
+import { LogOut, MapPin } from 'lucide-react'
 import {
   clearOrderQueries,
   clearRestaurantQueries,
@@ -11,6 +11,7 @@ import {
   restaurantQueryKeys,
   restaurantsApi,
 } from '@/services/api/client'
+import { clearUserCartSpecialInstructions } from '@/components/student/cartSpecialInstructions'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useCartStore } from '@/store/useCartStore'
 
@@ -47,6 +48,7 @@ export function StudentTopBar() {
     healthQueryResult.data.database === 'ok'
 
   const signOut = () => {
+    if (user) clearUserCartSpecialInstructions(user.id)
     clearRestaurantQueries(queryClient)
     clearSlotQueries(queryClient)
     clearOrderQueries(queryClient)
@@ -58,20 +60,15 @@ export function StudentTopBar() {
   return (
     <header className="sticky top-0 z-30 border-b border-swiggy-border bg-white/95 px-4 py-3 backdrop-blur">
       <div className="flex items-center justify-between gap-3">
-        <button
-          aria-label={`Pickup location: ${pickupPointName}`}
-          className="min-w-0 text-left"
-          type="button"
-        >
+        <div className="min-w-0">
           <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-swiggy-muted">
             <MapPin aria-hidden="true" className="size-3.5 text-swiggy-orange" />
             Deliver to
           </span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1 text-sm font-extrabold text-swiggy-ink">
             <span className="truncate">{pickupPointName}</span>
-            <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
           </span>
-        </button>
+        </div>
 
         <div className="flex shrink-0 items-center gap-2">
           <span

@@ -16,6 +16,7 @@ const harness = vi.hoisted(() => ({
   subscribe: vi.fn(),
   api: {
     list: vi.fn(),
+    restaurantsList: vi.fn(),
     get: vi.fn(),
     pickupCredential: vi.fn(),
     paymentHistory: vi.fn(),
@@ -70,6 +71,10 @@ vi.mock('@/services/api/client', async (importOriginal) => {
       get: harness.api.get,
       pickupCredential: harness.api.pickupCredential,
       paymentHistory: harness.api.paymentHistory,
+    },
+    restaurantsApi: {
+      ...actual.restaurantsApi,
+      list: harness.api.restaurantsList,
     },
     slotsApi: {
       ...actual.slotsApi,
@@ -141,6 +146,7 @@ describe('student order tracking pages', () => {
     harness.onEvent = null
     harness.orderId = '41'
     harness.api.list.mockResolvedValue([makeOrder('PREPARING')])
+    harness.api.restaurantsList.mockResolvedValue([])
     harness.api.get.mockResolvedValue(makeOrder('PREPARING'))
     harness.api.pickupCredential.mockResolvedValue({
       order_id: 41,
