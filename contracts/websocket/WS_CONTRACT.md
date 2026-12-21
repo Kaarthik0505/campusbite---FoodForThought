@@ -133,3 +133,10 @@ Frontend clients request a fresh ticket for every connection attempt. The shared
 exponential backoff capped at 30 seconds, replays its active subscriptions, and deduplicates
 recently observed event IDs within the current authenticated session. Applications refetch
 authoritative resource state after reconnect; WebSocket delivery is not a general durable event log.
+Student order tracking subscribes to the student's campus and own order rooms, then to the
+permanently assigned batch room once `OrderRead.batch_id` is available. The campus-scoped
+`batch.created` notification triggers an owner-scoped order refetch to discover membership; the
+client then uses batch lifecycle events only to invalidate that order query. The student list also
+subscribes to each of the student's own order and assigned batch rooms. These subscriptions do not
+authorize access to other students' order data, and student order responses/events never include
+pickup credentials or delivery partner contact details.

@@ -16,7 +16,7 @@ from sqlalchemy import Enum as SqlEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.enums import OrderStatus, PaymentStatus
+from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus, PaymentStatus
 from app.models.mixins import TimestampMixin
 
 if TYPE_CHECKING:
@@ -124,6 +124,20 @@ class Order(TimestampMixin, Base):
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order")
     payment_attempts: Mapped[list["PaymentAttempt"]] = relationship(back_populates="order")
     pickup_record: Mapped["PickupRecord | None"] = relationship(back_populates="order")
+
+    @property
+    def batch_status(self) -> BatchStatus | None:
+        return self.batch.status if self.batch is not None else None
+
+    @property
+    def delivery_status(self) -> AssignmentStatus | None:
+        if self.batch is None or self.batch.assignment is None:
+            return None
+        return self.batch.assignment.status
+
+    @property
+    def pickup_point_name(self) -> str:
+        return self.campus.pickup_point_name
 
 
 class OrderItem(TimestampMixin, Base):

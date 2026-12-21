@@ -8,8 +8,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token
+from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
-from app.models.enums import Role, SlotStatus
+from app.models.delivery import DeliveryAssignment
+from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus, Role, SlotStatus
 from app.models.order import Order, OrderItem
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
@@ -162,6 +164,10 @@ def test_create_order_prices_on_server_and_preserves_item_snapshots(
     assert order_data["user_id"] == student.id
     assert order_data["campus_id"] == campus.id
     assert order_data["restaurant_id"] == restaurant.id
+    assert order_data["batch_id"] is None
+    assert order_data["batch_status"] is None
+    assert order_data["delivery_status"] is None
+    assert order_data["pickup_point_name"] == campus.pickup_point_name
     assert Decimal(order_data["items_subtotal"]) == Decimal("37.20")
     assert Decimal(order_data["delivery_fee"]) == Decimal("17.50")
     assert Decimal(order_data["platform_fee"]) == Decimal("2.35")
@@ -184,6 +190,54 @@ def test_create_order_prices_on_server_and_preserves_item_snapshots(
     assert detail.json()["items"][0]["special_instructions"] == "No onions"
     assert Decimal(detail.json()["items"][0]["unit_price"]) == Decimal("12.40")
     assert Decimal(detail.json()["total_amount"]) == Decimal("57.05")
+
+
+def test_order_detail_includes_current_batch_and_delivery_tracking(
+    client: TestClient,
+    db: Session,
+) -> None:
+    campus, restaurant, _, student, _, _, _ = create_order_context(db)
+    slot = create_open_slot(db, campus, restaurant, student)
+    item = create_menu_item(db, restaurant)
+    created = client.post(
+        "/api/v1/orders",
+        headers=auth_headers(student),
+        json={"slot_id": slot.id, "items": [{"menu_item_id": item.id, "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    order = db.get(Order, created.json()["id"])
+    assert order is not None
+
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=campus.id,
+        restaurant_id=restaurant.id,
+        status=BatchStatus.DISPATCHED,
+    )
+    db.add(batch)
+    db.flush()
+    order.batch_id = batch.id
+    order.status = OrderStatus.DISPATCHED
+    db.add(DeliveryAssignment(batch_id=batch.id, status=AssignmentStatus.IN_TRANSIT))
+    db.commit()
+
+    detail = client.get(
+        f"/api/v1/orders/{order.id}",
+        headers=auth_headers(student),
+    )
+
+    assert detail.status_code == 200
+    tracking = detail.json()
+    assert tracking["batch_id"] == batch.id
+    assert tracking["batch_status"] == BatchStatus.DISPATCHED.value
+    assert tracking["delivery_status"] == AssignmentStatus.IN_TRANSIT.value
+    assert tracking["pickup_point_name"] == campus.pickup_point_name
+    assert "partner_phone" not in tracking
+
+    orders = client.get("/api/v1/orders/me", headers=auth_headers(student))
+    assert orders.status_code == 200
+    assert orders.json()[0]["batch_id"] == batch.id
+    assert orders.json()[0]["delivery_status"] == AssignmentStatus.IN_TRANSIT.value
 
 
 def test_create_order_requires_active_slot_participation(

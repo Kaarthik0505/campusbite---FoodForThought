@@ -194,21 +194,24 @@ Track the student's own order status and relevant slot/batch events. The `OrderS
 already includes `PENDING_PAYMENT`, `CONFIRMED`, `CANCELLED`, `PREPARING`, `READY`, `DISPATCHED`,
 `ARRIVED`, and `COLLECTED`.
 
-Display the campus's `pickup_point_name`. A pickup credential must be fetched through an
-authenticated, order-specific endpoint only when the order/batch is eligible. The current
-`PickupRecordRead` deliberately does not include OTP or QR values; define a narrow owner-only
-response contract rather than exposing credentials in ordinary order responses or WebSocket events.
-The current pickup verification service already checks one credential against one specific order
-after arrival.
+Student order list/detail views display the current order, batch, and delivery assignment statuses
+and the campus `pickup_point_name`. They refresh owner-scoped REST state after lifecycle events and
+reconnect. A pickup credential must still be fetched through a separate authenticated,
+order-specific endpoint only when the order/batch is eligible. `PickupRecordRead` deliberately
+does not include OTP or QR values; never expose credentials in ordinary order responses or events.
+The current pickup verification service checks one credential against one specific order after
+arrival.
 
 ## 3. Proposed backend ownership
 
 Member 1 owns student-facing read/write routes listed in
 [API ownership](API_OWNERSHIP.md): platform-wide restaurant/menu discovery, campus-scoped slot
 listing and participation, student slot creation, personal orders, simulated payment action, and
-own pickup credential read. Restaurant reads and the five slot routes are implemented. Batch 3A
-implements personal order routes and Batch 3B implements payment/cancellation. Batch 3C
-finalization, rewards, tracking, and pickup routes remain separate work.
+own pickup credential read. Restaurant reads, the five slot routes, Batch 3A order routes, Batch 3B
+payment/cancellation, and Batch 3C finalization are implemented. Student order tracking is
+integrated with the existing WebSocket client and owner-scoped order reads. Reward crediting and
+the student pickup-credential route remain separate work; reward terms and credential response
+policy must not be invented.
 
 Implement endpoint modules/schemas under `backend/app/api/v1/endpoints/` and
 `backend/app/schemas/`; reuse `slot_service.py`, `order_service.py`, and read-only model queries.
@@ -234,8 +237,11 @@ Order response schemas include the order's item snapshots and per-order fee brea
 
 Reuse `useCampusBiteWebSocket` from `frontend/services/websocket/client.ts` and the existing event
 schema. Do not create another socket client. Slot create/join/leave events are published after their
-database commits; expiry and reminder events use the transactional outbox. The `batch.created`
-publisher and restaurant, delivery, and pickup event consumption remain future work.
+database commits; expiry and reminder events use the transactional outbox. Student order list/detail
+views subscribe to the authenticated campus and their own order/batch rooms, refetch after
+`batch.created` and lifecycle events, and refetch authoritative API state after reconnect.
+`OrderRead` carries the permanent batch ID/status, delivery assignment status, and campus pickup
+point needed for tracking. The student pickup-credential route remains separate and unimplemented.
 
 Follow exact producer/consumer assignments and privacy scopes in
 [WebSocket event ownership](WEBSOCKET_EVENT_OWNERSHIP.md). On reconnect, refetch the API. Never

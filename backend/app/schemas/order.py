@@ -1,8 +1,9 @@
+from datetime import datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import OrderStatus, PaymentStatus
+from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus, PaymentStatus
 from app.schemas.common import TimestampedRead
 
 
@@ -26,15 +27,21 @@ class OrderItemRead(TimestampedRead):
     unit_price: Decimal
     line_total: Decimal
     direct_tax_amount: Decimal
+    rejected_at: datetime | None = None
+    rejection_reason: str | None = None
 
 
 class OrderRead(TimestampedRead):
+    batch_id: int | None
     slot_id: int
     user_id: int
     restaurant_id: int
     campus_id: int
     status: OrderStatus
     payment_status: PaymentStatus
+    batch_status: BatchStatus | None
+    delivery_status: AssignmentStatus | None
+    pickup_point_name: str
     items_subtotal: Decimal
     direct_item_tax_total: Decimal
     shared_item_charge_amount: Decimal

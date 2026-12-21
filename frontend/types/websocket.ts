@@ -32,6 +32,26 @@ export const eventEnvelopeSchema = z.object({
 export type CampusBiteEvent = z.infer<typeof eventEnvelopeSchema>
 export type CampusBiteEventType = (typeof eventTypes)[number]
 
+export const studentOrderTrackingEventTypes: ReadonlySet<CampusBiteEventType> = new Set([
+  'slot.created',
+  'slot.updated',
+  'slot.participant_joined',
+  'slot.participant_left',
+  'slot.locked',
+  'slot.expired',
+  'batch.created',
+  'batch.updated',
+  'restaurant.batch_accepted',
+  'restaurant.preparation_updated',
+  'batch.ready',
+  'delivery.assigned',
+  'delivery.dispatched',
+  'delivery.arrived',
+  'pickup.available',
+  'pickup.completed',
+  'order.item_rejected',
+])
+
 export type SubscriptionScope = 'role' | 'campus' | 'restaurant' | 'slot' | 'batch' | 'order'
 export type SubscriptionMessage =
   | { action: 'subscribe' | 'unsubscribe'; scope: 'role' }

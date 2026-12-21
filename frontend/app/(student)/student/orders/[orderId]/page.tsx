@@ -9,7 +9,10 @@ import { LoadingState } from '@/components/common/LoadingState'
 import { orderQueryKeys, ordersApi, slotQueryKeys, slotsApi } from '@/services/api/client'
 import { useCampusBiteWebSocket } from '@/services/websocket/client'
 import { useAuthStore } from '@/store/useAuthStore'
-import type { CampusBiteEvent } from '@/types/websocket'
+import {
+  studentOrderTrackingEventTypes,
+  type CampusBiteEvent,
+} from '@/types/websocket'
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -24,6 +27,7 @@ export default function StudentOrderDetailPage() {
   const accessToken = useAuthStore((state) => state.accessToken)
   const user = useAuthStore((state) => state.user)
   const userId = user?.id ?? null
+  const campusId = user?.campus_id ?? null
   const queryClient = useQueryClient()
   const [now, setNow] = useState(0)
   const [confirmCancellation, setConfirmCancellation] = useState(false)
@@ -51,12 +55,28 @@ export default function StudentOrderDetailPage() {
     queryFn: () => ordersApi.paymentHistory(accessToken ?? '', orderId),
     enabled: Boolean(orderData && accessToken && user?.role === 'STUDENT'),
   })
+  const invalidateOrderState = useCallback(
+    async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: orderQueryKeys.detail(userId, orderId) }),
+        queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
+        queryClient.invalidateQueries({ queryKey: orderQueryKeys.payments(userId, orderId) }),
+        queryClient.invalidateQueries({ queryKey: slotQueryKeys.all }),
+      ])
+    },
+    [orderId, queryClient, userId],
+  )
   const handleSocketEvent = useCallback(
     (event: CampusBiteEvent) => {
-      if (event.event_type !== 'order.item_rejected') return
+      if (!studentOrderTrackingEventTypes.has(event.event_type)) return
       void queryClient.invalidateQueries({ queryKey: orderQueryKeys.detail(userId, orderId) })
       void queryClient.invalidateQueries({ queryKey: orderQueryKeys.all })
-      void queryClient.invalidateQueries({ queryKey: orderQueryKeys.payments(userId, orderId) })
+      if (event.event_type.startsWith('slot.')) {
+        void queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
+      }
+      if (event.event_type === 'order.item_rejected') {
+        void queryClient.invalidateQueries({ queryKey: orderQueryKeys.payments(userId, orderId) })
+      }
     },
     [orderId, queryClient, userId],
   )
@@ -67,15 +87,22 @@ export default function StudentOrderDetailPage() {
       return
     }
     subscribe({ action: 'subscribe', scope: 'order', entity_id: orderId })
-  }, [socketStatus, subscribe, orderId, user?.role, validOrderId])
+    if (campusId !== null) {
+      subscribe({ action: 'subscribe', scope: 'campus', entity_id: campusId })
+    }
+    void invalidateOrderState()
+  }, [campusId, invalidateOrderState, socketStatus, subscribe, orderId, user?.role, validOrderId])
 
-  const invalidateOrderState = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: orderQueryKeys.detail(userId, orderId) }),
-      queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
-      queryClient.invalidateQueries({ queryKey: orderQueryKeys.payments(userId, orderId) }),
-    ])
-  }
+  useEffect(() => {
+    if (
+      socketStatus === 'connected' &&
+      user?.role === 'STUDENT' &&
+      orderData?.batch_id != null
+    ) {
+      subscribe({ action: 'subscribe', scope: 'batch', entity_id: orderData.batch_id })
+    }
+  }, [orderData?.batch_id, socketStatus, subscribe, user?.role])
+
   const paymentMutation = useMutation({
     mutationFn: (idempotencyKey: string) =>
       ordersApi.payment(accessToken ?? '', orderId, idempotencyKey),
@@ -154,6 +181,55 @@ export default function StudentOrderDetailPage() {
         </p>
       </section>
 
+      <section className="rounded-2xl border border-border bg-card p-5" aria-live="polite">
+        <h2 className="text-lg font-bold">Order tracking</h2>
+        <dl className="mt-3 space-y-2 text-sm">
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted">Order status</dt>
+            <dd className="font-semibold">{order.status.replaceAll('_', ' ')}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-muted">Slot status</dt>
+            <dd className="font-semibold">
+              {slotQuery.isError ? 'Unavailable' : slotQuery.data?.status ?? 'Checking status'}
+            </dd>
+          </div>
+          {order.batch_id !== null ? (
+            <>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Batch</dt>
+                <dd className="font-semibold">#{order.batch_id}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Batch status</dt>
+                <dd className="font-semibold">
+                  {order.batch_status?.replaceAll('_', ' ') ?? 'Not available'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Delivery status</dt>
+                <dd className="font-semibold">
+                  {order.delivery_status?.replaceAll('_', ' ') ?? 'Not assigned'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-muted">Campus pickup point</dt>
+                <dd className="font-semibold">{order.pickup_point_name}</dd>
+              </div>
+            </>
+          ) : (
+            <div>
+              <dt className="sr-only">Batch assignment</dt>
+              <dd className="text-muted">
+                {order.payment_status === 'PAID'
+                  ? 'Waiting for slot finalization and batch assignment.'
+                  : 'A delivery batch has not been assigned.'}
+              </dd>
+            </div>
+          )}
+        </dl>
+      </section>
+
       <section className="rounded-2xl border border-border bg-card p-5">
         <h2 className="text-lg font-bold">Items</h2>
         <ul className="mt-3 divide-y divide-border">
@@ -164,8 +240,20 @@ export default function StudentOrderDetailPage() {
                 <p className="mt-1 text-sm text-muted">
                   {item.quantity} × {currency.format(Number(item.unit_price))}
                 </p>
+                {item.rejection_reason ? (
+                  <p className="mt-1 text-xs text-red-700">
+                    Rejected: {item.rejection_reason}
+                  </p>
+                ) : null}
               </div>
-              <p className="font-semibold">{currency.format(Number(item.line_total))}</p>
+              <div className="text-right">
+                <p className="font-semibold">{currency.format(Number(item.line_total))}</p>
+                {item.rejected_at ? (
+                  <p className="mt-1 text-xs font-semibold text-red-700">
+                    Rejected · check refund history
+                  </p>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>

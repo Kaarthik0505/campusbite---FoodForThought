@@ -1,12 +1,18 @@
 'use client'
 
+import { useCallback, useEffect } from 'react'
 import Link from 'next/link'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { EmptyState } from '@/components/common/EmptyState'
 import { ErrorState } from '@/components/common/ErrorState'
 import { LoadingState } from '@/components/common/LoadingState'
 import { orderQueryKeys, ordersApi } from '@/services/api/client'
+import { useCampusBiteWebSocket } from '@/services/websocket/client'
 import { useAuthStore } from '@/store/useAuthStore'
+import {
+  studentOrderTrackingEventTypes,
+  type CampusBiteEvent,
+} from '@/types/websocket'
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -18,11 +24,39 @@ export default function StudentOrdersPage() {
   const accessToken = useAuthStore((state) => state.accessToken)
   const user = useAuthStore((state) => state.user)
   const userId = user?.id ?? null
+  const campusId = user?.campus_id ?? null
+  const queryClient = useQueryClient()
   const ordersQuery = useQuery({
     queryKey: orderQueryKeys.list(userId),
     queryFn: () => ordersApi.list(accessToken ?? '', { limit: 50 }),
     enabled: Boolean(accessToken && user?.role === 'STUDENT'),
   })
+  const handleSocketEvent = useCallback(
+    (event: CampusBiteEvent) => {
+      if (!studentOrderTrackingEventTypes.has(event.event_type)) return
+      void queryClient.invalidateQueries({ queryKey: orderQueryKeys.list(userId) })
+    },
+    [queryClient, userId],
+  )
+  const { status: socketStatus, subscribe } = useCampusBiteWebSocket(handleSocketEvent)
+
+  useEffect(() => {
+    if (socketStatus !== 'connected' || user?.role !== 'STUDENT') return
+    if (campusId !== null) {
+      subscribe({ action: 'subscribe', scope: 'campus', entity_id: campusId })
+    }
+    void queryClient.invalidateQueries({ queryKey: orderQueryKeys.list(userId) })
+  }, [campusId, queryClient, socketStatus, subscribe, user?.role, userId])
+
+  useEffect(() => {
+    if (socketStatus !== 'connected') return
+    for (const order of ordersQuery.data ?? []) {
+      subscribe({ action: 'subscribe', scope: 'order', entity_id: order.id })
+      if (order.batch_id !== null) {
+        subscribe({ action: 'subscribe', scope: 'batch', entity_id: order.batch_id })
+      }
+    }
+  }, [ordersQuery.data, socketStatus, subscribe])
 
   if (ordersQuery.isLoading) return <LoadingState label="Loading your orders..." />
   if (ordersQuery.isError) {
@@ -84,6 +118,13 @@ export default function StudentOrdersPage() {
                   {currency.format(Number(order.total_amount))}
                 </span>
               </div>
+              {order.batch_id !== null ? (
+                <p className="mt-2 text-xs text-muted">
+                  Batch {order.batch_status?.replaceAll('_', ' ') ?? 'status unavailable'} ·
+                  Delivery {order.delivery_status?.replaceAll('_', ' ') ?? 'not assigned'} ·{' '}
+                  Pickup: {order.pickup_point_name}
+                </p>
+              ) : null}
             </Link>
           ))}
         </div>

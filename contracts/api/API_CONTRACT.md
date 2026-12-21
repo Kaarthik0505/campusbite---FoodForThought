@@ -27,9 +27,9 @@ route below is not implemented merely because its behavior has been agreed.
 | `GET /slots/{slot_id}` | Bearer JWT, `STUDENT` role | Positive slot ID | Campus-owned `SlotRead` | `401`; `403` wrong role; `404` other-campus/missing slot |
 | `POST /slots/{slot_id}/join` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead` | `401`; `403` wrong role/campus; `404` slot; `409` duplicate/closed/expired/finalized |
 | `DELETE /slots/{slot_id}/participants/me` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead`; repeated leave is idempotent | `401`; `403` wrong role/campus; `404` slot; `409` closed/expired |
-| `POST /orders` | Bearer JWT, `STUDENT` role | `OrderCreateRequest`: `slot_id`, nonempty `items` of `menu_item_id`, positive `quantity`, optional `special_instructions` (max 500 characters) | `OrderRead`: owner/campus/restaurant derived server-side; item name/price/instruction/direct-tax snapshots and subtotal/tax/shared-charge/delivery/platform/total breakdown | `401`; `403` wrong role/campus; `404` slot/menu item; `409` nonparticipant, closed slot, unavailable/mismatched menu; `422` invalid request |
-| `GET /orders/me` | Bearer JWT, `STUDENT` role | Optional `limit` (1–100, default 20), `offset` (default 0), `status` | Caller-owned `OrderRead[]`, newest first | `401`; `403` wrong role; `422` invalid query |
-| `GET /orders/{order_id}` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `OrderRead` with item snapshots and fee/charge breakdown | `401`; `403` wrong role; `404` absent or another user's order |
+| `POST /orders` | Bearer JWT, `STUDENT` role | `OrderCreateRequest`: `slot_id`, nonempty `items` of `menu_item_id`, positive `quantity`, optional `special_instructions` (max 500 characters) | `OrderRead`: owner/campus/restaurant derived server-side; item name/price/instruction/direct-tax snapshots and subtotal/tax/shared-charge/delivery/platform/total breakdown; batch and delivery statuses are initially null; includes campus pickup-point name | `401`; `403` wrong role/campus; `404` slot/menu item; `409` nonparticipant, closed slot, unavailable/mismatched menu; `422` invalid request |
+| `GET /orders/me` | Bearer JWT, `STUDENT` role | Optional `limit` (1–100, default 20), `offset` (default 0), `status` | Caller-owned `OrderRead[]`, newest first, including permanent batch ID/status, delivery assignment status, and campus pickup point | `401`; `403` wrong role; `422` invalid query |
+| `GET /orders/{order_id}` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `OrderRead` with item snapshots, fee/charge breakdown, permanent batch ID/status, delivery assignment status, and campus pickup point | `401`; `403` wrong role; `404` absent or another user's order |
 | `POST /orders/{order_id}/payments` | Bearer JWT, `STUDENT` role | Required UUID `Idempotency-Key` header; no payment fields | `PaymentActionRead`: attempt and current order; failed outcome is recorded and returned as a normal result | `401`; `403`; `404` absent/other student's order; `409` closed slot, ineligible order, or key/fingerprint mismatch; `422` missing/invalid key or unexpected body fields |
 | `GET /orders/{order_id}/payments` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `PaymentAttemptRead[]`, oldest first; refund attempts include `refund_kind` and `original_payment_attempt_id`; no idempotency key or simulator internals | `401`; `403`; `404` absent/other student's order |
 | `POST /orders/{order_id}/cancel` | Bearer JWT, `STUDENT` role | Required UUID `Idempotency-Key` header; no payment fields | `OrderCancellationRead`: updated order and optional refund attempt; failed refund leaves order paid and confirmed | `401`; `403`; `404` absent/other student's order; `409` closed slot, invalid lifecycle, or key/fingerprint mismatch; `422` missing/invalid key or unexpected body fields |
@@ -72,6 +72,16 @@ Item-level refunds do not add a public endpoint. Member 2's restaurant service c
 internal `refund_rejected_items(db, *, request, simulator=None, now=None) -> ItemRefundAction`;
 the exact dataclass inputs, result fields, errors, transaction behavior, and ownership are specified
 in the [shared implementation contract](../../docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).
+
+Student order list/detail pages consume the existing slot, batch, restaurant, delivery, pickup, and
+order-scoped lifecycle events as invalidations. The student list subscribes to the authenticated
+campus room and its own order/batch rooms; the detail page subscribes to its own order and campus,
+then to its persisted batch after membership becomes visible. `batch.created` on the campus room
+triggers an owner-scoped order refetch so the page can discover the assigned batch. The API remains
+authoritative: clients refresh their order queries after reconnect and never infer state from event
+payloads. `OrderRead` exposes only the caller's `batch_id`, current `batch_status`,
+`delivery_status`, and campus `pickup_point_name`; it excludes delivery partner contact details and
+pickup credentials.
 
 `Role` values are `STUDENT`, `RESTAURANT`, and `OPERATIONS`. `UserRead` deliberately excludes
 password hashes. The WebSocket transport itself is not represented as a REST OpenAPI path; the

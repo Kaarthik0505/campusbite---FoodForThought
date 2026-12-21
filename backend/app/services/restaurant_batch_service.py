@@ -104,13 +104,22 @@ def _order_counts(db: Session, batch_ids: list[int]) -> dict[int, tuple[int, int
         return {}
     order_rows = db.execute(
         select(Order.batch_id, func.count(Order.id))
-        .where(Order.batch_id.in_(batch_ids))
+        .where(
+            Order.batch_id.in_(batch_ids),
+            Order.status != OrderStatus.CANCELLED,
+            Order.payment_status == PaymentStatus.PAID,
+        )
         .group_by(Order.batch_id)
     ).all()
     item_rows = db.execute(
         select(Order.batch_id, func.coalesce(func.sum(OrderItem.quantity), 0))
         .join(OrderItem, OrderItem.order_id == Order.id)
-        .where(Order.batch_id.in_(batch_ids))
+        .where(
+            Order.batch_id.in_(batch_ids),
+            Order.status != OrderStatus.CANCELLED,
+            Order.payment_status == PaymentStatus.PAID,
+            OrderItem.rejected_at.is_(None),
+        )
         .group_by(Order.batch_id)
     ).all()
     item_counts = {batch_id: int(item_count) for batch_id, item_count in item_rows}
@@ -184,7 +193,11 @@ def load_batch_orders(db: Session, batch: DeliveryBatch) -> list[Order]:
     return list(
         db.scalars(
             select(Order)
-            .where(Order.batch_id == batch.id)
+            .where(
+                Order.batch_id == batch.id,
+                Order.status != OrderStatus.CANCELLED,
+                Order.payment_status == PaymentStatus.PAID,
+            )
             .options(selectinload(Order.items).selectinload(OrderItem.menu_item))
             .order_by(Order.created_at, Order.id)
         )
@@ -240,7 +253,15 @@ def mark_preparing(db: Session, user: User, batch_id: int) -> DeliveryBatch:
                 "Batch can move to preparation only from the accepted state",
                 status_code=409,
             )
-        for order in _batch_orders(db, batch):
+        active_orders = [
+            order
+            for order in _batch_orders(db, batch)
+            if order.status != OrderStatus.CANCELLED
+            and order.payment_status == PaymentStatus.PAID
+        ]
+        if not active_orders:
+            raise DomainError("No active paid orders remain in this batch", status_code=409)
+        for order in active_orders:
             if order.status == OrderStatus.CONFIRMED:
                 order.status = OrderStatus.PREPARING
         batch.status = BatchStatus.PREPARING
@@ -260,7 +281,15 @@ def mark_ready(db: Session, user: User, batch_id: int) -> DeliveryBatch:
                 "Batch can be marked ready only from the preparing state",
                 status_code=409,
             )
-        for order in _batch_orders(db, batch):
+        active_orders = [
+            order
+            for order in _batch_orders(db, batch)
+            if order.status != OrderStatus.CANCELLED
+            and order.payment_status == PaymentStatus.PAID
+        ]
+        if not active_orders:
+            raise DomainError("No active paid orders remain in this batch", status_code=409)
+        for order in active_orders:
             if order.status == OrderStatus.PREPARING:
                 order.status = OrderStatus.READY
         batch.status = BatchStatus.READY
@@ -342,6 +371,17 @@ def reject_items(
                 if item_by_id[item_id].rejected_at is not None and item_id in already_refunded:
                     raise DomainError(
                         "Rejected items have already been refunded", status_code=409
+                    )
+        else:
+            for item_id in item_ids:
+                rejected_item = item_by_id[item_id]
+                if (
+                    rejected_item.rejected_at is not None
+                    and rejected_item.rejection_reason != reason
+                ):
+                    raise DomainError(
+                        "Idempotency key was already used for a different rejection",
+                        status_code=409,
                     )
 
         staged_at = now or datetime.now(UTC)

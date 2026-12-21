@@ -912,6 +912,10 @@ export interface components {
             line_total: string;
             /** Direct Tax Amount */
             direct_tax_amount: string;
+            /** Rejected At */
+            rejected_at?: string | null;
+            /** Rejection Reason */
+            rejection_reason?: string | null;
         };
         /** OrderRead */
         OrderRead: {
@@ -927,6 +931,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Batch Id */
+            batch_id: number | null;
             /** Slot Id */
             slot_id: number;
             /** User Id */
@@ -937,6 +943,10 @@ export interface components {
             campus_id: number;
             status: components["schemas"]["OrderStatus"];
             payment_status: components["schemas"]["PaymentStatus"];
+            batch_status: components["schemas"]["BatchStatus"] | null;
+            delivery_status: components["schemas"]["AssignmentStatus"] | null;
+            /** Pickup Point Name */
+            pickup_point_name: string;
             /** Items Subtotal */
             items_subtotal: string;
             /** Direct Item Tax Total */
@@ -1206,6 +1216,10 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
         /** WebSocketTicketResponse */
         WebSocketTicketResponse: {

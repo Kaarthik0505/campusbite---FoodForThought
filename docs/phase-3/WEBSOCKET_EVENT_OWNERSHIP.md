@@ -85,6 +85,12 @@ contract need a different recipient, update the contract with all affected owner
   outbox rows with database locks and performs WebSocket I/O only after its claim transaction ends.
 - The frontend uses event notifications to trigger refetch. It must not treat a socket message as
   proof that an API mutation succeeded.
+- Student order list/detail views subscribe only to the authenticated student's campus, own order,
+  and permanently assigned batch rooms. The list/detail listens for campus-scoped `batch.created`
+  only as an invalidation, refetches its owner-scoped order data to discover `batch_id`, and then
+  subscribes to that batch for restaurant and delivery lifecycle invalidations. On reconnect, it
+  refetches authoritative order, slot, and payment state; no pickup credential or partner contact
+  is returned through `OrderRead`.
 - Do not publish from inside a transaction before commit. Slot expiry, reminders, and `batch.created`
   use the transactional outbox; other events remain process-local and are not guaranteed across a
   process crash.

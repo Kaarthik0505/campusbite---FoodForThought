@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.dependencies import require_role
 from app.db.session import get_db
+from app.models.batch import DeliveryBatch
 from app.models.enums import OrderStatus, Role
 from app.models.order import Order
 from app.models.user import User
@@ -76,7 +77,11 @@ def list_my_orders(
 ) -> list[Order]:
     query = (
         select(Order)
-        .options(selectinload(Order.items))
+        .options(
+            selectinload(Order.items),
+            selectinload(Order.campus),
+            selectinload(Order.batch).selectinload(DeliveryBatch.assignment),
+        )
         .where(Order.user_id == current_user.id)
         .order_by(Order.created_at.desc(), Order.id.desc())
         .limit(limit)
@@ -102,7 +107,11 @@ def get_my_order(
 ) -> Order:
     order = db.scalar(
         select(Order)
-        .options(selectinload(Order.items))
+        .options(
+            selectinload(Order.items),
+            selectinload(Order.campus),
+            selectinload(Order.batch).selectinload(DeliveryBatch.assignment),
+        )
         .where(Order.id == order_id, Order.user_id == current_user.id)
     )
     if order is None:

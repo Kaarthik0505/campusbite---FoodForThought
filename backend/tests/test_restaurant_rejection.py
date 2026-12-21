@@ -469,8 +469,7 @@ def test_rejecting_all_items_refunds_balance_and_cancels_order(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["orders"][0]["status"] == OrderStatus.CANCELLED.value
-    assert body["orders"][0]["payment_status"] == PaymentStatus.REFUNDED.value
+    assert body["orders"] == []
     full = db.scalars(
         select(PaymentAttempt)
         .where(
