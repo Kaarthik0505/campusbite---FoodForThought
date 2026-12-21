@@ -660,6 +660,14 @@ def test_postgres_concurrent_pickup_verification_allows_one_winner(db: Session) 
         finalized_at=datetime.now(timezone.utc),
     )
     db.add_all([record, batch])
+    db.flush()
+    order.batch_id = batch.id
+    db.add(
+        DeliveryAssignment(
+            batch_id=batch.id,
+            status=AssignmentStatus.ARRIVED,
+        )
+    )
     db.commit()
 
     session_factory = sessionmaker(bind=db.get_bind())
