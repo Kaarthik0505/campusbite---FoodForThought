@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.models.enums import AssignmentStatus, BatchStatus
 from app.schemas.common import TimestampedRead
@@ -40,17 +40,3 @@ class OperationsBatchDetailRead(TimestampedRead):
     partner_name: str | None
     partner_phone: str | None
     pickup_point_name: str | None
-
-
-class DeliveryAssignmentCreate(BaseModel):
-    partner_name: str = Field(min_length=1)
-    partner_phone: str = Field(min_length=1)
-
-
-class AssignmentStatusUpdate(BaseModel):
-    status: AssignmentStatus
-
-
-class OperationsPickupVerifyRequest(BaseModel):
-    otp_code: str | None = None
-    qr_token: str | None = None

@@ -2,13 +2,17 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
+from app.core.exceptions import DomainError
 from app.core.security import create_access_token
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
+from app.models.delivery import DeliveryAssignment
 from app.models.enums import (
+    AssignmentStatus,
     BatchStatus,
     OrderStatus,
     PaymentAttemptStatus,
@@ -24,6 +28,8 @@ from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
 from app.models.user import User
 from app.services.batch_service import finalize_batch
+from app.services.operations_service import update_assignment_status
+from app.services.slot_service import create_slot as create_active_slot
 from app.websocket import manager as websocket_manager
 
 
@@ -157,18 +163,24 @@ def create_order(
     return order
 
 
-def create_ready_batch(db, campus, restaurant, student):
+def create_ready_batch(db, campus, restaurant, student, additional_students=None):
     slot = create_slot(db, campus, restaurant, student)
     menu_item = create_menu_item(db, restaurant, "Paneer Tikka", "10.00")
     order = create_order(db, slot, student, restaurant, [(menu_item, 2)])
+    orders = [order]
+    for additional_student in additional_students or []:
+        orders.append(
+            create_order(db, slot, additional_student, restaurant, [(menu_item, 1)])
+        )
     batch = finalize_batch(
         db, slot_id=slot.id, now=slot.expires_at + timedelta(seconds=1)
     )
     assert batch is not None
     batch.status = BatchStatus.READY
-    order.status = OrderStatus.READY
     db.add(batch)
-    db.add(order)
+    for batch_order in orders:
+        batch_order.status = OrderStatus.READY
+        db.add(batch_order)
     db.commit()
     return batch, order
 
@@ -324,10 +336,11 @@ def test_arrival_creates_pickup_credential(client, db: Session) -> None:
         f"/api/v1/operations/batches/{batch.id}/dispatch",
         headers=auth_headers(ops),
     )
-    client.post(
+    arrival_response = client.post(
         f"/api/v1/operations/batches/{batch.id}/arrival",
         headers=auth_headers(ops),
     )
+    assert arrival_response.status_code == 200, arrival_response.text
 
     record = db.scalar(
         select(PickupRecord).where(PickupRecord.order_id == order.id)
@@ -337,9 +350,19 @@ def test_arrival_creates_pickup_credential(client, db: Session) -> None:
     assert record.qr_token
 
 
-def test_verify_pickup_after_arrival(client, db: Session) -> None:
+def test_verify_pickup_after_arrival(client, db: Session, monkeypatch) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, order = create_ready_batch(db, campus, restaurant, student)
+    published = []
+    available_batch_statuses = []
+
+    async def fake_broadcast(rooms, message):
+        published.append((tuple(rooms), message))
+        if message["event_type"] == "pickup.available":
+            db.expire_all()
+            available_batch_statuses.append(db.get(DeliveryBatch, batch.id).status)
+
+    monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
 
     client.post(
         f"/api/v1/operations/batches/{batch.id}/assignment",
@@ -350,10 +373,12 @@ def test_verify_pickup_after_arrival(client, db: Session) -> None:
         f"/api/v1/operations/batches/{batch.id}/dispatch",
         headers=auth_headers(ops),
     )
-    client.post(
+    arrival_response = client.post(
         f"/api/v1/operations/batches/{batch.id}/arrival",
         headers=auth_headers(ops),
     )
+    assert arrival_response.status_code == 200, arrival_response.text
+    assert available_batch_statuses == [BatchStatus.ARRIVED]
 
     db.expire_all()
     record = db.scalar(
@@ -372,6 +397,121 @@ def test_verify_pickup_after_arrival(client, db: Session) -> None:
 
     db.expire_all()
     assert db.get(Order, order.id).status == OrderStatus.COLLECTED
+    assert db.get(DeliveryBatch, batch.id).status == BatchStatus.COMPLETED
+    pickup_event = next(
+        message for _, message in published
+        if message["event_type"] == "pickup.completed"
+    )
+    assert pickup_event["entity_id"] == str(order.id)
+    assert pickup_event["payload"]["status"] == "COLLECTED"
+    assert all(
+        room != ("campus", str(campus.id))
+        for rooms, message in published
+        if message["event_type"] == "pickup.completed"
+        for room in rooms
+    )
+    record = db.scalar(select(PickupRecord).where(PickupRecord.order_id == order.id))
+    assert record is not None
+    assert record.otp_code not in str(pickup_event)
+    assert record.qr_token not in str(pickup_event)
+
+
+def test_student_restaurant_operations_pickup_workflow(
+    client,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    campus, restaurant, student, ops, restaurant_user = create_environment(db)
+    item = create_menu_item(db, restaurant, "Campus Meal", "12.00")
+    slot = create_active_slot(
+        db,
+        campus_id=campus.id,
+        restaurant_id=restaurant.id,
+        creator_id=student.id,
+        starts_at=datetime.now(UTC) - timedelta(minutes=1),
+        duration_minutes=45,
+    )
+
+    order_response = client.post(
+        "/api/v1/orders",
+        json={
+            "slot_id": slot.id,
+            "items": [{"menu_item_id": item.id, "quantity": 1}],
+        },
+        headers=auth_headers(student),
+    )
+    assert order_response.status_code == 201, order_response.text
+    order_id = order_response.json()["id"]
+
+    monkeypatch.setattr(
+        "app.services.payment_service.simulate_payment_outcome",
+        lambda _: True,
+    )
+    payment_response = client.post(
+        f"/api/v1/orders/{order_id}/payments",
+        headers={
+            **auth_headers(student),
+            "Idempotency-Key": str(uuid4()),
+        },
+    )
+    assert payment_response.status_code == 200, payment_response.text
+    assert payment_response.json()["order"]["payment_status"] == "PAID"
+
+    slot.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    db.commit()
+    batch = finalize_batch(db, slot_id=slot.id, now=datetime.now(UTC))
+    assert batch is not None
+    batch_id = batch.id
+
+    accepted = client.post(
+        f"/api/v1/restaurant/batches/{batch_id}/accept",
+        headers=auth_headers(restaurant_user),
+    )
+    assert accepted.status_code == 200, accepted.text
+    preparing = client.patch(
+        f"/api/v1/restaurant/batches/{batch_id}/preparation",
+        json={"status": "PREPARING"},
+        headers=auth_headers(restaurant_user),
+    )
+    assert preparing.status_code == 200, preparing.text
+    ready = client.post(
+        f"/api/v1/restaurant/batches/{batch_id}/ready",
+        headers=auth_headers(restaurant_user),
+    )
+    assert ready.status_code == 200, ready.text
+    assert ready.json()["status"] == "READY"
+
+    assignment = client.post(
+        f"/api/v1/operations/batches/{batch_id}/assignment",
+        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
+        headers=auth_headers(ops),
+    )
+    assert assignment.status_code == 201, assignment.text
+    dispatch = client.post(
+        f"/api/v1/operations/batches/{batch_id}/dispatch",
+        headers=auth_headers(ops),
+    )
+    assert dispatch.status_code == 200, dispatch.text
+    arrival = client.post(
+        f"/api/v1/operations/batches/{batch_id}/arrival",
+        headers=auth_headers(ops),
+    )
+    assert arrival.status_code == 200, arrival.text
+
+    pickup_record = db.scalar(
+        select(PickupRecord).where(PickupRecord.order_id == order_id)
+    )
+    assert pickup_record is not None
+    collected = client.post(
+        f"/api/v1/operations/orders/{order_id}/pickup/verify",
+        json={"otp_code": pickup_record.otp_code},
+        headers=auth_headers(ops),
+    )
+    assert collected.status_code == 200, collected.text
+
+    db.expire_all()
+    assert db.get(Order, order_id).status == OrderStatus.COLLECTED
+    assert db.get(DeliveryBatch, batch_id).status == BatchStatus.COMPLETED
 
 
 def test_verify_pickup_wrong_credential(client, db: Session) -> None:
@@ -437,13 +577,26 @@ def test_assignment_status_transition(client, db: Session) -> None:
         headers=auth_headers(ops),
     )
 
+    dispatch_response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/dispatch",
+        headers=auth_headers(ops),
+    )
+    assert dispatch_response.status_code == 200, dispatch_response.text
+
+    invalid_payload_response = client.patch(
+        f"/api/v1/operations/batches/{batch.id}/assignment/status",
+        json={"status": "COMPLETED"},
+        headers=auth_headers(ops),
+    )
+    assert invalid_payload_response.status_code == 422, invalid_payload_response.text
+
     response = client.patch(
         f"/api/v1/operations/batches/{batch.id}/assignment/status",
-        json={"status": "PICKED_UP"},
+        json={"status": "IN_TRANSIT"},
         headers=auth_headers(ops),
     )
     assert response.status_code == 200, response.text
-    assert response.json()["status"] == "PICKED_UP"
+    assert response.json()["status"] == "IN_TRANSIT"
 
 
 def test_invalid_assignment_status_transition(client, db: Session) -> None:
@@ -458,10 +611,156 @@ def test_invalid_assignment_status_transition(client, db: Session) -> None:
 
     response = client.patch(
         f"/api/v1/operations/batches/{batch.id}/assignment/status",
-        json={"status": "COMPLETED"},
+        json={"status": "IN_TRANSIT"},
         headers=auth_headers(ops),
     )
     assert response.status_code == 409, response.text
+
+
+@pytest.mark.parametrize(
+    "requested_status",
+    [AssignmentStatus.PICKED_UP, AssignmentStatus.ARRIVED],
+)
+def test_assignment_service_rejects_dedicated_lifecycle_transitions(
+    client, db: Session, requested_status: AssignmentStatus
+) -> None:
+    campus, restaurant, student, ops, _ = create_environment(db)
+    batch, order = create_ready_batch(db, campus, restaurant, student)
+    response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/assignment",
+        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
+        headers=auth_headers(ops),
+    )
+    assert response.status_code == 201, response.text
+
+    with pytest.raises(DomainError, match="Use the dispatch and arrival actions"):
+        update_assignment_status(
+            db, batch_id=batch.id, status=requested_status
+        )
+
+    db.rollback()
+    db.refresh(batch)
+    db.refresh(order)
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    )
+    assert batch.status == BatchStatus.ASSIGNED
+    assert assignment is not None
+    assert assignment.status == AssignmentStatus.ASSIGNED
+    assert order.status == OrderStatus.READY
+
+
+def test_pickup_completion_waits_for_every_batch_member(client, db: Session) -> None:
+    campus, restaurant, student, ops, _ = create_environment(db)
+    second_student = User(
+        email="second.student@test.local",
+        full_name="Second Student",
+        hashed_password="not-used",
+        role=Role.STUDENT,
+        campus_id=campus.id,
+    )
+    db.add(second_student)
+    db.commit()
+    batch, _ = create_ready_batch(
+        db, campus, restaurant, student, additional_students=[second_student]
+    )
+    orders = list(
+        db.scalars(select(Order).where(Order.batch_id == batch.id).order_by(Order.id))
+    )
+    assert len(orders) == 2
+
+    headers = auth_headers(ops)
+    assert client.post(
+        f"/api/v1/operations/batches/{batch.id}/assignment",
+        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
+        headers=headers,
+    ).status_code == 201
+    assert client.post(
+        f"/api/v1/operations/batches/{batch.id}/dispatch", headers=headers
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/operations/batches/{batch.id}/arrival", headers=headers
+    ).status_code == 200
+
+    pickup_records = {
+        record.order_id: record
+        for record in db.scalars(
+            select(PickupRecord).where(PickupRecord.order_id.in_([o.id for o in orders]))
+        )
+    }
+    for index, order in enumerate(orders):
+        response = client.post(
+            f"/api/v1/operations/orders/{order.id}/pickup/verify",
+            json={"otp_code": pickup_records[order.id].otp_code},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        db.expire_all()
+        if index == 0:
+            assert db.get(DeliveryBatch, batch.id).status == BatchStatus.ARRIVED
+            assignment = db.scalar(
+                select(DeliveryAssignment).where(
+                    DeliveryAssignment.batch_id == batch.id
+                )
+            )
+            assert assignment.status == AssignmentStatus.ARRIVED
+
+    db.expire_all()
+    assert db.get(DeliveryBatch, batch.id).status == BatchStatus.COMPLETED
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    )
+    assert assignment.status == AssignmentStatus.COMPLETED
+
+
+def test_pickup_and_batch_completion_roll_back_together(
+    client, db: Session
+) -> None:
+    campus, restaurant, student, ops, _ = create_environment(db)
+    batch, order = create_ready_batch(db, campus, restaurant, student)
+    headers = auth_headers(ops)
+
+    client.post(
+        f"/api/v1/operations/batches/{batch.id}/assignment",
+        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
+        headers=headers,
+    )
+    client.post(f"/api/v1/operations/batches/{batch.id}/dispatch", headers=headers)
+    client.post(f"/api/v1/operations/batches/{batch.id}/arrival", headers=headers)
+    db.expire_all()
+    record = db.scalar(
+        select(PickupRecord).where(PickupRecord.order_id == order.id)
+    )
+    assert record is not None
+
+    def fail_when_completing_assignment(session, _flush_context, _instances) -> None:
+        if session is db and any(
+            isinstance(entity, DeliveryAssignment)
+            and entity.status == AssignmentStatus.COMPLETED
+            for entity in session.dirty
+        ):
+            raise RuntimeError("simulated completion write failure")
+
+    event.listen(Session, "before_flush", fail_when_completing_assignment)
+    try:
+        with pytest.raises(RuntimeError, match="simulated completion write failure"):
+            client.post(
+                f"/api/v1/operations/orders/{order.id}/pickup/verify",
+                json={"otp_code": record.otp_code},
+                headers=headers,
+            )
+    finally:
+        event.remove(Session, "before_flush", fail_when_completing_assignment)
+        db.rollback()
+
+    db.expire_all()
+    assert db.get(Order, order.id).status == OrderStatus.ARRIVED
+    assert db.get(DeliveryBatch, batch.id).status == BatchStatus.ARRIVED
+    assert db.get(PickupRecord, record.id).is_collected is False
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    )
+    assert assignment.status == AssignmentStatus.ARRIVED
 
 
 def test_operations_events_published_after_commit(client, db: Session, monkeypatch) -> None:
@@ -469,9 +768,12 @@ def test_operations_events_published_after_commit(client, db: Session, monkeypat
     batch, _ = create_ready_batch(db, campus, restaurant, student)
 
     published = []
+    committed_statuses = []
 
     async def fake_broadcast(rooms, message):
         published.append((rooms, message))
+        db.expire_all()
+        committed_statuses.append(db.get(DeliveryBatch, batch.id).status)
 
     monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
 
@@ -487,6 +789,86 @@ def test_operations_events_published_after_commit(client, db: Session, monkeypat
     rooms = {room for room_list, _ in published for room in room_list}
     assert ("batch", str(batch.id)) in rooms
     assert ("role", "OPERATIONS") in rooms
+    assert committed_statuses
+    assert all(value == BatchStatus.ASSIGNED for value in committed_statuses)
+    assigned_event = next(
+        message for _, message in published
+        if message["event_type"] == "delivery.assigned"
+    )
+    assert "partner_name" not in assigned_event["payload"]
+    assert "partner_phone" not in assigned_event["payload"]
+
+
+def test_invalid_assignment_does_not_publish_event(client, db: Session, monkeypatch) -> None:
+    campus, restaurant, student, ops, _ = create_environment(db)
+    batch, _ = create_ready_batch(db, campus, restaurant, student)
+    batch.status = BatchStatus.PREPARING
+    db.commit()
+    published = []
+
+    async def fake_broadcast(rooms, message):
+        published.append((rooms, message))
+
+    monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
+
+    response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/assignment",
+        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
+        headers=auth_headers(ops),
+    )
+
+    assert response.status_code == 409
+    assert published == []
+
+
+def test_arrival_notifies_only_order_owner_without_pickup_credentials(
+    client, db: Session, monkeypatch
+) -> None:
+    campus, restaurant, student, ops, _ = create_environment(db)
+    batch, order = create_ready_batch(db, campus, restaurant, student)
+    published = []
+
+    async def fake_broadcast(rooms, message):
+        published.append((tuple(rooms), message))
+
+    monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
+
+    assignment_response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/assignment",
+        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
+        headers=auth_headers(ops),
+    )
+    assert assignment_response.status_code == 201
+    dispatch_response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/dispatch",
+        headers=auth_headers(ops),
+    )
+    assert dispatch_response.status_code == 200
+    arrival_response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/arrival",
+        headers=auth_headers(ops),
+    )
+    assert arrival_response.status_code == 200
+
+    available = [
+        (rooms, message)
+        for rooms, message in published
+        if message["event_type"] == "pickup.available"
+    ]
+    assert len(available) == 1
+    rooms, event = available[0]
+    assert rooms == (("user", str(student.id)),)
+    assert event["entity_id"] == str(order.id)
+    assert event["payload"]["order_id"] == order.id
+    assert "available_at" in event["payload"]
+    assert "otp_code" not in event["payload"]
+    assert "qr_token" not in event["payload"]
+
+    db.expire_all()
+    record = db.scalar(select(PickupRecord).where(PickupRecord.order_id == order.id))
+    assert record is not None
+    assert record.otp_code not in str(event)
+    assert record.qr_token not in str(event)
 
 
 def test_unauthenticated_operations_rejected(client, db: Session) -> None:

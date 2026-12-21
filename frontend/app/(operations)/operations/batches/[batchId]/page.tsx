@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/store/useAuthStore'
@@ -52,6 +53,43 @@ export default function OperationsBatchDetailPage() {
     },
   })
 
+  const inTransitMutation = useMutation({
+    mutationFn: () =>
+      operationsApi.updateAssignmentStatus(accessToken as string, batchId, {
+        status: 'IN_TRANSIT',
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batch(batchId) })
+      void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batches('ALL', 1) })
+    },
+  })
+
+  const [pickupOrderId, setPickupOrderId] = useState('')
+  const [pickupOtp, setPickupOtp] = useState('')
+  const [pickupQr, setPickupQr] = useState('')
+  const pickupMutation = useMutation({
+    mutationFn: () => {
+      const orderId = Number(pickupOrderId)
+      if (!Number.isInteger(orderId) || orderId <= 0)
+        throw new Error('A valid order ID is required.')
+      if ((pickupOtp === '' && pickupQr === '') || (pickupOtp !== '' && pickupQr !== ''))
+        throw new Error('Provide exactly one OTP or QR credential.')
+      return operationsApi.verifyPickup(
+        accessToken as string,
+        orderId,
+        pickupOtp ? { otp_code: pickupOtp } : { qr_token: pickupQr },
+      )
+    },
+    onSuccess: () => {
+      setPickupOrderId('')
+      setPickupOtp('')
+      setPickupQr('')
+      void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batch(batchId) })
+      void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batches('ALL', 1) })
+      void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.overview })
+    },
+  })
+
   const error = batchQuery.error
   const errorMessage =
     error instanceof ApiError && typeof error.detail === 'string'
@@ -69,6 +107,8 @@ export default function OperationsBatchDetailPage() {
   const canDispatch =
     batch.status === 'READY' && hasAssignment && batch.assignment_status === 'ASSIGNED'
   const canArrive = batch.status === 'DISPATCHED'
+  const canMarkInTransit = batch.status === 'DISPATCHED' &&
+    batch.assignment_status === 'PICKED_UP'
 
   return (
     <WorkspaceShell role={user?.role as Role}>
@@ -130,6 +170,14 @@ export default function OperationsBatchDetailPage() {
                   {createAssignmentMutation.isPending ? 'Assigning…' : 'Assign partner'}
                 </button>
               </form>
+              {createAssignmentMutation.error ? (
+                <p className="text-sm text-destructive">
+                  {createAssignmentMutation.error instanceof ApiError &&
+                  typeof createAssignmentMutation.error.detail === 'string'
+                    ? createAssignmentMutation.error.detail
+                    : createAssignmentMutation.error.message}
+                </p>
+              ) : null}
             </div>
           )}
         </section>
@@ -155,6 +203,15 @@ export default function OperationsBatchDetailPage() {
                 {arrivalMutation.isPending ? 'Arriving…' : 'Mark arrived'}
               </button>
             ) : null}
+            {canMarkInTransit ? (
+              <button
+                disabled={inTransitMutation.isPending}
+                className="inline-flex items-center gap-2 rounded-lg border border-border bg-primary text-primary-foreground px-4 py-2 text-sm hover:bg-primary/90 disabled:opacity-50"
+                onClick={() => void inTransitMutation.mutate()}
+              >
+                {inTransitMutation.isPending ? 'Updating…' : 'Mark in transit'}
+              </button>
+            ) : null}
             {!canDispatch && !canArrive && hasAssignment ? (
               <span className="text-sm text-muted">No action available in current state.</span>
             ) : null}
@@ -165,6 +222,55 @@ export default function OperationsBatchDetailPage() {
             ) : null}
           </div>
         </section>
+
+        {batch.status === 'ARRIVED' ? (
+          <section>
+            <h2 className="text-lg font-semibold">Verify pickup</h2>
+            <form
+              className="mt-3 flex flex-col gap-2 max-w-md"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void pickupMutation.mutate()
+              }}
+            >
+              <input
+                value={pickupOrderId}
+                onChange={(event) => setPickupOrderId(event.target.value)}
+                inputMode="numeric"
+                placeholder="Order ID"
+                className="rounded-lg border border-border px-3 py-2 text-sm"
+              />
+              <input
+                value={pickupOtp}
+                onChange={(event) => setPickupOtp(event.target.value)}
+                placeholder="OTP"
+                type="password"
+                className="rounded-lg border border-border px-3 py-2 text-sm"
+              />
+              <input
+                value={pickupQr}
+                onChange={(event) => setPickupQr(event.target.value)}
+                placeholder="QR token"
+                type="password"
+                className="rounded-lg border border-border px-3 py-2 text-sm"
+              />
+              {pickupMutation.error ? (
+                <p className="text-sm text-destructive">
+                  {pickupMutation.error instanceof ApiError
+                    ? String(pickupMutation.error.detail)
+                    : pickupMutation.error.message}
+                </p>
+              ) : null}
+              <button
+                type="submit"
+                disabled={pickupMutation.isPending}
+                className="rounded-lg border border-border bg-primary text-primary-foreground px-4 py-2 text-sm disabled:opacity-50"
+              >
+                {pickupMutation.isPending ? 'Verifying…' : 'Verify pickup'}
+              </button>
+            </form>
+          </section>
+        ) : null}
       </div>
     </WorkspaceShell>
   )

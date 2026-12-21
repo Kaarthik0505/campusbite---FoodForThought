@@ -559,10 +559,6 @@ export interface components {
          * @enum {string}
          */
         AssignmentStatus: "UNASSIGNED" | "ASSIGNED" | "PICKED_UP" | "IN_TRANSIT" | "ARRIVED" | "COMPLETED";
-        /** AssignmentStatusUpdate */
-        AssignmentStatusUpdate: {
-            status: components["schemas"]["AssignmentStatus"];
-        };
         /** BatchDetailRead */
         BatchDetailRead: {
             /** Id */
@@ -703,12 +699,13 @@ export interface components {
          * @enum {string}
          */
         BatchStatus: "CREATED" | "SUBMITTED" | "ACCEPTED" | "PREPARING" | "READY" | "ASSIGNED" | "DISPATCHED" | "ARRIVED" | "COMPLETED" | "CANCELLED";
-        /** DeliveryAssignmentCreate */
-        DeliveryAssignmentCreate: {
-            /** Partner Name */
-            partner_name: string;
-            /** Partner Phone */
-            partner_phone: string;
+        /** DeliveryAssignmentProgressRequest */
+        DeliveryAssignmentProgressRequest: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "IN_TRANSIT";
         };
         /** DeliveryAssignmentRead */
         DeliveryAssignmentRead: {
@@ -737,6 +734,13 @@ export interface components {
             dispatched_at: string | null;
             /** Arrived At */
             arrived_at: string | null;
+        };
+        /** DeliveryAssignmentUpdate */
+        DeliveryAssignmentUpdate: {
+            /** Partner Name */
+            partner_name: string;
+            /** Partner Phone */
+            partner_phone: string;
         };
         /** ErrorResponse */
         ErrorResponse: {
@@ -853,13 +857,6 @@ export interface components {
             order_status_counts: {
                 [key: string]: number;
             };
-        };
-        /** OperationsPickupVerifyRequest */
-        OperationsPickupVerifyRequest: {
-            /** Otp Code */
-            otp_code?: string | null;
-            /** Qr Token */
-            qr_token?: string | null;
         };
         /** OrderCancellationRead */
         OrderCancellationRead: {
@@ -1018,6 +1015,13 @@ export interface components {
          * @enum {string}
          */
         PaymentStatus: "PENDING" | "PAID" | "REFUNDED";
+        /** PickupCredentialRequest */
+        PickupCredentialRequest: {
+            /** Otp Code */
+            otp_code?: string | null;
+            /** Qr Token */
+            qr_token?: string | null;
+        };
         /** PickupRecordRead */
         PickupRecordRead: {
             /** Id */
@@ -2199,6 +2203,24 @@ export interface operations {
                     };
                 };
             };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     overview_api_v1_operations_overview_get: {
@@ -2217,6 +2239,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OperationsOverviewRead"];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -2241,6 +2281,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OperationsBatchRead"][];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2274,6 +2332,33 @@ export interface operations {
                     "application/json": components["schemas"]["OperationsBatchDetailRead"];
                 };
             };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -2296,7 +2381,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeliveryAssignmentCreate"];
+                "application/json": components["schemas"]["DeliveryAssignmentUpdate"];
             };
         };
         responses: {
@@ -2307,6 +2392,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryAssignmentRead"];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch is not ready for assignment */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2331,7 +2452,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AssignmentStatusUpdate"];
+                "application/json": components["schemas"]["DeliveryAssignmentProgressRequest"];
             };
         };
         responses: {
@@ -2342,6 +2463,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryAssignmentRead"];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch or assignment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid assignment transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2375,6 +2532,42 @@ export interface operations {
                     "application/json": components["schemas"]["OperationsBatchDetailRead"];
                 };
             };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch is not assignable for dispatch */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -2406,6 +2599,42 @@ export interface operations {
                     "application/json": components["schemas"]["OperationsBatchDetailRead"];
                 };
             };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch is not eligible for arrival */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -2426,9 +2655,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["OperationsPickupVerifyRequest"] | null;
+                "application/json": components["schemas"]["PickupCredentialRequest"];
             };
         };
         responses: {
@@ -2439,6 +2668,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PickupRecordRead"];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role required or pickup credential is invalid */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Order or pickup record not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Pickup is not eligible */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */

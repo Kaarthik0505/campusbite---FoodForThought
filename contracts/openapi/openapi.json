@@ -1362,6 +1362,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1385,6 +1405,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OperationsOverviewRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1465,6 +1505,26 @@
               }
             }
           },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1512,6 +1572,36 @@
               }
             }
           },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1553,7 +1643,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DeliveryAssignmentCreate"
+                "$ref": "#/components/schemas/DeliveryAssignmentUpdate"
               }
             }
           }
@@ -1565,6 +1655,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeliveryAssignmentRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Batch is not ready for assignment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1610,7 +1740,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AssignmentStatusUpdate"
+                "$ref": "#/components/schemas/DeliveryAssignmentProgressRequest"
               }
             }
           }
@@ -1622,6 +1752,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeliveryAssignmentRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch or assignment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid assignment transition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1673,6 +1843,46 @@
               }
             }
           },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Batch is not assignable for dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1720,6 +1930,46 @@
               }
             }
           },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Batch is not eligible for arrival",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1757,18 +2007,12 @@
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/OperationsPickupVerifyRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
+                "$ref": "#/components/schemas/PickupCredentialRequest",
+                "description": "Provide exactly one of otp_code or qr_token."
               }
             }
           }
@@ -1780,6 +2024,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PickupRecordRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role required or pickup credential is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order or pickup record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Pickup is not eligible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2194,18 +2478,6 @@
         ],
         "title": "AssignmentStatus"
       },
-      "AssignmentStatusUpdate": {
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/AssignmentStatus"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status"
-        ],
-        "title": "AssignmentStatusUpdate"
-      },
       "BatchDetailRead": {
         "properties": {
           "id": {
@@ -2601,25 +2873,19 @@
         ],
         "title": "BatchStatus"
       },
-      "DeliveryAssignmentCreate": {
+      "DeliveryAssignmentProgressRequest": {
         "properties": {
-          "partner_name": {
+          "status": {
             "type": "string",
-            "minLength": 1,
-            "title": "Partner Name"
-          },
-          "partner_phone": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Partner Phone"
+            "const": "IN_TRANSIT",
+            "title": "Status"
           }
         },
         "type": "object",
         "required": [
-          "partner_name",
-          "partner_phone"
+          "status"
         ],
-        "title": "DeliveryAssignmentCreate"
+        "title": "DeliveryAssignmentProgressRequest"
       },
       "DeliveryAssignmentRead": {
         "properties": {
@@ -2717,6 +2983,28 @@
           "arrived_at"
         ],
         "title": "DeliveryAssignmentRead"
+      },
+      "DeliveryAssignmentUpdate": {
+        "properties": {
+          "partner_name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Partner Name"
+          },
+          "partner_phone": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Partner Phone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "partner_name",
+          "partner_phone"
+        ],
+        "title": "DeliveryAssignmentUpdate"
       },
       "ErrorResponse": {
         "properties": {
@@ -3062,34 +3350,6 @@
           "order_status_counts"
         ],
         "title": "OperationsOverviewRead"
-      },
-      "OperationsPickupVerifyRequest": {
-        "properties": {
-          "otp_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Otp Code"
-          },
-          "qr_token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Qr Token"
-          }
-        },
-        "type": "object",
-        "title": "OperationsPickupVerifyRequest"
       },
       "OrderCancellationRead": {
         "properties": {
@@ -3546,6 +3806,34 @@
           "REFUNDED"
         ],
         "title": "PaymentStatus"
+      },
+      "PickupCredentialRequest": {
+        "properties": {
+          "otp_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Otp Code"
+          },
+          "qr_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Token"
+          }
+        },
+        "type": "object",
+        "title": "PickupCredentialRequest"
       },
       "PickupRecordRead": {
         "properties": {

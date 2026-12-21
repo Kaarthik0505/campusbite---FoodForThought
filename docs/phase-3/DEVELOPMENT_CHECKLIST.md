@@ -68,7 +68,7 @@ and [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md).
 - [ ] Build overview and batch/delivery queues using persisted statuses.
 - [ ] Implement simulated assignment with one assignment per batch.
 - [ ] Assign only batches in restaurant `READY`; do not interpret READY as arrival.
-- [ ] Implement only agreed `PICKED_UP` / `IN_TRANSIT` progress transitions.
+- [x] Implement only agreed `PICKED_UP` / `IN_TRANSIT` progress transitions.
 - [ ] Implement valid dispatch and arrival transitions in one transaction.
 - [ ] Propagate delivery statuses to related individual orders as agreed.
 - [ ] Coordinate pickup credential creation/read with Member 1; never include credential in events.

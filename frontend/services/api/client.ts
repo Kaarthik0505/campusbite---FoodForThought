@@ -15,6 +15,10 @@ import type {
   TokenResponse,
   UserRead,
   WebSocketTicketResponse,
+  BatchStatus,
+  DeliveryAssignmentRead,
+  OperationsBatchRead,
+  OperationsOverview,
 } from '@/types/api'
 
 export class ApiError extends Error {
@@ -203,3 +207,71 @@ export function clearOrderQueries(queryClient: QueryClient): void {
 }
 
 export const healthQuery = () => apiRequest<HealthResponse>('/health')
+
+export const operationsApi = {
+  overview: (accessToken: string) =>
+    apiRequest<OperationsOverview>('/operations/overview', {}, accessToken),
+  batches: (accessToken: string, status?: BatchStatus) =>
+    apiRequest<OperationsBatchRead[]>(
+      `/operations/batches${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+      {},
+      accessToken,
+    ),
+  batch: (accessToken: string, batchId: number) =>
+    apiRequest<OperationsBatchRead>(
+      `/operations/batches/${batchId}`,
+      {},
+      accessToken,
+    ),
+  assign: (
+    accessToken: string,
+    batchId: number,
+    partnerName: string,
+    partnerPhone: string,
+  ) =>
+    apiRequest<DeliveryAssignmentRead>(
+      `/operations/batches/${batchId}/assignment`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          partner_name: partnerName,
+          partner_phone: partnerPhone,
+        }),
+      },
+      accessToken,
+    ),
+  dispatch: (accessToken: string, batchId: number) =>
+    apiRequest<DeliveryAssignmentRead>(
+      `/operations/batches/${batchId}/dispatch`,
+      { method: 'POST' },
+      accessToken,
+    ),
+  markInTransit: (accessToken: string, batchId: number) =>
+    apiRequest<DeliveryAssignmentRead>(
+      `/operations/batches/${batchId}/assignment/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'IN_TRANSIT' }),
+      },
+      accessToken,
+    ),
+  arrive: (accessToken: string, batchId: number) =>
+    apiRequest<DeliveryAssignmentRead>(
+      `/operations/batches/${batchId}/arrival`,
+      { method: 'POST' },
+      accessToken,
+    ),
+  verifyPickup: (
+    accessToken: string,
+    orderId: number,
+    credential: { otp_code?: string; qr_token?: string },
+  ) =>
+    apiRequest<unknown>(
+      `/operations/orders/${orderId}/pickup/verify`,
+      {
+        method: 'POST',
+        body: JSON.stringify(credential),
+      },
+      accessToken,
+    ),
+}
