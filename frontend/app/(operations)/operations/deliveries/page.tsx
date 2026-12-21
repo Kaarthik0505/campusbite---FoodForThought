@@ -7,7 +7,6 @@ import { ErrorState } from '@/components/common/ErrorState'
 import { EmptyState } from '@/components/common/EmptyState'
 import { ApiError } from '@/services/api/client'
 import { operationsApi, operationsQueryKeys } from '@/services/api/operations'
-import { WorkspaceShell } from '@/components/common/WorkspaceShell'
 import type { Role, OperationsBatch } from '@/types/api'
 
 export default function OperationsDeliveriesPage() {
@@ -41,7 +40,6 @@ export default function OperationsDeliveriesPage() {
   )
 
   return (
-    <WorkspaceShell role={user?.role as Role}>
       <div className="space-y-6">
         <div>
           <p className="text-sm font-medium text-primary">Operations workspace</p>
@@ -73,6 +71,5 @@ export default function OperationsDeliveriesPage() {
           )}
         </section>
       </div>
-    </WorkspaceShell>
   )
 }

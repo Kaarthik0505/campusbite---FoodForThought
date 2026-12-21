@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
+import { QRCodeSVG } from 'qrcode.react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown } from 'lucide-react'
 import { ErrorState } from '@/components/common/ErrorState'
@@ -299,20 +300,34 @@ export default function StudentOrderDetailPage() {
               Your pickup credential could not be loaded. Refresh and try again.
             </p>
           ) : pickupCredentialQuery.data ? (
-            <dl className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div>
-                <dt className="text-sm font-semibold text-muted">OTP</dt>
-                <dd className="mt-1 break-all rounded-lg bg-muted/30 p-3 font-mono text-lg font-bold">
-                  {pickupCredentialQuery.data.otp_code}
-                </dd>
+            <div className="mt-4 space-y-4">
+              <div className="inline-flex flex-col items-center rounded-xl border border-border bg-white p-4">
+                <QRCodeSVG
+                  size={180}
+                  value={JSON.stringify({
+                    order_id: order.id,
+                    qr_token: pickupCredentialQuery.data.qr_token,
+                  })}
+                />
+                <span className="mt-2 text-xs font-medium text-neutral-600">
+                  Scan at pickup point (Order #{order.id})
+                </span>
               </div>
-              <div>
-                <dt className="text-sm font-semibold text-muted">QR token</dt>
-                <dd className="mt-1 break-all rounded-lg bg-muted/30 p-3 font-mono text-sm">
-                  {pickupCredentialQuery.data.qr_token}
-                </dd>
-              </div>
-            </dl>
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <dt className="text-sm font-semibold text-muted">OTP</dt>
+                  <dd className="mt-1 break-all rounded-lg bg-muted/30 p-3 font-mono text-lg font-bold">
+                    {pickupCredentialQuery.data.otp_code}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm font-semibold text-muted">QR token</dt>
+                  <dd className="mt-1 break-all rounded-lg bg-muted/30 p-3 font-mono text-sm">
+                    {pickupCredentialQuery.data.qr_token}
+                  </dd>
+                </div>
+              </dl>
+            </div>
           ) : null}
         </section>
       ) : order.status === 'COLLECTED' ? (

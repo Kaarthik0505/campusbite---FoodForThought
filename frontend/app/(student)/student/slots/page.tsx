@@ -10,15 +10,8 @@ import { LoadingState } from '@/components/common/LoadingState'
 import { restaurantQueryKeys, restaurantsApi, slotQueryKeys, slotsApi } from '@/services/api/client'
 import { useCampusBiteWebSocket } from '@/services/websocket/client'
 import { useAuthStore } from '@/store/useAuthStore'
+import { formatRemainingTime } from '@/lib/slotCountdown'
 import type { CampusBiteEvent } from '@/types/websocket'
-function remainingTime(expiresAt: string, now: number): string {
-  if (now === 0) return 'Calculating…'
-  const remainingSeconds = Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 1000))
-  if (!remainingSeconds) return 'Closed'
-  const minutes = Math.floor(remainingSeconds / 60)
-  const seconds = remainingSeconds % 60
-  return `${minutes}m ${seconds.toString().padStart(2, '0')}s`
-}
 
 export default function StudentSlotsPage() {
   const accessToken = useAuthStore((state) => state.accessToken)
@@ -30,7 +23,7 @@ export default function StudentSlotsPage() {
   const [status, setStatus] = useState<
     'OPEN' | 'LOCKED' | 'EXPIRED' | 'CANCELLED' | 'PROCESSING' | 'COMPLETED' | ''
   >('')
-  const [now, setNow] = useState(0)
+  const [now, setNow] = useState<number | null>(null)
 
   useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1000)
@@ -247,7 +240,7 @@ export default function StudentSlotsPage() {
                             </span>
                             <span className="inline-flex items-center gap-1.5">
                               <Clock3 aria-hidden="true" className="size-4" />
-                              {slot.status === 'OPEN' ? remainingTime(slot.expires_at, now) : 'Closed'}
+                              {slot.status === 'OPEN' ? formatRemainingTime(slot.expires_at, now) : 'Closed'}
                             </span>
                             <span>{slot.duration_minutes} min duration</span>
                           </div>

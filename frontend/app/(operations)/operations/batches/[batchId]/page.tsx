@@ -12,8 +12,15 @@ import {
   operationsApi,
   operationsQueryKeys,
 } from '@/services/api/operations'
-import { WorkspaceShell } from '@/components/common/WorkspaceShell'
-import type { Role, OperationsBatchDetail } from '@/types/api'
+import { QrPickupScanner } from '@/components/operations/QrPickupScanner'
+import type { OperationsBatchDetail } from '@/types/api'
+
+const DELIVERY_PARTNERS = [
+  { name: 'Rohan Sharma', phone: '9876543210' },
+  { name: 'Priya Nair', phone: '9876501234' },
+  { name: 'Arjun Verma', phone: '9811223344' },
+  { name: 'Sneha Patel', phone: '9822334455' },
+]
 
 export default function OperationsBatchDetailPage() {
   const params = useParams<{ batchId: string }>()
@@ -67,6 +74,9 @@ export default function OperationsBatchDetailPage() {
   const [pickupOrderId, setPickupOrderId] = useState('')
   const [pickupOtp, setPickupOtp] = useState('')
   const [pickupQr, setPickupQr] = useState('')
+  const [showScanner, setShowScanner] = useState(false)
+  const [partnerName, setPartnerName] = useState(DELIVERY_PARTNERS[0].name)
+  const [partnerPhone, setPartnerPhone] = useState(DELIVERY_PARTNERS[0].phone)
   const pickupMutation = useMutation({
     mutationFn: () => {
       const orderId = Number(pickupOrderId)
@@ -111,7 +121,6 @@ export default function OperationsBatchDetailPage() {
     batch.assignment_status === 'PICKED_UP'
 
   return (
-    <WorkspaceShell role={user?.role as Role}>
       <div className="space-y-6">
         <div>
           <Link
@@ -138,28 +147,50 @@ export default function OperationsBatchDetailPage() {
               </p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                {DELIVERY_PARTNERS.map((partner) => (
+                  <button
+                    key={partner.phone}
+                    type="button"
+                    onClick={() => {
+                      setPartnerName(partner.name)
+                      setPartnerPhone(partner.phone)
+                    }}
+                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                      partnerName === partner.name && partnerPhone === partner.phone
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border bg-card text-foreground hover:bg-muted/40'
+                    }`}
+                  >
+                    {partner.name} ({partner.phone})
+                  </button>
+                ))}
+              </div>
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  const formData = new FormData(e.currentTarget)
                   void createAssignmentMutation.mutate({
-                    partner_name: formData.get('partner_name') as string,
-                    partner_phone: formData.get('partner_phone') as string,
+                    partner_name: partnerName,
+                    partner_phone: partnerPhone,
                   })
                 }}
-                className="flex flex-col sm:flex-row gap-2 max-w-md"
+                className="flex flex-col sm:flex-row gap-2 max-w-lg"
               >
                 <input
                   name="partner_name"
                   placeholder="Partner name"
                   required
+                  value={partnerName}
+                  onChange={(e) => setPartnerName(e.target.value)}
                   className="flex-1 rounded-lg border border-border px-3 py-2 text-sm"
                 />
                 <input
                   name="partner_phone"
                   placeholder="Partner phone"
                   required
+                  value={partnerPhone}
+                  onChange={(e) => setPartnerPhone(e.target.value)}
                   className="flex-1 rounded-lg border border-border px-3 py-2 text-sm"
                 />
                 <button
@@ -225,7 +256,28 @@ export default function OperationsBatchDetailPage() {
 
         {batch.status === 'ARRIVED' ? (
           <section>
-            <h2 className="text-lg font-semibold">Verify pickup</h2>
+            <div className="flex items-center justify-between max-w-sm mb-2">
+              <h2 className="text-lg font-semibold">Verify pickup</h2>
+              <button
+                type="button"
+                onClick={() => setShowScanner((prev) => !prev)}
+                className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold hover:bg-muted/40"
+              >
+                {showScanner ? 'Close scanner' : 'Scan QR'}
+              </button>
+            </div>
+            {showScanner ? (
+              <div className="mb-3">
+                <QrPickupScanner
+                  onScan={(orderId, qrToken) => {
+                    setPickupOrderId(orderId)
+                    setPickupOtp('')
+                    setPickupQr(qrToken)
+                    setShowScanner(false)
+                  }}
+                />
+              </div>
+            ) : null}
             <form
               className="mt-3 flex flex-col gap-2 max-w-md"
               onSubmit={(event) => {
@@ -261,6 +313,11 @@ export default function OperationsBatchDetailPage() {
                     : pickupMutation.error.message}
                 </p>
               ) : null}
+              {pickupMutation.isSuccess ? (
+                <p className="text-sm font-medium text-emerald-700" role="status">
+                  Pickup verified! Order marked as collected.
+                </p>
+              ) : null}
               <button
                 type="submit"
                 disabled={pickupMutation.isPending}
@@ -272,6 +329,5 @@ export default function OperationsBatchDetailPage() {
           </section>
         ) : null}
       </div>
-    </WorkspaceShell>
   )
 }
