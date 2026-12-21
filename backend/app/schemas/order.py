@@ -29,6 +29,7 @@ class OrderItemRead(TimestampedRead):
     direct_tax_amount: Decimal
     rejected_at: datetime | None = None
     rejection_reason: str | None = None
+    refund_status: str | None = None
 
 
 class OrderRead(TimestampedRead):

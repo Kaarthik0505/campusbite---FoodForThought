@@ -13,6 +13,7 @@ from app.models.user import User
 from app.schemas.common import ErrorResponse
 from app.schemas.order import OrderCreateRequest, OrderRead
 from app.schemas.payment import (
+    OrderPaymentSummaryRead,
     OrderCancellationRead,
     PaymentActionRead,
     PaymentAttemptRead,
@@ -22,6 +23,8 @@ from app.schemas.pickup import PickupCredentialRead
 from app.services.order_service import OrderItemSelection, create_order
 from app.services.payment_service import (
     cancel_order,
+    get_order_payment_summary,
+    item_refund_statuses,
     initiate_payment,
     list_payment_attempts,
 )
@@ -106,7 +109,7 @@ def get_my_order(
     order_id: int = Path(gt=0),
     current_user: User = Depends(require_role(Role.STUDENT)),
     db: Session = Depends(get_db),
-) -> Order:
+) -> OrderRead:
     order = db.scalar(
         select(Order)
         .options(
@@ -118,7 +121,18 @@ def get_my_order(
     )
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    return order
+    order_read = OrderRead.model_validate(order)
+    refund_status_by_item = item_refund_statuses(db, [order.id])
+    return order_read.model_copy(
+        update={
+            "items": [
+                item.model_copy(
+                    update={"refund_status": refund_status_by_item.get(item.id)}
+                )
+                for item in order_read.items
+            ]
+        }
+    )
 
 
 @router.get(
@@ -191,6 +205,30 @@ def get_order_payment_history(
     db: Session = Depends(get_db),
 ) -> list[PaymentAttemptRead]:
     return list_payment_attempts(db, order_id=order_id, user_id=current_user.id)
+
+
+@router.get(
+    "/{order_id}/payments/summary",
+    response_model=OrderPaymentSummaryRead,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Order not found"},
+    },
+)
+def get_order_payment_summary_read(
+    order_id: int = Path(gt=0),
+    current_user: User = Depends(require_role(Role.STUDENT)),
+    db: Session = Depends(get_db),
+) -> OrderPaymentSummaryRead:
+    summary = get_order_payment_summary(
+        db, order_id=order_id, user_id=current_user.id
+    )
+    return OrderPaymentSummaryRead(
+        order_id=order_id,
+        original_payment_amount=summary.original_payment_amount,
+        successful_refund_total=summary.successful_refund_total,
+        net_paid_amount=summary.net_paid_amount,
+    )
 
 
 @router.post(

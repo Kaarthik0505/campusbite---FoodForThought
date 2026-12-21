@@ -105,7 +105,7 @@ export default function OperationsBatchDetailPage() {
   const batch: OperationsBatchDetail = batchQuery.data
   const hasAssignment = batch.assignment_id != null
   const canDispatch =
-    batch.status === 'READY' && hasAssignment && batch.assignment_status === 'ASSIGNED'
+    batch.status === 'ASSIGNED' && hasAssignment && batch.assignment_status === 'ASSIGNED'
   const canArrive = batch.status === 'DISPATCHED'
   const canMarkInTransit = batch.status === 'DISPATCHED' &&
     batch.assignment_status === 'PICKED_UP'

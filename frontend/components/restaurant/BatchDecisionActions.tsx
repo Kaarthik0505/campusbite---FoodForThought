@@ -24,6 +24,7 @@ export function BatchDecisionActions({ batch }: { batch: BatchDetail }) {
   })
 
   if (batch.status !== 'SUBMITTED') return null
+  if (batch.preparation_items.length === 0) return null
 
   return (
     <div className="rounded-2xl border border-border bg-card p-5">

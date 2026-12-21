@@ -26,7 +26,6 @@ from app.schemas.websocket import EventType
 from app.services.restaurant_batch_service import (
     accept_batch,
     get_batch_detail,
-    item_refund_statuses,
     list_batches,
     load_batch_orders,
     mark_preparing,
@@ -34,6 +33,7 @@ from app.services.restaurant_batch_service import (
     reject_items,
     restaurant_overview,
 )
+from app.services.payment_service import item_refund_statuses
 from app.websocket.events import (
     batch_event_payload,
     publish_batch_event,
@@ -104,6 +104,8 @@ def _detail_response(db: Session, batch: DeliveryBatch) -> BatchDetailRead:
                 status=order.status,
                 payment_status=order.payment_status,
                 items_subtotal=order.items_subtotal,
+                direct_item_tax_total=order.direct_item_tax_total,
+                shared_item_charge_amount=order.shared_item_charge_amount,
                 delivery_fee=order.delivery_fee,
                 platform_fee=order.platform_fee,
                 total_amount=order.total_amount,

@@ -88,6 +88,8 @@ class BatchOrderRead(BaseModel):
     status: OrderStatus
     payment_status: PaymentStatus
     items_subtotal: Decimal
+    direct_item_tax_total: Decimal
+    shared_item_charge_amount: Decimal
     delivery_fee: Decimal
     platform_fee: Decimal
     total_amount: Decimal

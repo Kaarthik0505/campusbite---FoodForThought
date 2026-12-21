@@ -22,6 +22,7 @@ from app.models.user import User
 from app.services.payment_service import (
     ItemRefundAction,
     RejectedItemsRefundRequest,
+    item_refund_statuses,
     refund_rejected_items,
 )
 
@@ -56,7 +57,18 @@ def restaurant_overview(db: Session, user: User) -> tuple[Restaurant, dict[str, 
         .group_by(DeliveryBatch.status)
     ).all()
     status_counts = {status.value: count for status, count in rows}
-    pending = sum(status_counts.get(status.value, 0) for status in QUEUE_ACTIONABLE_STATUSES)
+    pending = db.scalar(
+        select(func.count(func.distinct(DeliveryBatch.id)))
+        .join(Order, Order.batch_id == DeliveryBatch.id)
+        .join(OrderItem, OrderItem.order_id == Order.id)
+        .where(
+            DeliveryBatch.restaurant_id == restaurant.id,
+            DeliveryBatch.status.in_(QUEUE_ACTIONABLE_STATUSES),
+            Order.status != OrderStatus.CANCELLED,
+            Order.payment_status == PaymentStatus.PAID,
+            OrderItem.rejected_at.is_(None),
+        )
+    ) or 0
     return restaurant, status_counts, pending
 
 
@@ -146,32 +158,6 @@ def get_batch_detail(db: Session, user: User, batch_id: int) -> DeliveryBatch:
     return batch
 
 
-def item_refund_statuses(db: Session, order_ids: list[int]) -> dict[int, str]:
-    if not order_ids:
-        return {}
-    rows = db.execute(
-        select(RefundAttemptItem.order_item_id, PaymentAttempt.status)
-        .join(
-            PaymentAttempt,
-            PaymentAttempt.id == RefundAttemptItem.refund_attempt_id,
-        )
-        .where(
-            PaymentAttempt.order_id.in_(order_ids),
-            PaymentAttempt.attempt_type == PaymentAttemptType.REFUND,
-        )
-    ).all()
-    statuses: dict[int, str] = {}
-    for item_id, attempt_status in rows:
-        current = statuses.get(item_id)
-        if current == "REFUNDED":
-            continue
-        if attempt_status == PaymentAttemptStatus.SUCCEEDED:
-            statuses[item_id] = "REFUNDED"
-        elif attempt_status == PaymentAttemptStatus.FAILED:
-            statuses[item_id] = "FAILED"
-    return statuses
-
-
 def succeeded_refunded_item_ids(db: Session, order_id: int) -> set[int]:
     return set(
         db.scalars(
@@ -219,13 +205,22 @@ def _locked_batch(db: Session, user: User, batch_id: int) -> DeliveryBatch:
     return batch
 
 
-def _batch_orders(db: Session, batch: DeliveryBatch) -> list[Order]:
-    return list(
+def _fulfillable_batch_orders(db: Session, batch: DeliveryBatch) -> list[Order]:
+    orders = list(
         db.scalars(
             select(Order)
             .where(Order.batch_id == batch.id)
+            .options(selectinload(Order.items))
+            .order_by(Order.id)
             .with_for_update()
         )
+    )
+    return list(
+        order
+        for order in orders
+        if order.status != OrderStatus.CANCELLED
+        and order.payment_status == PaymentStatus.PAID
+        and any(item.rejected_at is None for item in order.items)
     )
 
 
@@ -235,6 +230,10 @@ def accept_batch(db: Session, user: User, batch_id: int) -> DeliveryBatch:
         if batch.status != BatchStatus.SUBMITTED:
             raise DomainError(
                 "Only submitted batches can be acknowledged", status_code=409
+            )
+        if not _fulfillable_batch_orders(db, batch):
+            raise DomainError(
+                "No fulfillable paid items remain in this batch", status_code=409
             )
         batch.status = BatchStatus.ACCEPTED
         db.commit()
@@ -253,14 +252,11 @@ def mark_preparing(db: Session, user: User, batch_id: int) -> DeliveryBatch:
                 "Batch can move to preparation only from the accepted state",
                 status_code=409,
             )
-        active_orders = [
-            order
-            for order in _batch_orders(db, batch)
-            if order.status != OrderStatus.CANCELLED
-            and order.payment_status == PaymentStatus.PAID
-        ]
+        active_orders = _fulfillable_batch_orders(db, batch)
         if not active_orders:
-            raise DomainError("No active paid orders remain in this batch", status_code=409)
+            raise DomainError(
+                "No fulfillable paid items remain in this batch", status_code=409
+            )
         for order in active_orders:
             if order.status == OrderStatus.CONFIRMED:
                 order.status = OrderStatus.PREPARING
@@ -281,14 +277,11 @@ def mark_ready(db: Session, user: User, batch_id: int) -> DeliveryBatch:
                 "Batch can be marked ready only from the preparing state",
                 status_code=409,
             )
-        active_orders = [
-            order
-            for order in _batch_orders(db, batch)
-            if order.status != OrderStatus.CANCELLED
-            and order.payment_status == PaymentStatus.PAID
-        ]
+        active_orders = _fulfillable_batch_orders(db, batch)
         if not active_orders:
-            raise DomainError("No active paid orders remain in this batch", status_code=409)
+            raise DomainError(
+                "No fulfillable paid items remain in this batch", status_code=409
+            )
         for order in active_orders:
             if order.status == OrderStatus.PREPARING:
                 order.status = OrderStatus.READY

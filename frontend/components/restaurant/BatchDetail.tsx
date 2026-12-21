@@ -13,10 +13,27 @@ function itemStatusLabel(item: BatchOrderItem): string | null {
   if (item.rejected_at == null) return null
   if (item.refund_status === 'REFUNDED') return 'Rejected · refunded'
   if (item.refund_status === 'FAILED') return 'Rejected · refund failed'
+  if (item.refund_status === 'PENDING') return 'Rejected · refund pending'
   return 'Rejected'
 }
 
+function hasMissingPerOrderFeeSnapshots(batch: BatchDetail): boolean {
+  return (
+    batch.orders.length > 0 &&
+    batch.orders.some(
+      (order) =>
+        order.direct_item_tax_total == null ||
+        order.shared_item_charge_amount == null ||
+        order.delivery_fee == null ||
+        order.platform_fee == null,
+    )
+  )
+}
+
 export function BatchDetail({ batch }: { batch: BatchDetail }) {
+  const showLegacyFeeWarning =
+    batch.total_delivery_charge == null && hasMissingPerOrderFeeSnapshots(batch)
+
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-border bg-card p-6">
@@ -34,10 +51,18 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
                 </>
               ) : null}
             </p>
-            {batch.total_delivery_charge == null ? (
+            {showLegacyFeeWarning ? (
               <p className="mt-1 text-xs text-muted">
-                Aggregated delivery charge is not available for this legacy batch; delivery fees
-                are recorded per order.
+                Legacy order snapshots are missing per-order fee or charge details. Individual
+                delivery fees cannot be verified from the batch total.
+              </p>
+            ) : null}
+            {batch.preparation_items.length === 0 ? (
+              <p
+                className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900"
+                role="status"
+              >
+                No fulfillable paid items remain. This batch cannot be acknowledged or advanced.
               </p>
             ) : null}
           </div>
@@ -56,10 +81,19 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
                 <li className="py-3" key={order.id}>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                     <span className="font-medium">Order #{order.id}</span>
-                    <span className="text-muted">
-                      {order.status} · {order.payment_status} ·{' '}
-                      {currency.format(Number(order.total_amount))}
-                    </span>
+                    <div className="text-right text-muted">
+                      <p>
+                        {order.status} · {order.payment_status} ·{' '}
+                        {currency.format(Number(order.total_amount))}
+                      </p>
+                      <p className="mt-1 text-xs">
+                        Items {currency.format(Number(order.items_subtotal))} · Item tax{' '}
+                        {currency.format(Number(order.direct_item_tax_total))} · Shared charge{' '}
+                        {currency.format(Number(order.shared_item_charge_amount))} · Delivery fee{' '}
+                        {currency.format(Number(order.delivery_fee))} · Platform fee{' '}
+                        {currency.format(Number(order.platform_fee))}
+                      </p>
+                    </div>
                   </div>
                   <ul className="mt-2 space-y-1 text-sm text-muted">
                     {order.items.map((item) => {

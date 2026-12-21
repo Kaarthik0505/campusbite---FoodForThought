@@ -31,7 +31,10 @@ export function PreparationStatusControl({ batch }: { batch: BatchDetail }) {
   const pending = prepareMutation.isPending || readyMutation.isPending
   const error = prepareMutation.error ?? readyMutation.error
 
-  if (batch.status !== 'ACCEPTED' && batch.status !== 'PREPARING') {
+  if (
+    (batch.status !== 'ACCEPTED' && batch.status !== 'PREPARING') ||
+    batch.preparation_items.length === 0
+  ) {
     return null
   }
 
