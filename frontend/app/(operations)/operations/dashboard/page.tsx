@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { useAuthStore } from '@/store/useAuthStore'
 import { LoadingState } from '@/components/common/LoadingState'
@@ -20,11 +21,10 @@ export default function OperationsDashboardPage() {
     enabled: Boolean(accessToken),
   })
 
-  const error = query.error
   const errorMessage =
-    error instanceof ApiError && typeof error.detail === 'string'
-      ? error.detail
-      : error
+    query.error instanceof ApiError && typeof query.error.detail === 'string'
+      ? query.error.detail
+      : query.error
         ? 'Unable to load operations overview.'
         : null
 
@@ -37,48 +37,51 @@ export default function OperationsDashboardPage() {
   return (
     <WorkspaceShell role={user?.role as Role}>
       <div className="space-y-6">
-        <div>
-          <p className="text-sm font-medium text-primary">Operations workspace</p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">Operations dashboard</h1>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            Monitor batches, delivery assignments, and pickups across all campuses.
-          </p>
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium text-primary">Operations workspace</p>
+            <h1 className="mt-1 text-3xl font-bold tracking-tight">Operations dashboard</h1>
+            <p className="mt-2 text-sm leading-6 text-muted">
+              Monitor batches, delivery assignments, and pickups across all campuses.
+            </p>
+          </div>
+          <Link
+            className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-background"
+            href="/operations/batches"
+          >
+            View batch queue
+          </Link>
         </div>
 
         <section>
           <h2 className="text-lg font-semibold">Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-xs font-semibold text-muted uppercase">Campuses</p>
-              <p className="mt-1 text-2xl font-bold">{overview.campus_count}</p>
-            </div>
-            <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-xs font-semibold text-muted uppercase">Batches</p>
-              <p className="mt-1 text-2xl font-bold">{overview.batch_count}</p>
-            </div>
-            <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-xs font-semibold text-muted uppercase">Assignments</p>
-              <p className="mt-1 text-2xl font-bold">{overview.assignment_count}</p>
-            </div>
-            <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-xs font-semibold text-muted uppercase">Orders</p>
-              <p className="mt-1 text-2xl font-bold">{overview.order_count}</p>
-            </div>
+            {[
+              ['Campuses', overview.campus_count],
+              ['Batches', overview.batch_count],
+              ['Assignments', overview.assignment_count],
+              ['Orders', overview.order_count],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="rounded-xl border border-border bg-card p-4">
+                <p className="text-xs font-semibold text-muted uppercase">{label}</p>
+                <p className="mt-1 text-2xl font-bold">{value}</p>
+              </div>
+            ))}
           </div>
         </section>
 
         <section>
           <h2 className="text-lg font-semibold">Batch statuses</h2>
-          {Object.entries(overview.batch_status_counts).length === 0 ? (
-            <EmptyState
-              title="No batches"
-              description="There are no delivery batches in the system yet."
-            />
+          {Object.keys(overview.batch_status_counts).length === 0 ? (
+            <EmptyState title="No batches" description="There are no delivery batches in the system yet." />
           ) : (
             <ul className="space-y-2">
-              {Object.entries(overview.batch_status_counts as Record<string, number>).map(([status, count]) => (
-                <li key={status} className="flex items-center justify-between p-2 rounded-lg border border-border bg-background">
-                  <span className="text-sm">{status}</span>
+              {Object.entries(overview.batch_status_counts).map(([batchStatus, count]) => (
+                <li
+                  key={batchStatus}
+                  className="flex items-center justify-between rounded-lg border border-border bg-background p-2"
+                >
+                  <span className="text-sm">{batchStatus}</span>
                   <span className="text-sm font-medium">{count}</span>
                 </li>
               ))}

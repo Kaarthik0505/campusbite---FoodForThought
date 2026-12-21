@@ -93,8 +93,8 @@ payment history, and order cancellation/refund routes. Finalization, reward, tra
 routes remain **NOT IMPLEMENTED**. Failed/refunded/cancelled orders are excluded from Batch 3C;
 restaurant and operations consumers must rely on the committed batch membership, not payment
 history or slot-wide queries. The finalization workflow exists, but no student-facing finalization
-endpoint is defined; restaurant APIs are implemented (see below), while operations and pickup
-credential routes remain unimplemented.
+endpoint is defined. Restaurant and operations APIs are implemented (see below); the separate
+owner-only pickup credential retrieval route remains unimplemented.
 
 ## Restaurant APIs - Member 2
 
@@ -124,20 +124,21 @@ requires the `OPERATIONS` role; operations is a global scope, so filters are nev
 | Endpoint | Role | Request -> response | Notes |
 |---|---|---|---|
 | `GET /api/v1/operations/overview` | Operations | None -> counts by batch, assignment, and order status plus campus/batch/assignment/order totals | Metrics are backed by tables; status counts use persisted enum values |
-| `GET /api/v1/operations/batches` | Operations | `status`, `page`, `page_size` -> paginated `OperationsBatchRead` summaries | Returns persisted batches for all campuses; `total_delivery_charge` is not authoritative for new batches and may be `null` |
-| `GET /api/v1/operations/batches/{batch_id}` | Operations | None -> batch fields, assignment summary, pickup-point context | Existing rows only; 404 for an unknown batch; no secrets exposed |
-| `POST /api/v1/operations/batches/{batch_id}/assignment` | Operations | `partner_name`, `partner_phone` -> `DeliveryAssignmentRead` | Simulated only; one assignment per batch; requires a `READY` batch and moves it to `ASSIGNED`; re-posting updates the existing partner |
-| `PATCH /api/v1/operations/batches/{batch_id}/assignment/status` | Operations | `{status}` -> updated `DeliveryAssignmentRead` | Only valid transitions are allowed: `ASSIGNED` -> `PICKED_UP` -> `IN_TRANSIT` -> `ARRIVED` -> `COMPLETED`; invalid transitions return 409 |
-| `POST /api/v1/operations/batches/{batch_id}/dispatch` | Operations | No body -> updated assignment, batch and order states | Requires an `ASSIGNED` batch; transactionally moves the batch to `DISPATCHED`, the assignment to `IN_TRANSIT`, and member orders to `DISPATCHED` |
-| `POST /api/v1/operations/batches/{batch_id}/arrival` | Operations | No body -> updated assignment, batch and order states | Requires a `DISPATCHED` batch; moves the batch to `ARRIVED`, the assignment to `ARRIVED`, member orders to `ARRIVED`, and creates the pickup credential for each member order |
-| `POST /api/v1/operations/orders/{order_id}/pickup/verify` | Operations | Body with exactly one OTP or QR credential, no order id in the body -> `PickupRecordRead` collection result | The order id comes from the path; the existing `verify_pickup` service verifies the exact order after arrival and marks it `COLLECTED`; the order id is not duplicated in the body |
+| `GET /api/v1/operations/batches` | Operations | Optional `status`, `page`, `page_size` -> array of `OperationsBatchRead` summaries | Page size is 1–100 (default 20); response has no total-count envelope |
+| `GET /api/v1/operations/batches/{batch_id}` | Operations | None -> batch detail, assignment details, and pickup-point context | 404 for an unknown batch; partner contact details are available to the operations role |
+| `POST /api/v1/operations/batches/{batch_id}/assignment` | Operations | `partner_name`, `partner_phone` -> `DeliveryAssignmentRead` | Simulated only; requires `READY`; creates or updates the batch's single assignment |
+| `PATCH /api/v1/operations/batches/{batch_id}/assignment/status` | Operations | `{status: "IN_TRANSIT"}` -> `DeliveryAssignmentRead` | The request accepts only `IN_TRANSIT`; transition conflicts return 409 |
+| `POST /api/v1/operations/batches/{batch_id}/dispatch` | Operations | No body -> `OperationsBatchDetailRead` | Requires an `ASSIGNED` batch; sets assignment to `PICKED_UP`, batch to `DISPATCHED`, and member orders to `DISPATCHED` |
+| `POST /api/v1/operations/batches/{batch_id}/arrival` | Operations | No body -> `OperationsBatchDetailRead` | Requires a `DISPATCHED` batch and picked-up/in-transit assignment; sets batch/assignment and member orders to arrived and creates pickup records |
+| `POST /api/v1/operations/orders/{order_id}/pickup/verify` | Operations | Exactly one OTP or QR credential -> `PickupRecordRead` | Verifies the path's exact order after arrival and marks it collected; invalid credentials return 403 |
 
-The pickup verification action both verifies and marks collection complete in the existing
-`verify_pickup` service. `READY` is a restaurant state, not campus arrival; assignment/dispatch
-must follow readiness, and pickup verification follows `ARRIVED`. Do not create a second completion
-endpoint unless the team identifies a separate legitimate workflow. Operations events
-(`delivery.assigned`, `delivery.dispatched`, `delivery.arrived`, `pickup.completed`) are published
-after the state transaction commits to the batch, restaurant, campus, and operations rooms.
+The pickup verification action verifies the credential, marks the order collected, and, when all
+permanent members are collected, completes the batch and assignment in the same transaction. `READY`
+is a restaurant state, not campus arrival. Delivery/batch events are published after commit to
+batch, restaurant, campus, and operations rooms; pickup availability is private to the order owner
+and contains no credential. Missing/invalid authentication returns 401,
+a non-operations role or invalid pickup credential returns 403, missing resources return 404,
+invalid lifecycle actions return 409, and invalid requests return 422.
 
 ## Shared HTTP behavior
 

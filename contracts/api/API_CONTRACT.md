@@ -149,24 +149,26 @@ events published after commit: `restaurant.batch_accepted`, `restaurant.preparat
 ### Member 3 — operations dashboard
 
 Implemented under `/operations`. All routes require the `OPERATIONS` role. Operations is a global
-scope, so filters are never access controls, and every batch query reads permanent
+scope, so filters are never access controls. Order propagation and completion use permanent
 `orders.batch_id` membership rather than slot-wide orders.
 
 | Method and path | Role | Behavior |
 |---|---|---|
-| `GET /operations/overview` | Operations | Counts by batch, assignment, and order status plus campus, batch, assignment, and order totals |
-| `GET /operations/batches` | Operations | Paginated batch summaries (`status` filter, `page`, `page_size` 1–100); `total_delivery_charge` is not authoritative for new batches and may be `null` |
-| `GET /operations/batches/{batch_id}` | Operations | Batch fields, assignment summary, and pickup-point context; 404 for an unknown batch |
-| `POST /operations/batches/{batch_id}/assignment` | Operations | `partner_name`/`partner_phone` -> assignment; requires a `READY` batch and moves it to `ASSIGNED`; re-posting updates the existing partner |
-| `PATCH /operations/batches/{batch_id}/assignment/status` | Operations | `{status}` -> updated assignment; only `ASSIGNED` -> `PICKED_UP` -> `IN_TRANSIT` -> `ARRIVED` -> `COMPLETED` are allowed, else 409 |
-| `POST /operations/batches/{batch_id}/dispatch` | Operations | No body; requires an `ASSIGNED` batch; transactionally moves the batch to `DISPATCHED`, the assignment to `IN_TRANSIT`, and member orders to `DISPATCHED` |
-| `POST /operations/batches/{batch_id}/arrival` | Operations | No body; requires a `DISPATCHED` batch; moves the batch to `ARRIVED`, the assignment to `ARRIVED`, member orders to `ARRIVED`, and creates each member order's pickup credential |
-| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Body with exactly one OTP or QR credential -> collection result; the order id comes from the path, and verification requires an `ARRIVED` order and batch |
+| `GET /operations/overview` | Operations | Global persisted totals and status counts for campuses, batches, assignments, and orders |
+| `GET /operations/batches` | Operations | Optional `status`, `page` (default 1), and `page_size` (default 20, max 100) -> an array of batch summaries; no total-count envelope |
+| `GET /operations/batches/{batch_id}` | Operations | Batch fields, assignment details (including partner contact), and pickup-point context; 404 for an unknown batch |
+| `POST /operations/batches/{batch_id}/assignment` | Operations | `{partner_name, partner_phone}` -> assignment; requires a `READY` batch, creates or updates its single simulated assignment, and returns 201 |
+| `PATCH /operations/batches/{batch_id}/assignment/status` | Operations | `{status: "IN_TRANSIT"}` -> updated assignment; requires dispatch/pickup first; invalid lifecycle transitions return 409 |
+| `POST /operations/batches/{batch_id}/dispatch` | Operations | No body -> batch detail; requires an `ASSIGNED` batch, moves it to `DISPATCHED`, assignment to `PICKED_UP`, and member orders to `DISPATCHED` |
+| `POST /operations/batches/{batch_id}/arrival` | Operations | No body -> batch detail; requires a `DISPATCHED` batch, moves it and its assignment to `ARRIVED`, advances member orders, and creates pickup records |
+| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Exactly one `otp_code` or `qr_token` -> pickup record; order ID is in the path; verifies and collects that order after arrival; completes the batch in the same transaction when every member is collected; invalid credentials return 403 |
 
 Notes: `READY` is a restaurant state, not campus arrival; assignment and dispatch follow readiness,
-and pickup verification follows `ARRIVED`. Operations events (`delivery.assigned`,
-`delivery.dispatched`, `delivery.arrived`, `pickup.completed`) are published after the state
-transaction commits to the batch, restaurant, campus, and operations rooms.
+and pickup verification follows `ARRIVED`. After state commits, delivery and batch events are sent
+to the batch, restaurant, campus, and operations rooms. `pickup.available` is sent privately to the
+order owner without a credential; `pickup.completed` is sent to the order room. Missing/invalid
+authentication returns 401, a non-operations role or invalid pickup credential returns 403, missing
+resources return 404, lifecycle conflicts return 409, and invalid requests return 422.
 
 ## Shared HTTP behavior to retain
 
