@@ -631,7 +631,28 @@ def test_postgres_concurrent_pickup_verification_allows_one_winner(db: Session) 
         pytest.skip("Concurrent row locking semantics require PostgreSQL")
 
     slot, first_student, _ = create_slot_with_users(db)
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=slot.campus_id,
+        restaurant_id=slot.restaurant_id,
+        status=BatchStatus.ARRIVED,
+        total_delivery_charge=Decimal("10.00"),
+        finalized_at=datetime.now(timezone.utc),
+    )
+    db.add(batch)
+    db.flush()
+    assignment = DeliveryAssignment(
+        batch_id=batch.id,
+        partner_name="Campus Driver",
+        partner_phone="+10000000000",
+        status=AssignmentStatus.ARRIVED,
+        assigned_at=datetime.now(timezone.utc),
+        dispatched_at=datetime.now(timezone.utc),
+        arrived_at=datetime.now(timezone.utc),
+    )
+    db.add(assignment)
     order = Order(
+        batch_id=batch.id,
         slot_id=slot.id,
         user_id=first_student.id,
         campus_id=slot.campus_id,
@@ -651,15 +672,7 @@ def test_postgres_concurrent_pickup_verification_allows_one_winner(db: Session) 
         qr_token="qr-concurrent",
         is_collected=False,
     )
-    batch = DeliveryBatch(
-        slot_id=slot.id,
-        campus_id=slot.campus_id,
-        restaurant_id=slot.restaurant_id,
-        status=BatchStatus.ARRIVED,
-        total_delivery_charge=Decimal("10.00"),
-        finalized_at=datetime.now(timezone.utc),
-    )
-    db.add_all([record, batch])
+    db.add(record)
     db.commit()
 
     session_factory = sessionmaker(bind=db.get_bind())

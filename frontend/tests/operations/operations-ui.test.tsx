@@ -60,6 +60,7 @@ vi.mock('@/services/api/operations', async (importOriginal) => {
       listBatches: vi.fn(),
       getBatch: vi.fn(),
       createAssignment: vi.fn(),
+      dispatch: vi.fn(),
       updateAssignmentStatus: vi.fn(),
       verifyPickup: vi.fn(),
     },
@@ -110,6 +111,7 @@ describe('operations UI', () => {
     vi.mocked(operationsApi.listBatches).mockReset()
     vi.mocked(operationsApi.getBatch).mockReset()
     vi.mocked(operationsApi.createAssignment).mockReset()
+    vi.mocked(operationsApi.dispatch).mockReset()
     vi.mocked(operationsApi.updateAssignmentStatus).mockReset()
     vi.mocked(operationsApi.verifyPickup).mockReset()
   })
@@ -179,6 +181,22 @@ describe('operations UI', () => {
       7,
       { partner_name: 'Campus Driver', partner_phone: 'bad-phone' },
     )
+  })
+
+  it('offers dispatch after a ready batch has been assigned', async () => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue(
+      makeBatchDetail('ASSIGNED', 'ASSIGNED', true),
+    )
+    vi.mocked(operationsApi.dispatch).mockResolvedValue(
+      makeBatchDetail('DISPATCHED', 'PICKED_UP', true),
+    )
+
+    renderWithClient(<OperationsBatchDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Dispatch' }))
+
+    await waitFor(() => {
+      expect(operationsApi.dispatch).toHaveBeenCalledWith('test-token', 7)
+    })
   })
 
   it('offers the in-transit action only after pickup and submits that transition', async () => {
