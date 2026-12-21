@@ -1,5 +1,6 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
@@ -13,13 +14,17 @@ from app.models.campus import Campus
 from app.models.enums import (
     BatchStatus,
     OrderStatus,
+    PaymentAttemptStatus,
+    PaymentAttemptType,
     PaymentStatus,
     Role,
+    SlotStatus,
 )
 from app.models.order import Order
+from app.models.payment import PaymentAttempt
 from app.models.pickup import PickupRecord
 from app.models.restaurant import MenuItem, Restaurant
-from app.models.slot import Slot
+from app.models.slot import Slot, SlotEventOutbox
 from app.models.user import User
 from app.services.batch_service import finalize_batch
 from app.services.order_service import create_order
@@ -94,7 +99,7 @@ def create_test_slot(
         restaurant_id=restaurant.id,
         creator_id=creator.id,
         duration_minutes=duration_minutes,
-        starts_at=starts_at or datetime.now(timezone.utc) + timedelta(minutes=5),
+        starts_at=starts_at or datetime.now(UTC) + timedelta(minutes=5),
     )
 
 
@@ -120,6 +125,21 @@ def add_order(
         total_amount=Decimal("20.00"),
     )
     db.add(order)
+    db.flush()
+    if payment_status in (PaymentStatus.PAID, PaymentStatus.REFUNDED):
+        completed_at = datetime.now(UTC)
+        db.add(
+            PaymentAttempt(
+                order_id=order.id,
+                attempt_type=PaymentAttemptType.PAYMENT,
+                amount=order.total_amount,
+                status=PaymentAttemptStatus.SUCCEEDED,
+                idempotency_key=uuid4(),
+                request_fingerprint="0" * 64,
+                simulation_reference=f"sim_{uuid4().hex}",
+                completed_at=completed_at,
+            )
+        )
     db.commit()
     return order
 
@@ -170,7 +190,7 @@ def test_expired_slot_rejects_new_participants(db: Session) -> None:
         restaurant_a,
         student_a,
         duration_minutes=30,
-        starts_at=datetime.now(timezone.utc) - timedelta(minutes=31),
+        starts_at=datetime.now(UTC) - timedelta(minutes=31),
     )
 
     with pytest.raises(DomainError, match="expired"):
@@ -210,7 +230,7 @@ def test_order_creation_keeps_items_individual_and_requires_active_slot(db: Sess
     assert order.items[0].menu_item_name == "Rice bowl"
 
 
-def test_legacy_batch_finalizer_does_not_reallocate_order_delivery_fees(db: Session) -> None:
+def test_finalizer_preserves_per_order_fees_and_submits_batch(db: Session) -> None:
     campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
     slot = create_test_slot(db, campus_a, restaurant_a, student_a)
     paid_order = add_order(db, slot, student_a, restaurant_a.id)
@@ -223,14 +243,106 @@ def test_legacy_batch_finalizer_does_not_reallocate_order_delivery_fees(db: Sess
         payment_status=PaymentStatus.PENDING,
     )
 
-    batch = finalize_batch(db, slot_id=slot.id, total_delivery_charge=Decimal("12.00"))
+    batch = finalize_batch(
+        db,
+        slot_id=slot.id,
+        now=slot.expires_at + timedelta(seconds=1),
+    )
 
     db.refresh(paid_order)
     db.refresh(unpaid_order)
-    assert batch.status == BatchStatus.CREATED
+    assert batch is not None
+    assert batch.status == BatchStatus.SUBMITTED
+    assert batch.total_delivery_charge is None
+    assert batch.finalized_at is not None
+    assert paid_order.batch_id == batch.id
+    assert unpaid_order.batch_id is None
     assert paid_order.delivery_fee == Decimal("0.00")
     assert unpaid_order.delivery_fee == Decimal("0.00")
     assert unpaid_order.status == OrderStatus.PENDING_PAYMENT
+
+
+@pytest.mark.parametrize(
+    "attempt_status",
+    [None, PaymentAttemptStatus.FAILED],
+)
+def test_finalizer_requires_a_successful_persisted_payment_attempt(
+    db: Session,
+    attempt_status: PaymentAttemptStatus | None,
+) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    order = Order(
+        slot_id=slot.id,
+        user_id=student_a.id,
+        restaurant_id=restaurant_a.id,
+        campus_id=campus_a.id,
+        status=OrderStatus.CONFIRMED,
+        payment_status=PaymentStatus.PAID,
+        items_subtotal=Decimal("20.00"),
+        delivery_fee=Decimal("0.00"),
+        platform_fee=Decimal("0.00"),
+        total_amount=Decimal("20.00"),
+    )
+    db.add(order)
+    db.flush()
+    if attempt_status is not None:
+        db.add(
+            PaymentAttempt(
+                order_id=order.id,
+                attempt_type=PaymentAttemptType.PAYMENT,
+                amount=order.total_amount,
+                status=attempt_status,
+                idempotency_key=uuid4(),
+                request_fingerprint="0" * 64,
+                simulation_reference=f"sim_{uuid4().hex}",
+                completed_at=datetime.now(UTC),
+            )
+        )
+    db.commit()
+
+    batch = finalize_batch(
+        db,
+        slot_id=slot.id,
+        now=slot.expires_at + timedelta(seconds=1),
+    )
+
+    db.refresh(order)
+    assert batch is None
+    assert order.batch_id is None
+    assert db.get(Slot, slot.id).status == SlotStatus.EXPIRED
+    assert db.scalar(select(DeliveryBatch.id).where(DeliveryBatch.slot_id == slot.id)) is None
+
+
+def test_finalization_rolls_back_membership_and_events_if_event_queue_fails(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    campus_a, _, restaurant_a, _, student_a, _ = create_domain_entities(db)
+    slot = create_test_slot(db, campus_a, restaurant_a, student_a)
+    order = add_order(db, slot, student_a, restaurant_a.id)
+
+    def fail_batch_event(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("simulated outbox failure")
+
+    monkeypatch.setattr(
+        "app.services.batch_service._queue_batch_created_event",
+        fail_batch_event,
+    )
+    with pytest.raises(RuntimeError, match="simulated outbox failure"):
+        finalize_batch(
+            db,
+            slot_id=slot.id,
+            now=slot.expires_at + timedelta(seconds=1),
+        )
+
+    db.expire_all()
+    assert db.get(Slot, slot.id).status == SlotStatus.OPEN
+    assert db.get(Order, order.id).batch_id is None
+    assert db.scalar(select(DeliveryBatch.id).where(DeliveryBatch.slot_id == slot.id)) is None
+    assert db.scalar(
+        select(SlotEventOutbox.id).where(SlotEventOutbox.slot_id == slot.id)
+    ) is None
 
 
 def test_multiple_orders_are_allowed_for_same_participant_and_slot(db: Session) -> None:
@@ -293,7 +405,12 @@ def test_batch_finalization_locks_membership(db: Session) -> None:
     campus_a, _, restaurant_a, _, student_a, student_b = create_domain_entities(db)
     slot = create_test_slot(db, campus_a, restaurant_a, student_a)
     add_order(db, slot, student_a, restaurant_a.id)
-    finalize_batch(db, slot_id=slot.id, total_delivery_charge=Decimal("10.00"))
+    batch = finalize_batch(
+        db,
+        slot_id=slot.id,
+        now=slot.expires_at + timedelta(seconds=1),
+    )
+    assert batch is not None
 
     with pytest.raises(DomainError, match="not open"):
         join_slot(db, slot_id=slot.id, user_id=student_b.id)
@@ -347,6 +464,19 @@ def test_pickup_credential_cannot_be_used_for_another_order(db: Session) -> None
     second_order = add_order(
         db, slot, student_b, restaurant_a.id, status=OrderStatus.ARRIVED
     )
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=campus_a.id,
+        restaurant_id=restaurant_a.id,
+        status=BatchStatus.CREATED,
+        total_delivery_charge=Decimal("50.00"),
+        finalized_at=datetime.now(UTC),
+    )
+    db.add(batch)
+    db.flush()
+    first_order.batch_id = batch.id
+    second_order.batch_id = batch.id
+    batch.status = BatchStatus.ARRIVED
     db.add_all(
         [
             PickupRecord(
@@ -362,16 +492,6 @@ def test_pickup_credential_cannot_be_used_for_another_order(db: Session) -> None
                 is_collected=False,
             ),
         ]
-    )
-    db.add(
-        DeliveryBatch(
-            slot_id=slot.id,
-            campus_id=campus_a.id,
-            restaurant_id=restaurant_a.id,
-            status=BatchStatus.ARRIVED,
-            total_delivery_charge=Decimal("50.00"),
-            finalized_at=datetime.now(timezone.utc),
-        )
     )
     db.commit()
 

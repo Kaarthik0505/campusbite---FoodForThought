@@ -243,6 +243,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{order_id}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Order Payment History */
+        get: operations["get_order_payment_history_api_v1_orders__order_id__payments_get"];
+        put?: never;
+        /** Initiate Order Payment */
+        post: operations["initiate_order_payment_api_v1_orders__order_id__payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{order_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Student Order */
+        post: operations["cancel_student_order_api_v1_orders__order_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/health": {
         parameters: {
             query?: never;
@@ -267,8 +302,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+<<<<<<< HEAD
         /** Operations Overview */
         get: operations["operations_overview_api_v1_operations_overview_get"];
+=======
+        /** Overview */
+        get: operations["overview_api_v1_operations_overview_get"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         put?: never;
         post?: never;
         delete?: never;
@@ -284,8 +324,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+<<<<<<< HEAD
         /** Operations Batches */
         get: operations["operations_batches_api_v1_operations_batches_get"];
+=======
+        /** List Batches */
+        get: operations["list_batches_api_v1_operations_batches_get"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         put?: never;
         post?: never;
         delete?: never;
@@ -301,8 +346,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+<<<<<<< HEAD
         /** Operations Batch Detail */
         get: operations["operations_batch_detail_api_v1_operations_batches__batch_id__get"];
+=======
+        /** Batch Detail */
+        get: operations["batch_detail_api_v1_operations_batches__batch_id__get"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         put?: never;
         post?: never;
         delete?: never;
@@ -320,6 +370,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+<<<<<<< HEAD
         /** Operations Assign Batch */
         post: operations["operations_assign_batch_api_v1_operations_batches__batch_id__assignment_post"];
         delete?: never;
@@ -339,6 +390,10 @@ export interface paths {
         put?: never;
         /** Operations Dispatch Batch */
         post: operations["operations_dispatch_batch_api_v1_operations_batches__batch_id__dispatch_post"];
+=======
+        /** Create Assignment */
+        post: operations["create_assignment_api_v1_operations_batches__batch_id__assignment_post"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         delete?: never;
         options?: never;
         head?: never;
@@ -358,8 +413,30 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+<<<<<<< HEAD
         /** Operations Update Assignment Status */
         patch: operations["operations_update_assignment_status_api_v1_operations_batches__batch_id__assignment_status_patch"];
+=======
+        /** Update Assignment Status Endpoint */
+        patch: operations["update_assignment_status_endpoint_api_v1_operations_batches__batch_id__assignment_status_patch"];
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dispatch */
+        post: operations["dispatch_api_v1_operations_batches__batch_id__dispatch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         trace?: never;
     };
     "/api/v1/operations/batches/{batch_id}/arrival": {
@@ -371,8 +448,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
+<<<<<<< HEAD
         /** Operations Arrive Batch */
         post: operations["operations_arrive_batch_api_v1_operations_batches__batch_id__arrival_post"];
+=======
+        /** Arrival */
+        post: operations["arrival_api_v1_operations_batches__batch_id__arrival_post"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         delete?: never;
         options?: never;
         head?: never;
@@ -388,8 +470,115 @@ export interface paths {
         };
         get?: never;
         put?: never;
+<<<<<<< HEAD
         /** Operations Verify Pickup */
         post: operations["operations_verify_pickup_api_v1_operations_orders__order_id__pickup_verify_post"];
+=======
+        /** Verify Pickup Endpoint */
+        post: operations["verify_pickup_endpoint_api_v1_operations_orders__order_id__pickup_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_v1_restaurant_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Batch Queue */
+        get: operations["list_batch_queue_api_v1_restaurant_batches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch Detail */
+        get: operations["batch_detail_api_v1_restaurant_batches__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept */
+        post: operations["accept_api_v1_restaurant_batches__batch_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}/preparation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Preparation */
+        patch: operations["update_preparation_api_v1_restaurant_batches__batch_id__preparation_patch"];
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ready */
+        post: operations["ready_api_v1_restaurant_batches__batch_id__ready_post"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         delete?: never;
         options?: never;
         head?: never;
@@ -405,11 +594,144 @@ export interface components {
          * @enum {string}
          */
         AssignmentStatus: "UNASSIGNED" | "ASSIGNED" | "PICKED_UP" | "IN_TRANSIT" | "ARRIVED" | "COMPLETED";
+<<<<<<< HEAD
+=======
+        /** AssignmentStatusUpdate */
+        AssignmentStatusUpdate: {
+            status: components["schemas"]["AssignmentStatus"];
+        };
+        /** BatchDetailRead */
+        BatchDetailRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Slot Id */
+            slot_id: number;
+            /** Campus Id */
+            campus_id: number;
+            /** Restaurant Id */
+            restaurant_id: number;
+            status: components["schemas"]["BatchStatus"];
+            /** Total Delivery Charge */
+            total_delivery_charge: string | null;
+            /** Finalized At */
+            finalized_at: string | null;
+            slot: components["schemas"]["BatchSlotContextRead"];
+            /** Orders */
+            orders: components["schemas"]["BatchOrderRead"][];
+            /** Preparation Items */
+            preparation_items: components["schemas"]["PreparationItemRead"][];
+        };
+        /** BatchOrderItemRead */
+        BatchOrderItemRead: {
+            /** Menu Item Id */
+            menu_item_id: number;
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: number;
+            /** Unit Price */
+            unit_price: string;
+            /** Line Total */
+            line_total: string;
+        };
+        /** BatchOrderRead */
+        BatchOrderRead: {
+            /** Id */
+            id: number;
+            status: components["schemas"]["OrderStatus"];
+            payment_status: components["schemas"]["PaymentStatus"];
+            /** Items Subtotal */
+            items_subtotal: string;
+            /** Delivery Fee */
+            delivery_fee: string;
+            /** Platform Fee */
+            platform_fee: string;
+            /** Total Amount */
+            total_amount: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Items */
+            items: components["schemas"]["BatchOrderItemRead"][];
+        };
+        /** BatchQueueItem */
+        BatchQueueItem: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Slot Id */
+            slot_id: number;
+            /** Campus Id */
+            campus_id: number;
+            /** Restaurant Id */
+            restaurant_id: number;
+            status: components["schemas"]["BatchStatus"];
+            /** Total Delivery Charge */
+            total_delivery_charge: string | null;
+            /** Finalized At */
+            finalized_at: string | null;
+            /** Order Count */
+            order_count: number;
+            /** Item Count */
+            item_count: number;
+        };
+        /** BatchQueuePage */
+        BatchQueuePage: {
+            /** Items */
+            items: components["schemas"]["BatchQueueItem"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+        };
+        /** BatchSlotContextRead */
+        BatchSlotContextRead: {
+            /** Id */
+            id: number;
+            status: components["schemas"]["SlotStatus"];
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Duration Minutes */
+            duration_minutes: number;
+        };
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /**
          * BatchStatus
          * @enum {string}
          */
         BatchStatus: "CREATED" | "SUBMITTED" | "ACCEPTED" | "PREPARING" | "READY" | "ASSIGNED" | "DISPATCHED" | "ARRIVED" | "COMPLETED" | "CANCELLED";
+<<<<<<< HEAD
         /** DeliveryAssignmentProgressRequest */
         DeliveryAssignmentProgressRequest: {
             /**
@@ -417,6 +739,14 @@ export interface components {
              * @constant
              */
             status: "IN_TRANSIT";
+=======
+        /** DeliveryAssignmentCreate */
+        DeliveryAssignmentCreate: {
+            /** Partner Name */
+            partner_name: string;
+            /** Partner Phone */
+            partner_phone: string;
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         };
         /** DeliveryAssignmentRead */
         DeliveryAssignmentRead: {
@@ -446,6 +776,7 @@ export interface components {
             /** Arrived At */
             arrived_at: string | null;
         };
+<<<<<<< HEAD
         /** DeliveryAssignmentUpdate */
         DeliveryAssignmentUpdate: {
             /** Partner Name */
@@ -453,6 +784,8 @@ export interface components {
             /** Partner Phone */
             partner_phone: string;
         };
+=======
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /** ErrorResponse */
         ErrorResponse: {
             /** Detail */
@@ -485,6 +818,44 @@ export interface components {
             /** Is Available */
             is_available: boolean;
         };
+<<<<<<< HEAD
+=======
+        /** OperationsBatchDetailRead */
+        OperationsBatchDetailRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Slot Id */
+            slot_id: number;
+            /** Campus Id */
+            campus_id: number;
+            /** Restaurant Id */
+            restaurant_id: number;
+            status: components["schemas"]["BatchStatus"];
+            /** Total Delivery Charge */
+            total_delivery_charge: string | null;
+            /** Finalized At */
+            finalized_at: string | null;
+            /** Assignment Id */
+            assignment_id: number | null;
+            assignment_status: components["schemas"]["AssignmentStatus"] | null;
+            /** Partner Name */
+            partner_name: string | null;
+            /** Partner Phone */
+            partner_phone: string | null;
+            /** Pickup Point Name */
+            pickup_point_name: string | null;
+        };
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /** OperationsBatchRead */
         OperationsBatchRead: {
             /** Id */
@@ -507,6 +878,7 @@ export interface components {
             restaurant_id: number;
             status: components["schemas"]["BatchStatus"];
             /** Total Delivery Charge */
+<<<<<<< HEAD
             total_delivery_charge: string;
             /** Finalized At */
             finalized_at: string | null;
@@ -524,6 +896,46 @@ export interface components {
             arrived_batches: number;
             /** Completed Batches */
             completed_batches: number;
+=======
+            total_delivery_charge: string | null;
+            /** Finalized At */
+            finalized_at: string | null;
+        };
+        /** OperationsOverviewRead */
+        OperationsOverviewRead: {
+            /** Campus Count */
+            campus_count: number;
+            /** Batch Count */
+            batch_count: number;
+            /** Batch Status Counts */
+            batch_status_counts: {
+                [key: string]: number;
+            };
+            /** Assignment Count */
+            assignment_count: number;
+            /** Assignment Status Counts */
+            assignment_status_counts: {
+                [key: string]: number;
+            };
+            /** Order Count */
+            order_count: number;
+            /** Order Status Counts */
+            order_status_counts: {
+                [key: string]: number;
+            };
+        };
+        /** OperationsPickupVerifyRequest */
+        OperationsPickupVerifyRequest: {
+            /** Otp Code */
+            otp_code?: string | null;
+            /** Qr Token */
+            qr_token?: string | null;
+        };
+        /** OrderCancellationRead */
+        OrderCancellationRead: {
+            order: components["schemas"]["OrderRead"];
+            refund_attempt: components["schemas"]["PaymentAttemptRead"] | null;
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         };
         /** OrderCreateRequest */
         OrderCreateRequest: {
@@ -538,6 +950,8 @@ export interface components {
             menu_item_id: number;
             /** Quantity */
             quantity: number;
+            /** Special Instructions */
+            special_instructions?: string | null;
         };
         /** OrderItemRead */
         OrderItemRead: {
@@ -561,10 +975,14 @@ export interface components {
             menu_item_name: string;
             /** Quantity */
             quantity: number;
+            /** Special Instructions */
+            special_instructions: string | null;
             /** Unit Price */
             unit_price: string;
             /** Line Total */
             line_total: string;
+            /** Direct Tax Amount */
+            direct_tax_amount: string;
         };
         /** OrderRead */
         OrderRead: {
@@ -592,6 +1010,10 @@ export interface components {
             payment_status: components["schemas"]["PaymentStatus"];
             /** Items Subtotal */
             items_subtotal: string;
+            /** Direct Item Tax Total */
+            direct_item_tax_total: string;
+            /** Shared Item Charge Amount */
+            shared_item_charge_amount: string;
             /** Delivery Fee */
             delivery_fee: string;
             /** Platform Fee */
@@ -606,11 +1028,58 @@ export interface components {
          * @enum {string}
          */
         OrderStatus: "PENDING_PAYMENT" | "CONFIRMED" | "CANCELLED" | "PREPARING" | "READY" | "DISPATCHED" | "ARRIVED" | "COLLECTED";
+        /** PaymentActionRead */
+        PaymentActionRead: {
+            attempt: components["schemas"]["PaymentAttemptRead"];
+            order: components["schemas"]["OrderRead"];
+        };
+        /** PaymentAttemptRead */
+        PaymentAttemptRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Order Id */
+            order_id: number;
+            /** Original Payment Attempt Id */
+            original_payment_attempt_id: string | null;
+            attempt_type: components["schemas"]["PaymentAttemptType"];
+            /** Amount */
+            amount: string;
+            refund_kind: components["schemas"]["RefundKind"] | null;
+            status: components["schemas"]["PaymentAttemptStatus"];
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * PaymentAttemptStatus
+         * @enum {string}
+         */
+        PaymentAttemptStatus: "PENDING" | "SUCCEEDED" | "FAILED";
+        /**
+         * PaymentAttemptType
+         * @enum {string}
+         */
+        PaymentAttemptType: "PAYMENT" | "REFUND";
+        /** PaymentOperationRequest */
+        PaymentOperationRequest: Record<string, never>;
         /**
          * PaymentStatus
          * @enum {string}
          */
         PaymentStatus: "PENDING" | "PAID" | "REFUNDED";
+<<<<<<< HEAD
         /** PickupCredentialRequest */
         PickupCredentialRequest: {
             /** Otp Code */
@@ -618,6 +1087,8 @@ export interface components {
             /** Qr Token */
             qr_token?: string | null;
         };
+=======
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /** PickupRecordRead */
         PickupRecordRead: {
             /** Id */
@@ -639,6 +1110,37 @@ export interface components {
             /** Collected At */
             collected_at: string | null;
         };
+<<<<<<< HEAD
+=======
+        /** PreparationItemRead */
+        PreparationItemRead: {
+            /** Menu Item Id */
+            menu_item_id: number;
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: number;
+        };
+        /** PreparationUpdateRequest */
+        PreparationUpdateRequest: {
+            status: components["schemas"]["BatchStatus"];
+        };
+        /**
+         * RefundKind
+         * @enum {string}
+         */
+        RefundKind: "FULL" | "ITEM_PARTIAL";
+        /** RestaurantOverviewRead */
+        RestaurantOverviewRead: {
+            restaurant: components["schemas"]["RestaurantSummaryRead"];
+            /** Status Counts */
+            status_counts: {
+                [key: string]: number;
+            };
+            /** Pending Decisions */
+            pending_decisions: number;
+        };
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /** RestaurantRead */
         RestaurantRead: {
             /** Id */
@@ -661,6 +1163,21 @@ export interface components {
             description: string;
             /** Available Menu Item Count */
             available_menu_item_count: number;
+        };
+        /** RestaurantSummaryRead */
+        RestaurantSummaryRead: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Cuisine Type */
+            cuisine_type: string;
+            /** Campus Id */
+            campus_id: number;
+            /** Base Delivery Fee */
+            base_delivery_fee: string;
+            /** Is Active */
+            is_active: boolean;
         };
         /**
          * Role
@@ -1525,6 +2042,210 @@ export interface operations {
             };
         };
     };
+    get_order_payment_history_api_v1_orders__order_id__payments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAttemptRead"][];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Student role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    initiate_order_payment_api_v1_orders__order_id__payments_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PaymentOperationRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentActionRead"];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Student role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Order or slot is not eligible */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_student_order_api_v1_orders__order_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PaymentOperationRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderCancellationRead"];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Student role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Order or slot is not eligible */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     operations_health_api_v1_operations_health_get: {
         parameters: {
             query?: never;
@@ -1547,7 +2268,11 @@ export interface operations {
             };
         };
     };
+<<<<<<< HEAD
     operations_overview_api_v1_operations_overview_get: {
+=======
+    overview_api_v1_operations_overview_get: {
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -1562,15 +2287,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+<<<<<<< HEAD
                     "application/json": components["schemas"]["OperationsOverview"];
+=======
+                    "application/json": components["schemas"]["OperationsOverviewRead"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 };
             };
         };
     };
+<<<<<<< HEAD
     operations_batches_api_v1_operations_batches_get: {
         parameters: {
             query?: {
                 status?: components["schemas"]["BatchStatus"] | null;
+=======
+    list_batches_api_v1_operations_batches_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["BatchStatus"] | null;
+                page?: number;
+                page_size?: number;
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             };
             header?: never;
             path?: never;
@@ -1598,7 +2336,11 @@ export interface operations {
             };
         };
     };
+<<<<<<< HEAD
     operations_batch_detail_api_v1_operations_batches__batch_id__get: {
+=======
+    batch_detail_api_v1_operations_batches__batch_id__get: {
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -1615,7 +2357,11 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+<<<<<<< HEAD
                     "application/json": components["schemas"]["OperationsBatchRead"];
+=======
+                    "application/json": components["schemas"]["OperationsBatchDetailRead"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 };
             };
             /** @description Validation Error */
@@ -1629,7 +2375,11 @@ export interface operations {
             };
         };
     };
+<<<<<<< HEAD
     operations_assign_batch_api_v1_operations_batches__batch_id__assignment_post: {
+=======
+    create_assignment_api_v1_operations_batches__batch_id__assignment_post: {
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -1640,12 +2390,20 @@ export interface operations {
         };
         requestBody: {
             content: {
+<<<<<<< HEAD
                 "application/json": components["schemas"]["DeliveryAssignmentUpdate"];
+=======
+                "application/json": components["schemas"]["DeliveryAssignmentCreate"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             };
         };
         responses: {
             /** @description Successful Response */
+<<<<<<< HEAD
             200: {
+=======
+            201: {
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1664,6 +2422,7 @@ export interface operations {
             };
         };
     };
+<<<<<<< HEAD
     operations_dispatch_batch_api_v1_operations_batches__batch_id__dispatch_post: {
         parameters: {
             query?: never;
@@ -1696,6 +2455,9 @@ export interface operations {
         };
     };
     operations_update_assignment_status_api_v1_operations_batches__batch_id__assignment_status_patch: {
+=======
+    update_assignment_status_endpoint_api_v1_operations_batches__batch_id__assignment_status_patch: {
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -1706,7 +2468,11 @@ export interface operations {
         };
         requestBody: {
             content: {
+<<<<<<< HEAD
                 "application/json": components["schemas"]["DeliveryAssignmentProgressRequest"];
+=======
+                "application/json": components["schemas"]["AssignmentStatusUpdate"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             };
         };
         responses: {
@@ -1730,7 +2496,11 @@ export interface operations {
             };
         };
     };
+<<<<<<< HEAD
     operations_arrive_batch_api_v1_operations_batches__batch_id__arrival_post: {
+=======
+    dispatch_api_v1_operations_batches__batch_id__dispatch_post: {
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -1747,7 +2517,11 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+<<<<<<< HEAD
                     "application/json": components["schemas"]["DeliveryAssignmentRead"];
+=======
+                    "application/json": components["schemas"]["OperationsBatchDetailRead"];
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 };
             };
             /** @description Validation Error */
@@ -1761,7 +2535,42 @@ export interface operations {
             };
         };
     };
+<<<<<<< HEAD
     operations_verify_pickup_api_v1_operations_orders__order_id__pickup_verify_post: {
+=======
+    arrival_api_v1_operations_batches__batch_id__arrival_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsBatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_pickup_endpoint_api_v1_operations_orders__order_id__pickup_verify_post: {
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -1770,9 +2579,15 @@ export interface operations {
             };
             cookie?: never;
         };
+<<<<<<< HEAD
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PickupCredentialRequest"];
+=======
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OperationsPickupVerifyRequest"] | null;
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             };
         };
         responses: {
@@ -1796,4 +2611,188 @@ export interface operations {
             };
         };
     };
+<<<<<<< HEAD
+=======
+    overview_api_v1_restaurant_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestaurantOverviewRead"];
+                };
+            };
+        };
+    };
+    list_batch_queue_api_v1_restaurant_batches_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["BatchStatus"] | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchQueuePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_detail_api_v1_restaurant_batches__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_api_v1_restaurant_batches__batch_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_preparation_api_v1_restaurant_batches__batch_id__preparation_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreparationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ready_api_v1_restaurant_batches__batch_id__ready_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
 }

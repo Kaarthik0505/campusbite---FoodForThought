@@ -4,8 +4,11 @@ export type Role = components['schemas']['Role']
 export type LoginRequest = components['schemas']['LoginRequest']
 export type MenuItemRead = components['schemas']['MenuItemRead']
 export type OrderCreateRequest = components['schemas']['OrderCreateRequest']
+export type OrderCancellationRead = components['schemas']['OrderCancellationRead']
 export type OrderRead = components['schemas']['OrderRead']
 export type OrderStatus = components['schemas']['OrderStatus']
+export type PaymentActionRead = components['schemas']['PaymentActionRead']
+export type PaymentAttemptRead = components['schemas']['PaymentAttemptRead']
 export type RestaurantRead = components['schemas']['RestaurantRead']
 export type SlotCreateRequest = components['schemas']['SlotCreateRequest']
 export type SlotRead = components['schemas']['SlotRead']
@@ -14,6 +17,7 @@ export type UserRead = components['schemas']['UserRead']
 export type WebSocketTicketResponse = components['schemas']['WebSocketTicketResponse']
 export type HealthResponse = { status: string; database: string }
 
+<<<<<<< HEAD
 export type BatchStatus =
   | 'CREATED'
   | 'SUBMITTED'
@@ -62,3 +66,21 @@ export type DeliveryAssignmentRead = {
 export type OperationsBatchRead = DeliveryBatchRead & {
   assignment_status: DeliveryAssignmentRead['status'] | null
 }
+=======
+export type BatchStatus = components['schemas']['BatchStatus']
+export type PaymentStatus = components['schemas']['PaymentStatus']
+export type RestaurantSummary = components['schemas']['RestaurantSummaryRead']
+export type RestaurantOverview = components['schemas']['RestaurantOverviewRead']
+export type BatchQueueItem = components['schemas']['BatchQueueItem']
+export type BatchQueuePage = components['schemas']['BatchQueuePage']
+export type BatchDetail = components['schemas']['BatchDetailRead']
+export type BatchOrder = components['schemas']['BatchOrderRead']
+export type BatchOrderItem = components['schemas']['BatchOrderItemRead']
+export type PreparationItem = components['schemas']['PreparationItemRead']
+
+export type OperationsOverview = components['schemas']['OperationsOverviewRead']
+export type OperationsBatch = components['schemas']['OperationsBatchRead']
+export type OperationsBatchDetail = components['schemas']['OperationsBatchDetailRead']
+export type DeliveryAssignmentRead = components['schemas']['DeliveryAssignmentRead']
+export type PickupRecordRead = components['schemas']['PickupRecordRead']
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665

@@ -2,7 +2,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, or_, select, update
@@ -47,10 +47,10 @@ SessionFactory = Callable[[], Session]
 
 
 def _utc(value: datetime | None) -> datetime:
-    current = value or datetime.now(timezone.utc)
+    current = value or datetime.now(UTC)
     if current.tzinfo is None:
-        return current.replace(tzinfo=timezone.utc)
-    return current.astimezone(timezone.utc)
+        return current.replace(tzinfo=UTC)
+    return current.astimezone(UTC)
 
 
 def enqueue_due_slot_events(
@@ -67,6 +67,14 @@ def enqueue_due_slot_events(
 def _event_rooms(event: SlotEventOutbox) -> tuple[RoomKey, ...]:
     if event.target_user_id is not None:
         return (("user", str(event.target_user_id)),)
+    if event.event_type == EventType.BATCH_CREATED.value:
+        if event.batch_id is None:
+            raise ValueError("batch.created outbox event is missing its batch_id")
+        return (
+            ("batch", str(event.batch_id)),
+            ("restaurant", str(event.restaurant_id)),
+            ("campus", str(event.campus_id)),
+        )
     return (
         ("slot", str(event.slot_id)),
         ("campus", str(event.campus_id)),
@@ -112,12 +120,16 @@ def claim_pending_events(
     user_ids = [int(value) for scope, value in active_rooms if scope == "user"]
     campus_ids = [int(value) for scope, value in active_rooms if scope == "campus"]
     slot_ids = [int(value) for scope, value in active_rooms if scope == "slot"]
+    restaurant_ids = [int(value) for scope, value in active_rooms if scope == "restaurant"]
+    batch_ids = [int(value) for scope, value in active_rooms if scope == "batch"]
     active_targets = []
     if user_ids:
         active_targets.append(SlotEventOutbox.target_user_id.in_(user_ids))
     for column, entity_ids in (
         (SlotEventOutbox.campus_id, campus_ids),
         (SlotEventOutbox.slot_id, slot_ids),
+        (SlotEventOutbox.restaurant_id, restaurant_ids),
+        (SlotEventOutbox.batch_id, batch_ids),
     ):
         if entity_ids:
             active_targets.append(

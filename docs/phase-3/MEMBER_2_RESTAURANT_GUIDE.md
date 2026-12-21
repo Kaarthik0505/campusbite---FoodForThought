@@ -1,7 +1,16 @@
 # Member 2: restaurant dashboard guide
 
-Member 2 owns the restaurant-side batch queue and preparation workflow. All work described here is
-proposed Phase 3 work and is **NOT IMPLEMENTED** unless called out as existing.
+> **Status: implemented.** The restaurant overview, submitted-batch queue, batch detail,
+> acknowledgement, preparation, and ready flows described below are implemented and aligned with the
+> [Business Rules](BUSINESS_RULES.md): only `SUBMITTED` batches appear in the queue and can be
+> acknowledged; restaurants cannot reject finalized batches (no reject action exists); batch details
+> and preparation quantities come only from persisted `orders.batch_id` membership. Preparation is a
+> single `PREPARING` transition (no finer-grained model); restaurant events
+> (`restaurant.batch_accepted`, `restaurant.preparation_updated`, `batch.ready`, plus `batch.updated`)
+> are published to the `batch`, `restaurant`, and `campus` rooms after commit.
+
+Member 2 owns the restaurant-side batch queue and preparation workflow. The Batch 3C shared backend
+now provides submitted batches and immutable `orders.batch_id` membership.
 The [Business Rules](BUSINESS_RULES.md) are authoritative: a restaurant acknowledges valid submitted
 batches and cannot reject finalized batches.
 The [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) defines finalized member
@@ -15,9 +24,18 @@ queries, `batch.created`, and the `READY`-to-operations handoff.
   `OrderItem`, `MenuItem`, and their relationships exist.
 - `BatchStatus` includes `CREATED`, `SUBMITTED`, `ACCEPTED`, `PREPARING`, `READY`, `ASSIGNED`,
   `DISPATCHED`, `ARRIVED`, `COMPLETED`, and `CANCELLED`.
-- Batch 3A implements server-priced individual orders, but the development database migration is
-  pending. The existing finalizer does not persist permanent order membership; Member 2 must wait
-  for Batch 3C and query only `orders.batch_id` members.
+- Batch 3A implements server-priced individual orders, Batch 3B adds payment attempt history, and
+  Batch 3C persists finalized membership through nullable `orders.batch_id`. The repository
+  migration head is `h7b3c9d1e4f6`; the shared development database revision is not asserted here.
+  Member 2 must query only `orders.batch_id` members.
+- Batch 3B records individual simulated payment/refund attempts. Only non-cancelled orders with
+  `payment_status=PAID` are eligible for finalization; pending/failed attempts, refunded orders, and
+  cancelled orders are not. Member 2 does not initiate or modify payment attempts.
+- Payment/refund attempt history is append-only. Idempotency keys and fingerprints are managed by
+  Member 1's API; Member 2 must not read or modify keys, fingerprints, or attempt outcomes. A paid,
+  non-cancelled order is eligible only after its successful payment; refunded/cancelled orders are
+  excluded. New keys are globally unique; pre-existing scoped duplicate keys remain preserved for
+  Member 1's exact legacy replay and are not an operations concern.
 - No restaurant dashboard, batch API, acknowledgement API, menu management API, or preparation API
   exists. No restaurant rejection workflow is part of the business rules.
 
@@ -83,6 +101,43 @@ The restaurant may update only its own batch. Every transition should update the
 order states transactionally as specified by the agreed contract. `READY` means packed and ready for
 partner collection at the restaurant, and is the handoff point at which Member 3 may assign a
 delivery partner; it does not mean the delivery arrived at campus.
+
+### Item-level rejection and refund integration
+
+Restaurants may reject individual unavailable items with a mandatory persisted reason; whole-batch
+rejection remains prohibited. Member 2 owns rejection authorization/validation, reason and item
+status persistence, restaurant UI, and student notification integration. Member 1 owns all refund
+calculation and payment accounting. Do not write `PaymentAttempt` rows or change `Order.payment_status`
+directly.
+
+After acquiring the slot → order locks and staging the rejection status/reason in the same SQLAlchemy
+`Session`, call Member 1's internal
+`refund_rejected_items(db, *, request, simulator=None, now=None) -> ItemRefundAction`. Use
+`RejectedItemsRefundRequest` from `app.services.payment_service` with:
+
+- `order_id`, `original_payment_attempt_id`, and the authenticated `restaurant_user_id`.
+- `rejected_item_ids`: exactly the item IDs in this rejection operation; keep this tuple unchanged
+  for retries of that operation.
+- `all_rejected_item_ids`: every item currently rejected in this order, including this operation's
+  items, read from persisted rejection state in the same transaction.
+- A new globally unique `idempotency_key` UUID for each operation/retry.
+
+The service commits the staged rejection and reason atomically with the refund attempt and immutable
+item allocations. If the simulated refund fails, the item rejection and append-only `FAILED` refund
+attempt are still committed; the order remains active/`PAID`, and retry with a new key. A successful
+partial refund keeps delivery/platform fees unchanged and leaves other items active. If all items are
+rejected, the service refunds the remaining original payment balance (including fees) and only on
+success sets the order `CANCELLED` / `REFUNDED`. Preserve original order and payment history.
+Use `allocations` and `attempt` from `ItemRefundAction`; do not recalculate amounts in the restaurant
+service.
+
+The full input/result types, status-code errors, lock order, transaction semantics, allocation
+rounding, and idempotency fingerprint are authoritative in the
+[shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md). The payment service emits no
+event. Notify the student only after its successful commit. There is currently no
+item-refund-specific event type/payload in the event registry, so coordinate the required student
+notification event and authorized order-room scope with the shared event owners before implementing
+that part; do not broadcast refund details to restaurant/campus rooms.
 
 ### E. Dashboard updates
 
@@ -184,9 +239,8 @@ and ownership behavior.
 
 ## 9. Branch, shared files, and known corrections
 
-Work on `feature/restaurant-dashboard`, based on latest `develop`; `develop` is the integration
-branch and `main` is stable. If `develop` does not exist, ask the project lead to establish it from
-the selected stable baseline before branching. Member 2 owns the restaurant dashboard route group
+Work on the team-approved restaurant feature branch based on `main`; `main` is the sole integration
+branch. Do not create or use `develop`. Member 2 owns the restaurant dashboard route group
 and restaurant endpoint/service modules: batch list/detail, acknowledgement, preparation, and READY.
 Consume Member 1's `batch.created`; publish restaurant acknowledgement/preparation/readiness events
 after commit. Reuse the existing `api/client.ts`, auth store, `RoleGuard`, common workspace

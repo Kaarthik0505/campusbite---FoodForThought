@@ -1,9 +1,9 @@
 # Phase 3 WebSocket event ownership
 
 The event envelope, event constants, ticket authentication, room manager, and subscription
-authorization are implemented in Phase 2. Slot creation/join/leave, expiry, and reminder workflows
-publish the events noted below. Other ownership and trigger descriptions remain proposed Phase 3
-assignments.
+authorization are implemented in Phase 2. Slot creation/join/leave, expiry, reminders, and Batch 3C
+`batch.created` use the existing transactional outbox. Other ownership and trigger descriptions
+remain proposed Phase 3 assignments.
 The [Business Rules](BUSINESS_RULES.md) are authoritative for business ownership and lifecycle.
 The [shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md) records the required
 `batch.created` contract and distinguishes confirmed behavior from pending retry details.
@@ -24,9 +24,9 @@ manager.
    recipient rooms and omit fields the recipients do not need.
 5. Do not include passwords, JWTs, OTP/QR credentials, or simulated payment secrets in event
    payloads. Do not include student contact details in participant-count events.
-6. The manager is in-memory and best-effort for one backend instance. Slot expiry and reminder
-   events use a PostgreSQL outbox; other events are not persisted or replayed. Clients refetch API
-   state after reconnect.
+6. The manager is in-memory and best-effort for one backend instance. Slot expiry, reminders, and
+   `batch.created` use the PostgreSQL transactional outbox; other events are not persisted or
+   replayed. Clients refetch API state after reconnect.
 7. Clients should ignore duplicate `event_id` values, tolerate unknown payload fields, and refetch
    authoritative state after reconnect. The frontend hook deduplicates recently observed event IDs
    during the current authenticated session; exactly-once delivery is not provided.
@@ -42,7 +42,7 @@ manager.
 | `slot.locked` | Member 1 after the slot-close transaction commits | Members 1 and 2; slot and campus scopes | Stop accepting members; only the owning campus may subscribe |
 | `slot.expired` | Managed expiry scheduler after status and outbox commit | Members 1 and 2; slot and campus scopes | Mark slot expired and refetch; stable outbox event ID supports retry deduplication |
 | `slot.reminder` | Managed scheduler during the final 10-minute window, after reminder and outbox commit | Only the intended active participant, through the server-attached private user room | Notify that participant and refetch; the private room is not client-subscribable and the payload omits participant identity/contact data |
-| `batch.created` | Member 1 through the shared slot-close/finalization service, after paid eligible orders and permanent membership are committed and the batch is available as `SUBMITTED` | Member 2 consumes for its restaurant queue; Members 1/3 may consume only as needed; batch plus authorized campus/restaurant scopes | `payload`: `slot_id`, `campus_id`, `restaurant_id`, `eligible_order_count`; envelope `entity_id` is the batch ID. Refetch authoritative state; never include private order/payment details |
+| `batch.created` | Member 1 inserts the event into the transactional outbox with paid eligible orders, permanent membership, and `SUBMITTED`; dispatcher sends only after commit | Member 2 consumes for its restaurant queue; Members 1/3 may consume only as needed; authorized batch, restaurant, and campus scopes | `payload`: `slot_id`, `campus_id`, `restaurant_id`, `eligible_order_count`; envelope `entity_id` is the batch ID. Refetch authoritative state; never include private order/payment details |
 | `batch.updated` | The member changing the batch (Member 1 for finalization/submission, Member 2 for restaurant states, Member 3 for delivery states) after commit | Members 1, 2, and 3 as allowed by batch/campus/restaurant rooms | Refresh batch/order state; payload carries only agreed changed fields |
 | `restaurant.batch_accepted` | Member 2 after the assigned restaurant acknowledges a submitted batch and commits | Members 1 and 3; authorized batch/campus rooms | Show acknowledgement; this is not discretionary approval and no rejection event/action exists |
 | `restaurant.preparation_updated` | Member 2 after agreed preparation status commits | Members 1 and 3; authorized batch/campus rooms | Refresh preparation state; use only existing agreed status values |
@@ -72,18 +72,27 @@ contract need a different recipient, update the contract with all affected owner
   only the campus/restaurant rooms required by consumers.
 - Member 1 owns `batch.created`; Member 2 consumes it to refresh the submitted queue. Emit only
   after membership persistence and commit, and only when the submitted batch is retrievable.
+- `batch.created` uses the same durable outbox claim/retry mechanism as slot expiry and reminders.
+  Its routing uses the authorized `batch`, `restaurant`, and `campus` rooms, and it is inserted
+  atomically with the committed batch membership.
 - `slot.reminder` is delivered in-app on the existing WebSocket infrastructure during the final
   10-minute window. A unique reminder row and its outbox event commit together. The outbox retries
   pending events after temporary dispatch failure or process restart; retries retain the same
   `event_id`, and clients deduplicate observed IDs. Network delivery is at-least-once, not exactly
   once.
-- Expiration state and its `slot.expired` event are committed atomically. The dispatcher claims
+- Expiration state and its `slot.expired` event are committed atomically. Batch state, permanent
+  membership, and `batch.created` are likewise committed atomically. The dispatcher claims
   outbox rows with database locks and performs WebSocket I/O only after its claim transaction ends.
 - The frontend uses event notifications to trigger refetch. It must not treat a socket message as
   proof that an API mutation succeeded.
-- Do not publish from inside a transaction before commit. Slot expiry and reminder events use the
-  transactional outbox; other events remain process-local and are not guaranteed across a process
-  crash.
+- Do not publish from inside a transaction before commit. Slot expiry, reminders, and `batch.created`
+  use the transactional outbox; other events remain process-local and are not guaranteed across a
+  process crash.
+- The current `EventType` registry has no item-rejection/partial-refund event, and payment services
+  publish no events. Member 2 owns the student notification integration, but must coordinate an
+  order-scoped event type, payload, and authorized recipient room with the shared event owners before
+  implementing it. Do not put item rejection/payment details in the existing broad batch, restaurant,
+  or campus event payloads.
 
 ## Testing event ownership
 
@@ -107,5 +116,6 @@ For each mutation test both the persisted state and event behavior:
 - How to make UI mutations safe if a client retries after a timeout; there is no request idempotency
   storage today. The unique batch-per-slot constraint protects duplicate finalization, but does not
   provide general API idempotency.
-- General event replay across a backend process crash remains unavailable outside the slot expiry
-  and reminder outbox. WebSocket connections remain process-local; no message broker is used.
+- General event replay across a backend process crash remains unavailable outside the slot expiry,
+  reminder, and `batch.created` outbox. WebSocket connections remain process-local; no message
+  broker is used.

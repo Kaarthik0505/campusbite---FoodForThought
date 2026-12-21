@@ -95,10 +95,42 @@ A student creates a slot at 9:00 AM with a 45-minute duration. The slot closes a
 - No shared delivery-fee reduction, group-order discount, or promotional subsidy applies.
 - The payment flow is simulated; do not claim a real payment-provider integration.
 
-Payment is implemented in Batch 3B, not Batch 3A. The payment model must preserve each order's
-attempt and refund history, record failed attempts, allow retries only while the slot is active, and
-make a successful payment idempotent. A paid-order cancellation requires a full simulated refund.
-Do not integrate or claim a real payment provider.
+Batch 3B implements payment as a backend-controlled simulation, not a real payment-provider
+integration. Each payment/refund attempt is persisted with its own immutable outcome; failures
+remain in history and a retry is a new attempt. The simulator outcome is controlled by backend
+configuration (failure mode is development-only), never by a client success flag. A repeated
+request with the same idempotency key returns its original attempt; a new key is required for a
+retry. A successful payment is not duplicated by subsequent requests.
+
+Every payment and refund attempt requires a UUID `Idempotency-Key` header. Keys for new attempts
+are globally unique across orders and attempt types. The server stores a deterministic SHA-256
+request fingerprint over the authenticated user ID, order ID, attempt type, and server-derived
+amount normalized to two decimal places. Repeating the same operation with the same key returns the
+original attempt. Reusing a key for another user, order, operation type, or amount returns
+`409 Conflict`. Payment and cancellation endpoints reject extra JSON fields (including `amount`,
+`success`, and `outcome`) with `422`; clients cannot set prices or simulator results. A failed
+payment retry must use a new key. Database uniqueness and slot → order → attempt locking serialize
+concurrent requests.
+
+The legacy schema allowed the same key in different order/type scopes. Migration
+`f5a1d9e7c432` preserves those existing rows and their keys in `legacy_idempotency_key`; legacy
+replay is recognized only for its original order and attempt type, with the backfilled fingerprint
+still checked. Historical keys remain reserved: they cannot be used to create a different new
+operation. Migration `g6c1d2e3f4a5b` adds a PostgreSQL trigger with transaction-level advisory
+serialization so direct SQL and ORM inserts cannot place a new current key equal to an existing
+historical legacy key. The trigger reserves both key namespaces without prohibiting duplicate
+legacy keys in separate valid order/type scopes. The public header contract is unchanged.
+
+Payment and refund attempts are append-only. A refund attempt references the original successful
+payment attempt; item-level refunds also retain the item allocations calculated from the original
+order snapshots. The forward migration backfills existing full-refund associations without changing
+attempt outcomes or merging history. Downgrading the original payment-history migration is refused
+while any attempt exists, preserving failed, successful, and refund history.
+
+The order continues to use `PENDING_PAYMENT` / `PENDING` on creation. A successful payment sets
+`CONFIRMED` / `PAID`; a failed attempt leaves it `PENDING_PAYMENT` / `PENDING`. A successful full refund keeps the successful payment attempt, adds a successful refund attempt,
+and sets `CANCELLED` / `REFUNDED`. A successful item-level partial refund does not cancel the order
+or change `PAID`; failed refund attempts leave the order's payment and lifecycle state unchanged.
 
 ### 3.2 Payment eligibility
 
@@ -108,6 +140,11 @@ An order is eligible for batch finalization only when:
 2. The individual order is eligible under the approved order lifecycle.
 3. Its payment has succeeded before the slot closes.
 4. It has not been cancelled.
+
+Thus only orders with `status=CONFIRMED`, `payment_status=PAID`, a persisted successful payment
+attempt, and no cancellation or successful refund can qualify. `PENDING`, failed payment attempts,
+and `REFUNDED` orders are ineligible. Batch 3C must use the final persisted state at slot closure;
+the order status fields alone are not proof of successful payment.
 
 The following must not enter a finalized batch:
 
@@ -122,9 +159,9 @@ The following must not enter a finalized batch:
 - An unpaid order must be cancelled before its participant can leave.
 - A paid order must be cancelled through the approved full-refund workflow before its participant can leave.
 - After slot closure, participation and order cancellation are disabled.
-- Refunds are simulated and must preserve payment/refund history. No order or payment record may be
-  silently deleted. Refund retries and failure handling must remain within the active-slot
-  cancellation workflow and must not permit leaving before the refund is completed.
+- Student cancellation refunds are simulated and must preserve payment/refund history. No order or
+  payment record may be silently deleted. A failed cancellation refund remains retryable only while
+  the slot is active and does not permit leaving before the refund is completed.
 
 ### 3.4 Participants who do not pay
 
@@ -140,13 +177,15 @@ The following must not enter a finalized batch:
 
 Each order is priced independently:
 
-`items_subtotal + delivery_fee + platform_fee`
+`items_subtotal + direct_item_tax_total + shared_item_charge_amount + delivery_fee + platform_fee`
 
 `items_subtotal` uses server-read menu prices and requested quantities. `delivery_fee` is the
 restaurant's configured `base_delivery_fee`, charged in full independently to each order.
 `platform_fee` is server-configured and defaults to ₹0.00 until configured. Do not divide,
-discount, or pool delivery fees. The frontend may display the server's fee breakdown but must not
-calculate authoritative prices or totals.
+discount, or pool delivery fees. `direct_item_tax_total` is the sum of order-time direct tax
+snapshots on individual order items. `shared_item_charge_amount` is a persisted order-time total
+for item-level taxes/charges shared across items. Both currently default to ₹0.00. The frontend may
+display the server's fee breakdown but must not calculate authoritative prices or totals.
 
 Use `Decimal` and PostgreSQL `Numeric(10, 2)` for persisted currency. Keep item prices and payment
 records attributable to each individual order. The legacy delivery-share allocator is not part of
@@ -223,6 +262,7 @@ Once finalized:
 - Reward eligibility is calculated from this exact paid eligible member set.
 - Each individual order must retain its own identity.
 - An order must not belong to multiple finalized batches.
+- Each order item retains its optional special instructions with its item and price snapshot.
 
 The backend must permanently persist exact order-to-batch membership in PostgreSQL. Batch 3C uses
 nullable `orders.batch_id`: each order can belong to at most one batch, and database constraints
@@ -340,25 +380,61 @@ These are operations responsibilities, not restaurant preparation responsibiliti
 
 ---
 
-## 8. Restaurant Rejection Policy
+## 8. Restaurant and Item Rejection Policy
 
-**Restaurants cannot reject finalized batches.**
+**Restaurants cannot reject a finalized batch.**
 
 This is an explicit CampusBite business decision.
 
 Consequently:
 
-- A restaurant rejection workflow is not required.
+- A whole-batch rejection workflow is not allowed.
 - The restaurant dashboard must not present a Reject Batch action.
-- A rejection reason is not required.
-- Rejection must not automatically cancel student orders.
-- Rejection must not introduce ambiguous payment or refund states.
-- Member 2 must not independently implement rejection semantics.
+- A batch cannot be rejected because one of its items is unavailable.
+- Member 2 must not independently implement whole-batch rejection semantics.
 
-The existing rejection endpoint, schema and service implementation in Member 2's branch must be reviewed and removed or retired as part of the coordinated correction.
+### Finalized item-level rejection and refunds
 
-These rules authorize no exceptional restaurant cancellation or rejection. Any future exception
-requires explicit approval and must not be silently implemented as a restaurant reject action.
+A restaurant may reject an unavailable individual order item only with a persisted reason. A whole
+batch rejection is prohibited. Rejecting one item does not affect the other active items in that
+student's order, and does not delete or rewrite the order or its payment/refund history.
+
+For a partial item refund, return only:
+
+- The rejected item's original persisted order-time line subtotal.
+- Taxes directly attributable to that item, from its persisted order-time tax snapshot.
+- The item's attributed share of shared item-level taxes/charges.
+
+Allocate each shared charge once across the original order items using:
+
+`item line subtotal / original order item subtotal × shared item-level charge`
+
+Use the original persisted order-time snapshots. Compute the allocation in Decimal/integer paise:
+floor each exact proportional share to paise, distribute remaining paise by descending fractional
+remainder, and break ties by ascending persisted `order_item.id`. The complete allocation must sum
+exactly to the original shared charge. Rejections consume these fixed per-item shares; do not
+reallocate among only the remaining items. This keeps repeated item refunds within the original
+attributable total.
+
+While at least one order item remains active, keep the full original delivery and platform fees
+unchanged. A partial refund leaves the order active and its order-level payment status `PAID`.
+Multiple partial refunds may be made against the same successful payment; each is separately
+recorded and references that original payment attempt. Cumulative successful refunds must never
+exceed the original successful payment amount.
+
+When all items in the order are rejected, the order is unfulfillable. Refund the remaining balance
+so that prior successful partial refunds plus the final successful refund equal the full original
+successful payment, including delivery and platform fees. A failed refund does not mark the order
+cancelled or fully refunded. Only after the full refund succeeds set the order to `CANCELLED` /
+`REFUNDED`; preserve all prior item, order, payment, and failed-refund records. Failed attempts
+remain append-only and retryable with a new idempotency key. A repeated key replays the original
+attempt and cannot create another refund.
+
+The shared refund service and data model are Member 1-owned. Item rejection authorization, reason
+and item status persistence, restaurant UI, and student notification integration are Member 2-owned.
+See the exact internal service boundary in the
+[shared implementation contract](SHARED_IMPLEMENTATION_CONTRACT.md). Student cancellation remains
+a separate active-slot full-refund flow; it does not replace or bypass item-level refunds.
 
 ---
 
@@ -368,7 +444,9 @@ requires explicit approval and must not be silently implemented as a restaurant 
 
 **Publisher owner: Member 1, through the shared batch-finalization service.**
 
-The event must be published after:
+The event must be committed to the transactional outbox in the same transaction as finalization.
+The dispatcher publishes it after that transaction commits. The event must therefore be available
+only after:
 
 1. Successful payment verification for every eligible member.
 2. Successful batch creation.
@@ -491,8 +569,10 @@ Batch 3A implements individual order creation and reads; Batch 3B implements ind
 payments, attempt/refund history, and active-slot cancellation; Batch 3C implements slot-close
 finalization and permanent membership. Do not pull Batch 3B or 3C behavior into Batch 3A.
 
-Remaining implementation decisions include payment simulator outcome details, payment/refund retry
-mechanics, and the meaning of `DeliveryBatch.total_delivery_charge` after per-order pricing.
+The payment simulator uses a server setting with a development-only failure demonstration mode;
+retry and idempotency behavior is specified above. `DeliveryBatch.total_delivery_charge` is a
+nullable legacy field only; new batches do not populate it, and individual order fees remain
+authoritative.
 Reward tiers, values, redemption rules, credit timing, persistence, and future integration
 interface remain pending. The existing `CANCELLED` batch enum is not part of the finalized normal
 lifecycle; delivery retry and delay handling must not introduce new states without approval.

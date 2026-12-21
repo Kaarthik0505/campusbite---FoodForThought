@@ -1,11 +1,12 @@
 'use client'
 
 import Link from 'next/link'
+import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorState } from '@/components/common/ErrorState'
 import { LoadingState } from '@/components/common/LoadingState'
-import { orderQueryKeys, ordersApi } from '@/services/api/client'
+import { orderQueryKeys, ordersApi, slotQueryKeys, slotsApi } from '@/services/api/client'
 import { useAuthStore } from '@/store/useAuthStore'
 
 const currency = new Intl.NumberFormat('en-IN', {
@@ -21,10 +22,68 @@ export default function StudentOrderDetailPage() {
   const accessToken = useAuthStore((state) => state.accessToken)
   const user = useAuthStore((state) => state.user)
   const userId = user?.id ?? null
+  const queryClient = useQueryClient()
+  const [now, setNow] = useState(0)
+  const [confirmCancellation, setConfirmCancellation] = useState(false)
+  const [actionMessage, setActionMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [])
+
   const orderQuery = useQuery({
     queryKey: orderQueryKeys.detail(userId, orderId),
     queryFn: () => ordersApi.get(accessToken ?? '', orderId),
     enabled: Boolean(validOrderId && accessToken && user?.role === 'STUDENT'),
+  })
+  const orderData = orderQuery.data
+  const slotQuery = useQuery({
+    queryKey: slotQueryKeys.detail(userId, user?.campus_id ?? null, orderData?.slot_id ?? 0),
+    queryFn: () => slotsApi.get(accessToken ?? '', orderData?.slot_id ?? 0),
+    enabled: Boolean(orderData && accessToken && user?.role === 'STUDENT'),
+    refetchInterval: 15_000,
+  })
+  const paymentsQuery = useQuery({
+    queryKey: orderQueryKeys.payments(userId, orderId),
+    queryFn: () => ordersApi.paymentHistory(accessToken ?? '', orderId),
+    enabled: Boolean(orderData && accessToken && user?.role === 'STUDENT'),
+  })
+  const invalidateOrderState = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: orderQueryKeys.detail(userId, orderId) }),
+      queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: orderQueryKeys.payments(userId, orderId) }),
+    ])
+  }
+  const paymentMutation = useMutation({
+    mutationFn: (idempotencyKey: string) =>
+      ordersApi.payment(accessToken ?? '', orderId, idempotencyKey),
+    onSuccess: async (result) => {
+      queryClient.setQueryData(orderQueryKeys.detail(userId, orderId), result.order)
+      setActionMessage(
+        result.attempt.status === 'SUCCEEDED'
+          ? 'Payment succeeded. The server confirmed your order.'
+          : 'Payment simulation failed. Your order remains unpaid; you can retry while the slot is active.',
+      )
+      await invalidateOrderState()
+    },
+  })
+  const cancellationMutation = useMutation({
+    mutationFn: (idempotencyKey: string) =>
+      ordersApi.cancel(accessToken ?? '', orderId, idempotencyKey),
+    onSuccess: async (result) => {
+      queryClient.setQueryData(orderQueryKeys.detail(userId, orderId), result.order)
+      setConfirmCancellation(false)
+      setActionMessage(
+        result.refund_attempt?.status === 'FAILED'
+          ? 'The simulated refund failed. Your order remains paid and has not been cancelled.'
+          : result.refund_attempt
+            ? 'The full simulated refund succeeded and your order is cancelled.'
+            : 'Your unpaid order is cancelled.',
+      )
+      await invalidateOrderState()
+    },
   })
 
   if (!validOrderId) return <ErrorState message="This order link is not valid." />
@@ -41,6 +100,21 @@ export default function StudentOrderDetailPage() {
   }
 
   const order = orderQuery.data
+  const slotActive = Boolean(
+    slotQuery.data?.status === 'OPEN' &&
+      new Date(slotQuery.data.expires_at).getTime() > now,
+  )
+  const canPay =
+    slotActive &&
+    order.payment_status === 'PENDING' &&
+    order.status === 'PENDING_PAYMENT'
+  const canCancel =
+    slotActive &&
+    (order.payment_status === 'PENDING' || order.payment_status === 'PAID') &&
+    order.status !== 'CANCELLED'
+  const canRetry = paymentsQuery.data?.some(
+    (attempt) => attempt.attempt_type === 'PAYMENT' && attempt.status === 'FAILED',
+  )
 
   return (
     <div className="space-y-7">
@@ -101,6 +175,135 @@ export default function StudentOrderDetailPage() {
           These values were calculated by CampusBite from the menu and server configuration.
         </p>
       </section>
+
+      <section className="rounded-2xl border border-border bg-card p-5">
+        <h2 className="text-lg font-bold">Individual payment</h2>
+        <p className="mt-2 text-sm text-muted">
+          Simulated payment only. Your payment amount is the persisted order total of{' '}
+          {currency.format(Number(order.total_amount))}; CampusBite does not process a real payment.
+        </p>
+        {order.payment_status === 'PAID' ? (
+          <p className="mt-3 font-semibold text-emerald-700" role="status">
+            Payment confirmed by the server.
+          </p>
+        ) : null}
+        {order.payment_status === 'REFUNDED' ? (
+          <p className="mt-3 font-semibold text-muted" role="status">
+            Full simulated refund recorded.
+          </p>
+        ) : null}
+        {canPay ? (
+          <button
+            className="mt-4 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-50"
+            disabled={paymentMutation.isPending || cancellationMutation.isPending}
+            onClick={() => {
+              setActionMessage(null)
+              paymentMutation.mutate(crypto.randomUUID())
+            }}
+            type="button"
+          >
+            {paymentMutation.isPending
+              ? 'Processing simulated payment…'
+              : canRetry
+                ? 'Retry simulated payment'
+                : 'Pay now (simulated)'}
+          </button>
+        ) : null}
+        {!slotQuery.data && !slotQuery.isError ? (
+          <p className="mt-3 text-sm text-muted">Checking whether the slot is still active…</p>
+        ) : null}
+        {slotQuery.isError ? (
+          <p className="mt-3 text-sm text-red-700">
+            Slot eligibility could not be verified. Payment and cancellation are disabled.
+          </p>
+        ) : null}
+        {slotQuery.data &&
+        !slotActive &&
+        order.payment_status === 'PENDING' &&
+        order.status === 'PENDING_PAYMENT' ? (
+          <p className="mt-3 text-sm text-muted">
+            Payment and retries are disabled because this slot is closed or unavailable.
+          </p>
+        ) : null}
+        {actionMessage ? (
+          <p className="mt-3 text-sm" role="status">
+            {actionMessage}
+          </p>
+        ) : null}
+        {paymentMutation.isError || cancellationMutation.isError ? (
+          <p className="mt-3 text-sm text-red-700" role="alert">
+            The request could not be completed. Refresh the order and payment history before retrying.
+          </p>
+        ) : null}
+        {paymentsQuery.isLoading ? (
+          <p className="mt-5 text-sm text-muted">Loading payment history…</p>
+        ) : paymentsQuery.isError ? (
+          <p className="mt-5 text-sm text-red-700">Payment history could not be loaded.</p>
+        ) : (
+          <div className="mt-5 border-t border-border pt-4">
+            <h3 className="font-semibold">Payment attempt history</h3>
+            {paymentsQuery.data?.length ? (
+              <ul className="mt-2 space-y-2 text-sm">
+                {paymentsQuery.data.map((attempt) => (
+                  <li className="flex flex-wrap justify-between gap-2" key={attempt.id}>
+                    <span>
+                      {attempt.attempt_type} · {attempt.status} ·{' '}
+                      {new Date(attempt.created_at).toLocaleString()}
+                    </span>
+                    <span>{currency.format(Number(attempt.amount))}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-sm text-muted">No payment attempts have been made.</p>
+            )}
+          </div>
+        )}
+      </section>
+
+      {canCancel ? (
+        <section className="rounded-2xl border border-border bg-card p-5">
+          <h2 className="text-lg font-bold">Cancel this order</h2>
+          <p className="mt-2 text-sm text-muted">
+            {order.payment_status === 'PAID'
+              ? 'Cancellation requires a full simulated refund of the original payment.'
+              : 'This unpaid order will be cancelled and retained in your order history.'}
+          </p>
+          {confirmCancellation ? (
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button
+                className="rounded-lg bg-red-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                disabled={cancellationMutation.isPending || paymentMutation.isPending}
+                onClick={() => cancellationMutation.mutate(crypto.randomUUID())}
+                type="button"
+              >
+                {cancellationMutation.isPending ? 'Cancelling…' : 'Confirm cancellation'}
+              </button>
+              <button
+                className="rounded-lg border border-border px-4 py-2.5 text-sm font-semibold"
+                onClick={() => setConfirmCancellation(false)}
+                type="button"
+              >
+                Keep order
+              </button>
+            </div>
+          ) : (
+            <button
+              className="mt-4 rounded-lg border border-red-300 px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50"
+              disabled={paymentMutation.isPending || cancellationMutation.isPending}
+              onClick={() => setConfirmCancellation(true)}
+              type="button"
+            >
+              Cancel order
+            </button>
+          )}
+        </section>
+      ) : null}
+      {slotQuery.data && !slotActive && order.status !== 'CANCELLED' ? (
+        <p className="text-sm text-muted">
+          Order cancellation and refund actions are disabled because the slot is closed or unavailable.
+        </p>
+      ) : null}
     </div>
   )
 }

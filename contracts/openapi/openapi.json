@@ -1031,6 +1031,316 @@
         }
       }
     },
+    "/api/v1/orders/{order_id}/payments": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Initiate Order Payment",
+        "operationId": "initiate_order_payment_api_v1_orders__order_id__payments_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PaymentOperationRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentActionRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Student role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Order or slot is not eligible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Get Order Payment History",
+        "operationId": "get_order_payment_history_api_v1_orders__order_id__payments_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentAttemptRead"
+                  },
+                  "title": "Response Get Order Payment History Api V1 Orders  Order Id  Payments Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Student role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/orders/{order_id}/cancel": {
+      "post": {
+        "tags": [
+          "orders"
+        ],
+        "summary": "Cancel Student Order",
+        "operationId": "cancel_student_order_api_v1_orders__order_id__cancel_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Order Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PaymentOperationRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderCancellationRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Student role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Order or slot is not eligible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/operations/health": {
       "get": {
         "tags": [
@@ -1066,15 +1376,24 @@
         "tags": [
           "operations"
         ],
+<<<<<<< HEAD
         "summary": "Operations Overview",
         "operationId": "operations_overview_api_v1_operations_overview_get",
+=======
+        "summary": "Overview",
+        "operationId": "overview_api_v1_operations_overview_get",
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+<<<<<<< HEAD
                   "$ref": "#/components/schemas/OperationsOverview"
+=======
+                  "$ref": "#/components/schemas/OperationsOverviewRead"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 }
               }
             }
@@ -1092,8 +1411,13 @@
         "tags": [
           "operations"
         ],
+<<<<<<< HEAD
         "summary": "Operations Batches",
         "operationId": "operations_batches_api_v1_operations_batches_get",
+=======
+        "summary": "List Batches",
+        "operationId": "list_batches_api_v1_operations_batches_get",
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1115,6 +1439,32 @@
               ],
               "title": "Status"
             }
+<<<<<<< HEAD
+=======
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Page Size"
+            }
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
           }
         ],
         "responses": {
@@ -1127,7 +1477,11 @@
                   "items": {
                     "$ref": "#/components/schemas/OperationsBatchRead"
                   },
+<<<<<<< HEAD
                   "title": "Response Operations Batches Api V1 Operations Batches Get"
+=======
+                  "title": "Response List Batches Api V1 Operations Batches Get"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 }
               }
             }
@@ -1150,8 +1504,13 @@
         "tags": [
           "operations"
         ],
+<<<<<<< HEAD
         "summary": "Operations Batch Detail",
         "operationId": "operations_batch_detail_api_v1_operations_batches__batch_id__get",
+=======
+        "summary": "Batch Detail",
+        "operationId": "batch_detail_api_v1_operations_batches__batch_id__get",
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1174,7 +1533,11 @@
             "content": {
               "application/json": {
                 "schema": {
+<<<<<<< HEAD
                   "$ref": "#/components/schemas/OperationsBatchRead"
+=======
+                  "$ref": "#/components/schemas/OperationsBatchDetailRead"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 }
               }
             }
@@ -1197,8 +1560,13 @@
         "tags": [
           "operations"
         ],
+<<<<<<< HEAD
         "summary": "Operations Assign Batch",
         "operationId": "operations_assign_batch_api_v1_operations_batches__batch_id__assignment_post",
+=======
+        "summary": "Create Assignment",
+        "operationId": "create_assignment_api_v1_operations_batches__batch_id__assignment_post",
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1220,7 +1588,68 @@
           "content": {
             "application/json": {
               "schema": {
+<<<<<<< HEAD
                 "$ref": "#/components/schemas/DeliveryAssignmentUpdate"
+=======
+                "$ref": "#/components/schemas/DeliveryAssignmentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryAssignmentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/batches/{batch_id}/assignment/status": {
+      "patch": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Update Assignment Status Endpoint",
+        "operationId": "update_assignment_status_endpoint_api_v1_operations_batches__batch_id__assignment_status_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignmentStatusUpdate"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
               }
             }
           }
@@ -1254,8 +1683,13 @@
         "tags": [
           "operations"
         ],
+<<<<<<< HEAD
         "summary": "Operations Dispatch Batch",
         "operationId": "operations_dispatch_batch_api_v1_operations_batches__batch_id__dispatch_post",
+=======
+        "summary": "Dispatch",
+        "operationId": "dispatch_api_v1_operations_batches__batch_id__dispatch_post",
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1278,6 +1712,7 @@
             "content": {
               "application/json": {
                 "schema": {
+<<<<<<< HEAD
                   "$ref": "#/components/schemas/DeliveryAssignmentRead"
                 }
               }
@@ -1336,6 +1771,9 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeliveryAssignmentRead"
+=======
+                  "$ref": "#/components/schemas/OperationsBatchDetailRead"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 }
               }
             }
@@ -1358,8 +1796,13 @@
         "tags": [
           "operations"
         ],
+<<<<<<< HEAD
         "summary": "Operations Arrive Batch",
         "operationId": "operations_arrive_batch_api_v1_operations_batches__batch_id__arrival_post",
+=======
+        "summary": "Arrival",
+        "operationId": "arrival_api_v1_operations_batches__batch_id__arrival_post",
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1382,7 +1825,11 @@
             "content": {
               "application/json": {
                 "schema": {
+<<<<<<< HEAD
                   "$ref": "#/components/schemas/DeliveryAssignmentRead"
+=======
+                  "$ref": "#/components/schemas/OperationsBatchDetailRead"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 }
               }
             }
@@ -1405,8 +1852,13 @@
         "tags": [
           "operations"
         ],
+<<<<<<< HEAD
         "summary": "Operations Verify Pickup",
         "operationId": "operations_verify_pickup_api_v1_operations_orders__order_id__pickup_verify_post",
+=======
+        "summary": "Verify Pickup Endpoint",
+        "operationId": "verify_pickup_endpoint_api_v1_operations_orders__order_id__pickup_verify_post",
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1424,11 +1876,26 @@
           }
         ],
         "requestBody": {
+<<<<<<< HEAD
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PickupCredentialRequest"
+=======
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OperationsPickupVerifyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
               }
             }
           }
@@ -1456,6 +1923,310 @@
           }
         }
       }
+<<<<<<< HEAD
+=======
+    },
+    "/api/v1/restaurant/overview": {
+      "get": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "Overview",
+        "operationId": "overview_api_v1_restaurant_overview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestaurantOverviewRead"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/restaurant/batches": {
+      "get": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "List Batch Queue",
+        "operationId": "list_batch_queue_api_v1_restaurant_batches_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/BatchStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchQueuePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/restaurant/batches/{batch_id}": {
+      "get": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "Batch Detail",
+        "operationId": "batch_detail_api_v1_restaurant_batches__batch_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/restaurant/batches/{batch_id}/accept": {
+      "post": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "Accept",
+        "operationId": "accept_api_v1_restaurant_batches__batch_id__accept_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/restaurant/batches/{batch_id}/preparation": {
+      "patch": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "Update Preparation",
+        "operationId": "update_preparation_api_v1_restaurant_batches__batch_id__preparation_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreparationUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/restaurant/batches/{batch_id}/ready": {
+      "post": {
+        "tags": [
+          "restaurant"
+        ],
+        "summary": "Ready",
+        "operationId": "ready_api_v1_restaurant_batches__batch_id__ready_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchDetailRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
     }
   },
   "components": {
@@ -1472,6 +2243,350 @@
         ],
         "title": "AssignmentStatus"
       },
+<<<<<<< HEAD
+=======
+      "AssignmentStatusUpdate": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/AssignmentStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "AssignmentStatusUpdate"
+      },
+      "BatchDetailRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "slot_id": {
+            "type": "integer",
+            "title": "Slot Id"
+          },
+          "campus_id": {
+            "type": "integer",
+            "title": "Campus Id"
+          },
+          "restaurant_id": {
+            "type": "integer",
+            "title": "Restaurant Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus"
+          },
+          "total_delivery_charge": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Delivery Charge"
+          },
+          "finalized_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finalized At"
+          },
+          "slot": {
+            "$ref": "#/components/schemas/BatchSlotContextRead"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/BatchOrderRead"
+            },
+            "type": "array",
+            "title": "Orders"
+          },
+          "preparation_items": {
+            "items": {
+              "$ref": "#/components/schemas/PreparationItemRead"
+            },
+            "type": "array",
+            "title": "Preparation Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "slot_id",
+          "campus_id",
+          "restaurant_id",
+          "status",
+          "total_delivery_charge",
+          "finalized_at",
+          "slot",
+          "orders",
+          "preparation_items"
+        ],
+        "title": "BatchDetailRead"
+      },
+      "BatchOrderItemRead": {
+        "properties": {
+          "menu_item_id": {
+            "type": "integer",
+            "title": "Menu Item Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "unit_price": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Unit Price"
+          },
+          "line_total": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Line Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "menu_item_id",
+          "name",
+          "quantity",
+          "unit_price",
+          "line_total"
+        ],
+        "title": "BatchOrderItemRead"
+      },
+      "BatchOrderRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "payment_status": {
+            "$ref": "#/components/schemas/PaymentStatus"
+          },
+          "items_subtotal": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Items Subtotal"
+          },
+          "delivery_fee": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Delivery Fee"
+          },
+          "platform_fee": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Platform Fee"
+          },
+          "total_amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total Amount"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchOrderItemRead"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "payment_status",
+          "items_subtotal",
+          "delivery_fee",
+          "platform_fee",
+          "total_amount",
+          "created_at",
+          "items"
+        ],
+        "title": "BatchOrderRead"
+      },
+      "BatchQueueItem": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "slot_id": {
+            "type": "integer",
+            "title": "Slot Id"
+          },
+          "campus_id": {
+            "type": "integer",
+            "title": "Campus Id"
+          },
+          "restaurant_id": {
+            "type": "integer",
+            "title": "Restaurant Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus"
+          },
+          "total_delivery_charge": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Delivery Charge"
+          },
+          "finalized_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finalized At"
+          },
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          },
+          "item_count": {
+            "type": "integer",
+            "title": "Item Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "slot_id",
+          "campus_id",
+          "restaurant_id",
+          "status",
+          "total_delivery_charge",
+          "finalized_at",
+          "order_count",
+          "item_count"
+        ],
+        "title": "BatchQueueItem"
+      },
+      "BatchQueuePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchQueueItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "BatchQueuePage"
+      },
+      "BatchSlotContextRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SlotStatus"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "title": "Duration Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "starts_at",
+          "expires_at",
+          "duration_minutes"
+        ],
+        "title": "BatchSlotContextRead"
+      },
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "BatchStatus": {
         "type": "string",
         "enum": [
@@ -1488,19 +2603,40 @@
         ],
         "title": "BatchStatus"
       },
+<<<<<<< HEAD
       "DeliveryAssignmentProgressRequest": {
         "properties": {
           "status": {
             "type": "string",
             "const": "IN_TRANSIT",
             "title": "Status"
+=======
+      "DeliveryAssignmentCreate": {
+        "properties": {
+          "partner_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Partner Name"
+          },
+          "partner_phone": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Partner Phone"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
           }
         },
         "type": "object",
         "required": [
+<<<<<<< HEAD
           "status"
         ],
         "title": "DeliveryAssignmentProgressRequest"
+=======
+          "partner_name",
+          "partner_phone"
+        ],
+        "title": "DeliveryAssignmentCreate"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       },
       "DeliveryAssignmentRead": {
         "properties": {
@@ -1599,6 +2735,7 @@
         ],
         "title": "DeliveryAssignmentRead"
       },
+<<<<<<< HEAD
       "DeliveryAssignmentUpdate": {
         "properties": {
           "partner_name": {
@@ -1621,6 +2758,8 @@
         ],
         "title": "DeliveryAssignmentUpdate"
       },
+=======
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "ErrorResponse": {
         "properties": {
           "detail": {
@@ -1714,6 +2853,138 @@
         ],
         "title": "MenuItemRead"
       },
+<<<<<<< HEAD
+=======
+      "OperationsBatchDetailRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "slot_id": {
+            "type": "integer",
+            "title": "Slot Id"
+          },
+          "campus_id": {
+            "type": "integer",
+            "title": "Campus Id"
+          },
+          "restaurant_id": {
+            "type": "integer",
+            "title": "Restaurant Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus"
+          },
+          "total_delivery_charge": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Delivery Charge"
+          },
+          "finalized_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finalized At"
+          },
+          "assignment_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignment Id"
+          },
+          "assignment_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssignmentStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partner Name"
+          },
+          "partner_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partner Phone"
+          },
+          "pickup_point_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pickup Point Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "slot_id",
+          "campus_id",
+          "restaurant_id",
+          "status",
+          "total_delivery_charge",
+          "finalized_at",
+          "assignment_id",
+          "assignment_status",
+          "partner_name",
+          "partner_phone",
+          "pickup_point_name"
+        ],
+        "title": "OperationsBatchDetailRead"
+      },
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "OperationsBatchRead": {
         "properties": {
           "id": {
@@ -1746,7 +3017,19 @@
             "$ref": "#/components/schemas/BatchStatus"
           },
           "total_delivery_charge": {
+<<<<<<< HEAD
             "type": "string",
+=======
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             "title": "Total Delivery Charge"
           },
           "finalized_at": {
@@ -1760,6 +3043,7 @@
               }
             ],
             "title": "Finalized At"
+<<<<<<< HEAD
           },
           "assignment_status": {
             "anyOf": [
@@ -1770,6 +3054,8 @@
                 "type": "null"
               }
             ]
+=======
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
           }
         },
         "type": "object",
@@ -1786,6 +3072,7 @@
         ],
         "title": "OperationsBatchRead"
       },
+<<<<<<< HEAD
       "OperationsOverview": {
         "properties": {
           "total_batches": {
@@ -1807,10 +3094,51 @@
           "completed_batches": {
             "type": "integer",
             "title": "Completed Batches"
+=======
+      "OperationsOverviewRead": {
+        "properties": {
+          "campus_count": {
+            "type": "integer",
+            "title": "Campus Count"
+          },
+          "batch_count": {
+            "type": "integer",
+            "title": "Batch Count"
+          },
+          "batch_status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Batch Status Counts"
+          },
+          "assignment_count": {
+            "type": "integer",
+            "title": "Assignment Count"
+          },
+          "assignment_status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Assignment Status Counts"
+          },
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          },
+          "order_status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Order Status Counts"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
           }
         },
         "type": "object",
         "required": [
+<<<<<<< HEAD
           "total_batches",
           "ready_for_assignment",
           "active_deliveries",
@@ -1818,6 +3146,68 @@
           "completed_batches"
         ],
         "title": "OperationsOverview"
+=======
+          "campus_count",
+          "batch_count",
+          "batch_status_counts",
+          "assignment_count",
+          "assignment_status_counts",
+          "order_count",
+          "order_status_counts"
+        ],
+        "title": "OperationsOverviewRead"
+      },
+      "OperationsPickupVerifyRequest": {
+        "properties": {
+          "otp_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Otp Code"
+          },
+          "qr_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qr Token"
+          }
+        },
+        "type": "object",
+        "title": "OperationsPickupVerifyRequest"
+      },
+      "OrderCancellationRead": {
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/OrderRead"
+          },
+          "refund_attempt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAttemptRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "order",
+          "refund_attempt"
+        ],
+        "title": "OrderCancellationRead"
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       },
       "OrderCreateRequest": {
         "properties": {
@@ -1853,6 +3243,18 @@
             "type": "integer",
             "exclusiveMinimum": 0.0,
             "title": "Quantity"
+          },
+          "special_instructions": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Special Instructions"
           }
         },
         "type": "object",
@@ -1894,6 +3296,17 @@
             "type": "integer",
             "title": "Quantity"
           },
+          "special_instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Special Instructions"
+          },
           "unit_price": {
             "type": "string",
             "title": "Unit Price"
@@ -1901,6 +3314,11 @@
           "line_total": {
             "type": "string",
             "title": "Line Total"
+          },
+          "direct_tax_amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Direct Tax Amount"
           }
         },
         "type": "object",
@@ -1912,8 +3330,10 @@
           "menu_item_id",
           "menu_item_name",
           "quantity",
+          "special_instructions",
           "unit_price",
-          "line_total"
+          "line_total",
+          "direct_tax_amount"
         ],
         "title": "OrderItemRead"
       },
@@ -1959,6 +3379,16 @@
             "type": "string",
             "title": "Items Subtotal"
           },
+          "direct_item_tax_total": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Direct Item Tax Total"
+          },
+          "shared_item_charge_amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Shared Item Charge Amount"
+          },
           "delivery_fee": {
             "type": "string",
             "title": "Delivery Fee"
@@ -1991,6 +3421,8 @@
           "status",
           "payment_status",
           "items_subtotal",
+          "direct_item_tax_total",
+          "shared_item_charge_amount",
           "delivery_fee",
           "platform_fee",
           "total_amount",
@@ -2012,6 +3444,127 @@
         ],
         "title": "OrderStatus"
       },
+      "PaymentActionRead": {
+        "properties": {
+          "attempt": {
+            "$ref": "#/components/schemas/PaymentAttemptRead"
+          },
+          "order": {
+            "$ref": "#/components/schemas/OrderRead"
+          }
+        },
+        "type": "object",
+        "required": [
+          "attempt",
+          "order"
+        ],
+        "title": "PaymentActionRead"
+      },
+      "PaymentAttemptRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "order_id": {
+            "type": "integer",
+            "title": "Order Id"
+          },
+          "original_payment_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Payment Attempt Id"
+          },
+          "attempt_type": {
+            "$ref": "#/components/schemas/PaymentAttemptType"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Amount"
+          },
+          "refund_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefundKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaymentAttemptStatus"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "order_id",
+          "original_payment_attempt_id",
+          "attempt_type",
+          "amount",
+          "refund_kind",
+          "status",
+          "completed_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PaymentAttemptRead"
+      },
+      "PaymentAttemptStatus": {
+        "type": "string",
+        "enum": [
+          "PENDING",
+          "SUCCEEDED",
+          "FAILED"
+        ],
+        "title": "PaymentAttemptStatus"
+      },
+      "PaymentAttemptType": {
+        "type": "string",
+        "enum": [
+          "PAYMENT",
+          "REFUND"
+        ],
+        "title": "PaymentAttemptType"
+      },
+      "PaymentOperationRequest": {
+        "properties": {},
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PaymentOperationRequest"
+      },
       "PaymentStatus": {
         "type": "string",
         "enum": [
@@ -2021,6 +3574,7 @@
         ],
         "title": "PaymentStatus"
       },
+<<<<<<< HEAD
       "PickupCredentialRequest": {
         "properties": {
           "otp_code": {
@@ -2049,6 +3603,8 @@
         "type": "object",
         "title": "PickupCredentialRequest"
       },
+=======
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "PickupRecordRead": {
         "properties": {
           "id": {
@@ -2097,6 +3653,77 @@
         ],
         "title": "PickupRecordRead"
       },
+<<<<<<< HEAD
+=======
+      "PreparationItemRead": {
+        "properties": {
+          "menu_item_id": {
+            "type": "integer",
+            "title": "Menu Item Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "menu_item_id",
+          "name",
+          "quantity"
+        ],
+        "title": "PreparationItemRead"
+      },
+      "PreparationUpdateRequest": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/BatchStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "PreparationUpdateRequest"
+      },
+      "RefundKind": {
+        "type": "string",
+        "enum": [
+          "FULL",
+          "ITEM_PARTIAL"
+        ],
+        "title": "RefundKind"
+      },
+      "RestaurantOverviewRead": {
+        "properties": {
+          "restaurant": {
+            "$ref": "#/components/schemas/RestaurantSummaryRead"
+          },
+          "status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Status Counts"
+          },
+          "pending_decisions": {
+            "type": "integer",
+            "title": "Pending Decisions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "restaurant",
+          "status_counts",
+          "pending_decisions"
+        ],
+        "title": "RestaurantOverviewRead"
+      },
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "RestaurantRead": {
         "properties": {
           "id": {
@@ -2154,6 +3781,45 @@
           "available_menu_item_count"
         ],
         "title": "RestaurantRead"
+      },
+      "RestaurantSummaryRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "cuisine_type": {
+            "type": "string",
+            "title": "Cuisine Type"
+          },
+          "campus_id": {
+            "type": "integer",
+            "title": "Campus Id"
+          },
+          "base_delivery_fee": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Base Delivery Fee"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "cuisine_type",
+          "campus_id",
+          "base_delivery_fee",
+          "is_active"
+        ],
+        "title": "RestaurantSummaryRead"
       },
       "Role": {
         "type": "string",

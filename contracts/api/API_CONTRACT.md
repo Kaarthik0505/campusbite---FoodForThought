@@ -2,8 +2,8 @@
 
 This document separates implemented endpoints from remaining proposed feature endpoints. Only the
 implemented list is generated in `../openapi/openapi.json`. Proposed routes below are planning
-contracts, not server behavior or existing Pydantic schemas. Agree on them and add concrete schemas
-before implementation. Restaurant, payment, and delivery partner operations remain simulated.
+contracts, not server behavior or existing Pydantic schemas. Restaurant, payment, and delivery
+partner operations remain simulated.
 
 Base prefix: `/api/v1`. JSON errors use FastAPI's `{ "detail": ... }` envelope unless otherwise
 noted. JWT-protected routes use `Authorization: Bearer <access_token>`.
@@ -27,9 +27,15 @@ route below is not implemented merely because its behavior has been agreed.
 | `GET /slots/{slot_id}` | Bearer JWT, `STUDENT` role | Positive slot ID | Campus-owned `SlotRead` | `401`; `403` wrong role; `404` other-campus/missing slot |
 | `POST /slots/{slot_id}/join` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead` | `401`; `403` wrong role/campus; `404` slot; `409` duplicate/closed/expired/finalized |
 | `DELETE /slots/{slot_id}/participants/me` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead`; repeated leave is idempotent | `401`; `403` wrong role/campus; `404` slot; `409` closed/expired |
-| `POST /orders` | Bearer JWT, `STUDENT` role | `OrderCreateRequest`: `slot_id`, nonempty `items` of `menu_item_id` and positive `quantity` | `OrderRead`: owner/campus/restaurant derived server-side; item name/price snapshots and subtotal/delivery/platform/total fees | `401`; `403` wrong role/campus; `404` slot/menu item; `409` nonparticipant, closed slot, unavailable/mismatched menu; `422` invalid request |
+| `POST /orders` | Bearer JWT, `STUDENT` role | `OrderCreateRequest`: `slot_id`, nonempty `items` of `menu_item_id`, positive `quantity`, optional `special_instructions` (max 500 characters) | `OrderRead`: owner/campus/restaurant derived server-side; item name/price/instruction/direct-tax snapshots and subtotal/tax/shared-charge/delivery/platform/total breakdown | `401`; `403` wrong role/campus; `404` slot/menu item; `409` nonparticipant, closed slot, unavailable/mismatched menu; `422` invalid request |
 | `GET /orders/me` | Bearer JWT, `STUDENT` role | Optional `limit` (1–100, default 20), `offset` (default 0), `status` | Caller-owned `OrderRead[]`, newest first | `401`; `403` wrong role; `422` invalid query |
-| `GET /orders/{order_id}` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `OrderRead` with item snapshots and fee breakdown | `401`; `403` wrong role; `404` absent or another user's order |
+| `GET /orders/{order_id}` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `OrderRead` with item snapshots and fee/charge breakdown | `401`; `403` wrong role; `404` absent or another user's order |
+| `POST /orders/{order_id}/payments` | Bearer JWT, `STUDENT` role | Required UUID `Idempotency-Key` header; no payment fields | `PaymentActionRead`: attempt and current order; failed outcome is recorded and returned as a normal result | `401`; `403`; `404` absent/other student's order; `409` closed slot, ineligible order, or key/fingerprint mismatch; `422` missing/invalid key or unexpected body fields |
+| `GET /orders/{order_id}/payments` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `PaymentAttemptRead[]`, oldest first; refund attempts include `refund_kind` and `original_payment_attempt_id`; no idempotency key or simulator internals | `401`; `403`; `404` absent/other student's order |
+| `POST /orders/{order_id}/cancel` | Bearer JWT, `STUDENT` role | Required UUID `Idempotency-Key` header; no payment fields | `OrderCancellationRead`: updated order and optional refund attempt; failed refund leaves order paid and confirmed | `401`; `403`; `404` absent/other student's order; `409` closed slot, invalid lifecycle, or key/fingerprint mismatch; `422` missing/invalid key or unexpected body fields |
+| `POST /auth/ws-ticket` | Bearer JWT | None | `{ "ticket": "<opaque-one-time-ticket>", "expires_in": 30 }` | `401` missing/invalid/expired token |
+| `GET /operations/health` | Bearer JWT, `OPERATIONS` role | None | `{ "status": "ok" }` | `401` missing/invalid token; `403` wrong role |
+| WebSocket `/ws` | One-time ticket, see WS contract | Subscription/control messages | Connection control frames and typed event envelopes | Close `4401` invalid ticket, `4403` unsupported user association; subscription errors stay on socket |
 
 Slot expiry and final-window reminders are processed by a managed backend scheduler,
 independently of `GET /slots`. The polling interval is configured by
@@ -45,9 +51,27 @@ restaurant ownership or discovery.
 Unavailable menu items are returned for display but must not be selectable. The order-creation API
 rechecks `is_available` on the server and rejects unavailable items. Client prices and totals are
 never authoritative.
-| `POST /auth/ws-ticket` | Bearer JWT | None | `{ "ticket": "<opaque-one-time-ticket>", "expires_in": 30 }` | `401` missing/invalid/expired token |
-| `GET /operations/health` | Bearer JWT, `OPERATIONS` role | None | `{ "status": "ok" }` | `401` missing/invalid token; `403` wrong role |
-| WebSocket `/ws` | One-time ticket, see WS contract | Subscription/control messages | Connection control frames and typed event envelopes | Close `4401` invalid ticket, `4403` unsupported user association; subscription errors stay on socket |
+
+Payment and cancellation mutations publish no WebSocket event; student order/payment views refresh
+their REST queries after the response. The backend simulator outcome is configured with
+`CAMPUSBITE_PAYMENT_SIMULATOR_OUTCOME` (`success` by default; `failure` is development-only).
+Payment and refund attempt keys are globally unique across orders and operation types. Existing
+payment/cancellation requests retain their v1 SHA-256 fingerprint over authenticated user ID, order
+ID, attempt type, and server-derived amount normalized to two decimal places. The internal item
+refund service uses v2, binding the restaurant actor, order, original payment attempt, exact
+rejection-operation item IDs, and server-derived amount. A matching replay returns the original
+attempt; changed scope returns `409 Conflict`. Clients must use a new key for each failed payment or
+refund retry. Extra JSON fields such as `amount`, `success`, and `outcome` are rejected with `422`.
+Refund history and item allocations are append-only. Multiple successful refunds are permitted, but
+their cumulative amount cannot exceed the original successful payment. The original payment-history
+migration refuses downgrade when any attempt exists. PostgreSQL also protects the current/legacy key
+namespace: migration `g6c1d2e3f4a5b` prevents a new current key from matching a historical legacy
+key, including for direct database writes.
+
+Item-level refunds do not add a public endpoint. Member 2's restaurant service calls Member 1's
+internal `refund_rejected_items(db, *, request, simulator=None, now=None) -> ItemRefundAction`;
+the exact dataclass inputs, result fields, errors, transaction behavior, and ownership are specified
+in the [shared implementation contract](../../docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).
 
 `Role` values are `STUDENT`, `RESTAURANT`, and `OPERATIONS`. `UserRead` deliberately excludes
 password hashes. The WebSocket transport itself is not represented as a REST OpenAPI path; the
@@ -55,7 +79,7 @@ ticket endpoint is.
 
 ## Remaining proposed Phase 3 route inventory
 
-Restaurant discovery, the five campus slot routes, and Batch 3A order create/read routes are
+Restaurant discovery, the five campus slot routes, and Batch 3A/3B order/payment routes are
 implemented and documented in the table above. The remaining routes below are an ownership and
 capability plan; **none of these remaining routes are implemented**. Exact response fields,
 pagination, status transitions, and request schemas must be ratified in a contract PR before
@@ -67,8 +91,6 @@ missing fields or treat proposed routes as implemented behavior.
 | Proposed method and path | Role | Intent | Proposed request/response |
 |---|---|---|---|
 | `GET /campuses` | Public or authenticated (decision pending) | List active campuses and central pickup point names | Query filters/pagination TBD; returns campus summaries |
-| `POST /orders/{order_id}/payment/confirm` | Student | Batch 3B: initiate/confirm simulated payment for the caller's order | Full individual amount is item subtotal + restaurant base delivery fee + configured platform fee. Payment history, failure/retry, and refund workflow are Batch 3B; not implemented in Batch 3A |
-| `POST /orders/{order_id}/cancel` | Student | Batch 3B: cancel the caller's order while its slot is active | A paid order requires a full simulated refund and preserved history before leaving; after slot closure return a lifecycle conflict |
 | `GET /orders/{order_id}/pickup` | Student | Read the caller's pickup availability/credential | Only available after the corresponding batch/order arrival; credential transport/storage policy required |
 
 Batch 3A implements individual order creation and owner-scoped reads with server-calculated
@@ -90,16 +112,33 @@ pending in the Business Rules.
 
 ### Member 2 — restaurant dashboard
 
-| Proposed method and path | Role | Intent | Proposed request/response |
-|---|---|---|---|
-| `GET /restaurant/batches` | Restaurant | List batches for the authenticated restaurant only | Status filter/pagination TBD; never accept an arbitrary restaurant owner id |
-| `GET /restaurant/batches/{batch_id}` | Restaurant | Read an assigned-restaurant batch and its permanently finalized member orders | Unassigned restaurant resources are denied; never infer membership from all orders for the slot |
-| `POST /restaurant/batches/{batch_id}/accept` | Restaurant | Acknowledge receipt of a submitted batch | No body; `SUBMITTED` → `ACCEPTED`. This is not discretionary approval; restaurants cannot reject finalized batches |
-| `PATCH /restaurant/batches/{batch_id}/preparation` | Restaurant | Update simulated preparation state | Only agreed progress values; `ACCEPTED` → `PREPARING` |
-| `POST /restaurant/batches/{batch_id}/ready` | Restaurant | Mark food packed and ready for delivery-partner collection at the restaurant | `PREPARING` → `READY`; this is not arrival at campus |
+Implemented under `/restaurant` and aligned with the finalized
+[Business Rules](../../docs/phase-3/BUSINESS_RULES.md) and
+[shared implementation contract](../../docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md).
+All routes require the `RESTAURANT` role and scope every query by the authenticated user's
+`restaurant_id`; a missing/unlinked restaurant returns 403, and batches owned by another restaurant
+return 404. Batch membership and preparation quantities are read only from the persisted
+`orders.batch_id` membership.
+
+| Method and path | Role | Behavior |
+|---|---|---|
+| `GET /restaurant/overview` | Restaurant | Restaurant identity, per-status batch counts, and `pending_decisions` (SUBMITTED batches awaiting acknowledgement) |
+| `GET /restaurant/batches` | Restaurant | Paginated queue (`page`, `page_size` 1–100, `status` filter); returns `SUBMITTED` and later batches only (never `CREATED`); items include `order_count` and `item_count` from permanent membership |
+| `GET /restaurant/batches/{batch_id}` | Restaurant | Batch detail: slot context, permanent member orders with item snapshots, and `preparation_items` aggregated across permanent members; returns 404 for another restaurant's batch |
+| `POST /restaurant/batches/{batch_id}/accept` | Restaurant | Acknowledge a `SUBMITTED` batch (`SUBMITTED` → `ACCEPTED`); anything else returns 409. This is not discretionary approval and there is no reject action |
+| `PATCH /restaurant/batches/{batch_id}/preparation` | Restaurant | Body `{status: "PREPARING"}` only; `ACCEPTED` → `PREPARING`, member orders `CONFIRMED` → `PREPARING`; else 409/422 |
+| `POST /restaurant/batches/{batch_id}/ready` | Restaurant | `PREPARING` → `READY`; member orders `PREPARING` → `READY`; else 409. READY means packed for delivery-partner collection at the restaurant, not campus arrival |
+
+Notes: `CREATED` batches are an internal pre-submission state and are hidden from the restaurant
+queue; `finalize_batch` promotes the batch to `SUBMITTED` and writes permanent `orders.batch_id`
+membership. Restaurants cannot reject finalized batches (no reject endpoint exists). Restaurant-side
+events published after commit: `restaurant.batch_accepted`, `restaurant.preparation_updated`,
+`batch.ready` (plus `batch.updated` for each transition), delivered to the `batch`, `restaurant`, and
+`campus` rooms.
 
 ### Member 3 — operations dashboard
 
+<<<<<<< HEAD
 | Proposed method and path | Role | Intent | Proposed request/response |
 |---|---|---|---|
 | `GET /operations/overview` | Operations | Read persisted global batch counts and queues | Implemented; no campus scope |
@@ -110,6 +149,27 @@ pending in the Business Rules.
 | `PATCH /operations/batches/{batch_id}/assignment/status` | Operations | Advance assignment from `PICKED_UP` to `IN_TRANSIT` | Implemented; only valid after dispatch; repeat is idempotent; emits committed `batch.updated` |
 | `POST /operations/batches/{batch_id}/arrival` | Operations | Record campus pickup-point arrival | Implemented for a dispatched batch |
 | `POST /operations/orders/{order_id}/pickup/verify` | Operations | Verify an order-specific OTP or QR credential | Implemented using the existing secure service; body contains exactly one of `otp_code` or `qr_token` (order ID comes from the path) |
+=======
+Implemented under `/operations`. All routes require the `OPERATIONS` role. Operations is a global
+scope, so filters are never access controls, and every batch query reads permanent
+`orders.batch_id` membership rather than slot-wide orders.
+
+| Method and path | Role | Behavior |
+|---|---|---|
+| `GET /operations/overview` | Operations | Counts by batch, assignment, and order status plus campus, batch, assignment, and order totals |
+| `GET /operations/batches` | Operations | Paginated batch summaries (`status` filter, `page`, `page_size` 1–100); `total_delivery_charge` is not authoritative for new batches and may be `null` |
+| `GET /operations/batches/{batch_id}` | Operations | Batch fields, assignment summary, and pickup-point context; 404 for an unknown batch |
+| `POST /operations/batches/{batch_id}/assignment` | Operations | `partner_name`/`partner_phone` -> assignment; requires a `READY` batch and moves it to `ASSIGNED`; re-posting updates the existing partner |
+| `PATCH /operations/batches/{batch_id}/assignment/status` | Operations | `{status}` -> updated assignment; only `ASSIGNED` -> `PICKED_UP` -> `IN_TRANSIT` -> `ARRIVED` -> `COMPLETED` are allowed, else 409 |
+| `POST /operations/batches/{batch_id}/dispatch` | Operations | No body; requires an `ASSIGNED` batch; transactionally moves the batch to `DISPATCHED`, the assignment to `IN_TRANSIT`, and member orders to `DISPATCHED` |
+| `POST /operations/batches/{batch_id}/arrival` | Operations | No body; requires a `DISPATCHED` batch; moves the batch to `ARRIVED`, the assignment to `ARRIVED`, member orders to `ARRIVED`, and creates each member order's pickup credential |
+| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Body with exactly one OTP or QR credential -> collection result; the order id comes from the path, and verification requires an `ARRIVED` order and batch |
+
+Notes: `READY` is a restaurant state, not campus arrival; assignment and dispatch follow readiness,
+and pickup verification follows `ARRIVED`. Operations events (`delivery.assigned`,
+`delivery.dispatched`, `delivery.arrived`, `pickup.completed`) are published after the state
+transaction commits to the batch, restaurant, campus, and operations rooms.
+>>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
 
 ## Shared HTTP behavior to retain
 

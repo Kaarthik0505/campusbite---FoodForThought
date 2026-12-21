@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import func, or_, select
@@ -18,30 +18,10 @@ REMINDER_WINDOW_MINUTES = 10
 
 
 def _as_utc(value: datetime | None) -> datetime:
-    now = value or datetime.now(timezone.utc)
+    now = value or datetime.now(UTC)
     if now.tzinfo is None:
-        return now.replace(tzinfo=timezone.utc)
-    return now.astimezone(timezone.utc)
-
-
-def _queue_expiration_event(db: Session, slot: Slot, occurred_at: datetime) -> None:
-    dedupe_key = f"{EventType.SLOT_EXPIRED.value}:{slot.id}"
-    if db.scalar(select(SlotEventOutbox.id).where(SlotEventOutbox.dedupe_key == dedupe_key)):
-        return
-    db.add(
-        SlotEventOutbox(
-            event_id=uuid4(),
-            dedupe_key=dedupe_key,
-            event_type=EventType.SLOT_EXPIRED.value,
-            entity_id=str(slot.id),
-            occurred_at=occurred_at,
-            payload={"expires_at": slot.expires_at.isoformat(), "status": SlotStatus.EXPIRED.value},
-            slot_id=slot.id,
-            campus_id=slot.campus_id,
-            restaurant_id=slot.restaurant_id,
-            next_attempt_at=occurred_at,
-        )
-    )
+        return now.replace(tzinfo=UTC)
+    return now.astimezone(UTC)
 
 
 def validate_slot_duration(duration_minutes: int) -> None:
@@ -71,7 +51,7 @@ def create_slot(
     if creator.role != Role.STUDENT or creator.campus_id != campus.id:
         raise DomainError("Slot creator must be a student at the selected campus", status_code=403)
 
-    start = starts_at or datetime.now(timezone.utc)
+    start = starts_at or datetime.now(UTC)
     slot = Slot(
         campus_id=campus.id,
         restaurant_id=restaurant.id,
@@ -109,11 +89,11 @@ def ensure_slot_accepts_members(
     if slot is None:
         raise DomainError("Slot not found", status_code=404)
     current_time = _as_utc(now)
-    expires_at = _as_utc(slot.expires_at)
-    if current_time >= expires_at:
-        slot.status = SlotStatus.EXPIRED
-        _queue_expiration_event(db, slot, current_time)
+    if current_time >= _as_utc(slot.expires_at):
+        from app.services.batch_service import finalize_locked_slot
+
         try:
+            finalize_locked_slot(db, slot, now=current_time)
             db.commit()
         except Exception:
             db.rollback()
@@ -124,6 +104,21 @@ def ensure_slot_accepts_members(
     if slot.delivery_batch is not None:
         raise DomainError("Slot membership is finalized", status_code=409)
     return slot
+
+
+def expire_open_slot_if_due(
+    db: Session,
+    slot: Slot,
+    *,
+    now: datetime | None = None,
+) -> bool:
+    current_time = _as_utc(now)
+    if slot.status != SlotStatus.OPEN or current_time < _as_utc(slot.expires_at):
+        return False
+    from app.services.batch_service import finalize_locked_slot
+
+    finalize_locked_slot(db, slot, now=current_time)
+    return True
 
 
 def join_slot(
@@ -154,7 +149,7 @@ def join_slot(
     participant = SlotParticipant(
         slot_id=slot.id,
         user_id=user.id,
-        joined_at=datetime.now(timezone.utc),
+        joined_at=datetime.now(UTC),
     )
     db.add(participant)
     try:
@@ -202,7 +197,7 @@ def leave_slot(
     if participant is None:
         db.rollback()
         return False
-    participant.left_at = datetime.now(timezone.utc)
+    participant.left_at = datetime.now(UTC)
     db.commit()
     return True
 
@@ -221,11 +216,12 @@ def close_expired_slots(
     if campus_id is not None:
         query = query.where(Slot.campus_id == campus_id)
     slots = list(db.scalars(query.order_by(Slot.id).with_for_update(skip_locked=True)).all())
-    for slot in slots:
-        slot.status = SlotStatus.EXPIRED
-        _queue_expiration_event(db, slot, current_time)
     if slots:
+        from app.services.batch_service import finalize_locked_slot
+
         try:
+            for slot in slots:
+                finalize_locked_slot(db, slot, now=current_time)
             db.commit()
         except Exception:
             db.rollback()

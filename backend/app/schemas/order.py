@@ -9,6 +9,7 @@ from app.schemas.common import TimestampedRead
 class OrderItemCreate(BaseModel):
     menu_item_id: int = Field(gt=0)
     quantity: int = Field(gt=0)
+    special_instructions: str | None = Field(default=None, max_length=500)
 
 
 class OrderCreateRequest(BaseModel):
@@ -21,8 +22,10 @@ class OrderItemRead(TimestampedRead):
     menu_item_id: int
     menu_item_name: str
     quantity: int
+    special_instructions: str | None
     unit_price: Decimal
     line_total: Decimal
+    direct_tax_amount: Decimal
 
 
 class OrderRead(TimestampedRead):
@@ -33,6 +36,8 @@ class OrderRead(TimestampedRead):
     status: OrderStatus
     payment_status: PaymentStatus
     items_subtotal: Decimal
+    direct_item_tax_total: Decimal
+    shared_item_charge_amount: Decimal
     delivery_fee: Decimal
     platform_fee: Decimal
     total_amount: Decimal

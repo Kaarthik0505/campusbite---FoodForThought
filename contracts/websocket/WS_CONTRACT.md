@@ -113,6 +113,12 @@ settle nullable fields, exact status enums, whether private events use order roo
 delivery ordering/idempotency policy. Room subscriptions are authorization scopes; the event
 producer must also select the correct recipient rooms for each emitted record.
 
+Item-level rejection and partial-refund notifications are not yet represented in the `EventType`
+registry or this payload table. The refund service emits no event. Member 2 owns the student
+notification integration, but must agree an order-scoped event type, sanitized payload, and student
+recipient authorization with Member 1/shared event owners before adding a publisher. Do not reuse
+the broad `batch.updated` payload for item/payment details visible to other batch subscribers.
+
 The in-app reminder is emitted as `slot.reminder` during the final 10-minute window. A unique
 `slot_reminders` row and its outbox event commit together, one per slot participant. The event is
 sent only to the intended active participant's private user room and contains no participant
