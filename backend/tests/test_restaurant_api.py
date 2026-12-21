@@ -491,3 +491,74 @@ def test_accept_publishes_events(client, db: Session, monkeypatch) -> None:
     assert ("batch", str(batch.id)) in rooms
     assert ("restaurant", str(restaurant_a.id)) in rooms
     assert ("campus", str(campus.id)) in rooms
+
+
+def test_ready_event_reaches_operations_after_commit(
+    client,
+    db: Session,
+    monkeypatch,
+) -> None:
+    campus, restaurant, _, restaurant_user, _, _, student = create_environment(db)
+    batch, _ = create_batch(db, campus, restaurant, student, {"Paneer Tikka": 1})
+    published = []
+    committed_statuses = []
+
+    async def fake_broadcast(rooms, message):
+        published.append((tuple(rooms), message))
+        db.expire_all()
+        committed_statuses.append(db.get(DeliveryBatch, batch.id).status)
+
+    monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
+
+    premature = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/ready",
+        headers=auth_headers(restaurant_user),
+    )
+    assert premature.status_code == 409
+    assert published == []
+
+    accepted = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/accept",
+        headers=auth_headers(restaurant_user),
+    )
+    assert accepted.status_code == 200
+    preparing = client.patch(
+        f"/api/v1/restaurant/batches/{batch.id}/preparation",
+        json={"status": "PREPARING"},
+        headers=auth_headers(restaurant_user),
+    )
+    assert preparing.status_code == 200
+    published.clear()
+    committed_statuses.clear()
+
+    ready = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/ready",
+        headers=auth_headers(restaurant_user),
+    )
+
+    assert ready.status_code == 200
+    ready_event = next(
+        message for _, message in published if message["event_type"] == "batch.ready"
+    )
+    ready_rooms = next(
+        rooms for rooms, message in published if message["event_type"] == "batch.ready"
+    )
+    assert set(ready_rooms) == {
+        ("batch", str(batch.id)),
+        ("restaurant", str(restaurant.id)),
+        ("campus", str(campus.id)),
+        ("role", "OPERATIONS"),
+    }
+    assert ready_event["entity_id"] == str(batch.id)
+    assert ready_event["payload"] == {
+        "batch_id": batch.id,
+        "slot_id": batch.slot_id,
+        "restaurant_id": restaurant.id,
+        "campus_id": campus.id,
+        "status": "READY",
+    }
+    assert committed_statuses
+    assert all(status == BatchStatus.READY for status in committed_statuses)
+    assert "otp_code" not in str(ready_event)
+    assert "qr_token" not in str(ready_event)
+    assert "partner_phone" not in str(ready_event)
