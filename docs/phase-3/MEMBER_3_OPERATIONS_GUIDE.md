@@ -52,7 +52,8 @@ in sync through the commands below.
 and restaurant rooms. It refreshes operations queries for `batch.created`, `batch.updated`,
 `batch.ready`, `delivery.assigned`, `delivery.dispatched`, `delivery.arrived`, and
 `pickup.completed`. `pickup.available` is sent privately to the order owner and does not contain a
-credential.
+credential. `batch.ready` also targets the operations role room so newly ready batches trigger a
+refresh even before the operations client has subscribed to that batch's entity room.
 
 ## 4. Events and shared ownership
 

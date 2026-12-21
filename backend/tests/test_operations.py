@@ -350,6 +350,9 @@ def test_pickup_completion_event_is_order_scoped_and_contains_no_credentials(
         rooms: tuple[tuple[str, str], ...],
         message: dict[str, object],
     ) -> None:
+        db.expire_all()
+        assert db.get(Order, order.id).status == OrderStatus.COLLECTED
+        assert db.get(DeliveryBatch, batch.id).status == BatchStatus.COMPLETED
         events.append((rooms, message))
 
     monkeypatch.setattr(manager, "broadcast_rooms", capture_broadcast)

@@ -37,6 +37,7 @@ from app.services.restaurant_batch_service import (
 from app.websocket.events import (
     batch_event_payload,
     publish_batch_event,
+    publish_operations_event,
     publish_order_rejected_event,
 )
 
@@ -240,7 +241,7 @@ async def ready(
 ) -> BatchDetailRead:
     batch = mark_ready(db, user, batch_id)
     payload = batch_event_payload(batch)
-    await publish_batch_event(batch, EventType.BATCH_READY, payload)
+    await publish_operations_event(batch, EventType.BATCH_READY, payload)
     await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
     return _detail_after_action(db, batch.id, user)
 

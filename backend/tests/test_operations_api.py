@@ -714,11 +714,17 @@ def test_pickup_completion_waits_for_every_batch_member(client, db: Session) -> 
 
 
 def test_pickup_and_batch_completion_roll_back_together(
-    client, db: Session
+    client, db: Session, monkeypatch
 ) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, order = create_ready_batch(db, campus, restaurant, student)
     headers = auth_headers(ops)
+    published = []
+
+    async def fake_broadcast(rooms, message):
+        published.append((rooms, message))
+
+    monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
 
     client.post(
         f"/api/v1/operations/batches/{batch.id}/assignment",
@@ -732,6 +738,7 @@ def test_pickup_and_batch_completion_roll_back_together(
         select(PickupRecord).where(PickupRecord.order_id == order.id)
     )
     assert record is not None
+    published.clear()
 
     def fail_when_completing_assignment(session, _flush_context, _instances) -> None:
         if session is db and any(
@@ -761,6 +768,7 @@ def test_pickup_and_batch_completion_roll_back_together(
         select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
     )
     assert assignment.status == AssignmentStatus.ARRIVED
+    assert published == []
 
 
 def test_operations_events_published_after_commit(client, db: Session, monkeypatch) -> None:
@@ -773,7 +781,9 @@ def test_operations_events_published_after_commit(client, db: Session, monkeypat
     async def fake_broadcast(rooms, message):
         published.append((rooms, message))
         db.expire_all()
-        committed_statuses.append(db.get(DeliveryBatch, batch.id).status)
+        committed_statuses.append(
+            (message["event_type"], db.get(DeliveryBatch, batch.id).status)
+        )
 
     monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
 
@@ -790,13 +800,46 @@ def test_operations_events_published_after_commit(client, db: Session, monkeypat
     assert ("batch", str(batch.id)) in rooms
     assert ("role", "OPERATIONS") in rooms
     assert committed_statuses
-    assert all(value == BatchStatus.ASSIGNED for value in committed_statuses)
+    assert all(status == BatchStatus.ASSIGNED for _, status in committed_statuses)
     assigned_event = next(
         message for _, message in published
         if message["event_type"] == "delivery.assigned"
     )
     assert "partner_name" not in assigned_event["payload"]
     assert "partner_phone" not in assigned_event["payload"]
+
+    published.clear()
+    committed_statuses.clear()
+    response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/dispatch",
+        headers=auth_headers(ops),
+    )
+    assert response.status_code == 200, response.text
+    dispatch_event = next(
+        message for _, message in published
+        if message["event_type"] == "delivery.dispatched"
+    )
+    assert dispatch_event["entity_id"] == str(batch.id)
+    assert "partner_phone" not in str(dispatch_event["payload"])
+    assert committed_statuses
+    assert all(status == BatchStatus.DISPATCHED for _, status in committed_statuses)
+
+    published.clear()
+    committed_statuses.clear()
+    response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/arrival",
+        headers=auth_headers(ops),
+    )
+    assert response.status_code == 200, response.text
+    arrival_event = next(
+        message for _, message in published
+        if message["event_type"] == "delivery.arrived"
+    )
+    assert arrival_event["entity_id"] == str(batch.id)
+    assert "otp_code" not in str(arrival_event["payload"])
+    assert "qr_token" not in str(arrival_event["payload"])
+    assert committed_statuses
+    assert all(status == BatchStatus.ARRIVED for _, status in committed_statuses)
 
 
 def test_invalid_assignment_does_not_publish_event(client, db: Session, monkeypatch) -> None:
