@@ -170,6 +170,14 @@ export default function OperationsBatchDetailPage() {
                   {createAssignmentMutation.isPending ? 'Assigning…' : 'Assign partner'}
                 </button>
               </form>
+              {createAssignmentMutation.error ? (
+                <p className="text-sm text-destructive">
+                  {createAssignmentMutation.error instanceof ApiError &&
+                  typeof createAssignmentMutation.error.detail === 'string'
+                    ? createAssignmentMutation.error.detail
+                    : createAssignmentMutation.error.message}
+                </p>
+              ) : null}
             </div>
           )}
         </section>

@@ -68,14 +68,22 @@ do not infer batch membership from a shared slot or treat global operations acce
 
 ## 5. Validation and regeneration
 
-Run the focused operations API tests from `backend/`:
+Run the backend operations, lifecycle, and pickup regression tests from `backend/`:
 
 ```powershell
-pytest tests/test_operations_api.py
+pytest tests/test_operations.py tests/test_operations_api.py tests/test_business_rules.py
+```
+
+Run the operations UI tests, lint, and production build from `frontend/`:
+
+```powershell
+npm test
+npm run lint
+npm run build
 ```
 
 For row-locking and concurrency coverage, configure `CAMPUSBITE_TEST_DATABASE_URL` with a
-PostgreSQL test database before running:
+dedicated PostgreSQL 16 test database before running:
 
 ```powershell
 pytest tests/test_postgres_integration.py

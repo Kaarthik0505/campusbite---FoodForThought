@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 
@@ -558,7 +558,10 @@ def test_pickup_before_arrival_does_not_mutate_records(db: Session) -> None:
         total_delivery_charge=Decimal("50.00"),
         finalized_at=datetime.now(timezone.utc),
     )
-    db.add_all([record, batch])
+    db.add(batch)
+    db.flush()
+    order.batch_id = batch.id
+    db.add(record)
     db.commit()
 
     with pytest.raises(DomainError, match="has not arrived"):
@@ -592,7 +595,10 @@ def test_repeated_pickup_is_rejected_without_mutation(db: Session) -> None:
         total_delivery_charge=Decimal("50.00"),
         finalized_at=datetime.now(timezone.utc),
     )
-    db.add_all([record, batch])
+    db.add(batch)
+    db.flush()
+    order.batch_id = batch.id
+    db.add(record)
     db.commit()
 
     with pytest.raises(DomainError, match="already been collected"):
@@ -641,7 +647,11 @@ def test_successful_pickup_marks_only_the_exact_order_collected(db: Session) -> 
         hashed_password="not-used",
         role=Role.OPERATIONS,
     )
-    db.add_all([collected_record, other_record, batch, operations_user])
+    db.add_all([batch, operations_user])
+    db.flush()
+    collected_order.batch_id = batch.id
+    other_order.batch_id = batch.id
+    db.add_all([collected_record, other_record])
     db.commit()
 
     record = verify_pickup(

@@ -69,7 +69,7 @@ export function OperationsEventsBridge() {
       })
     }
     previousStatus.current = status
-  }, [accessToken, queryClient, status, subscribe])
+  }, [accessToken, queryClient, refreshBatchRooms, status, subscribe])
 
   return null
 }

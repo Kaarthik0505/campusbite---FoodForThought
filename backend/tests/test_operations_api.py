@@ -29,6 +29,7 @@ from app.models.slot import Slot
 from app.models.user import User
 from app.services.batch_service import finalize_batch
 from app.services.operations_service import update_assignment_status
+from app.services.slot_service import create_slot as create_active_slot
 from app.websocket import manager as websocket_manager
 
 
@@ -413,6 +414,104 @@ def test_verify_pickup_after_arrival(client, db: Session, monkeypatch) -> None:
     assert record is not None
     assert record.otp_code not in str(pickup_event)
     assert record.qr_token not in str(pickup_event)
+
+
+def test_student_restaurant_operations_pickup_workflow(
+    client,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    campus, restaurant, student, ops, restaurant_user = create_environment(db)
+    item = create_menu_item(db, restaurant, "Campus Meal", "12.00")
+    slot = create_active_slot(
+        db,
+        campus_id=campus.id,
+        restaurant_id=restaurant.id,
+        creator_id=student.id,
+        starts_at=datetime.now(UTC) - timedelta(minutes=1),
+        duration_minutes=45,
+    )
+
+    order_response = client.post(
+        "/api/v1/orders",
+        json={
+            "slot_id": slot.id,
+            "items": [{"menu_item_id": item.id, "quantity": 1}],
+        },
+        headers=auth_headers(student),
+    )
+    assert order_response.status_code == 201, order_response.text
+    order_id = order_response.json()["id"]
+
+    monkeypatch.setattr(
+        "app.services.payment_service.simulate_payment_outcome",
+        lambda _: True,
+    )
+    payment_response = client.post(
+        f"/api/v1/orders/{order_id}/payments",
+        headers={
+            **auth_headers(student),
+            "Idempotency-Key": str(uuid4()),
+        },
+    )
+    assert payment_response.status_code == 200, payment_response.text
+    assert payment_response.json()["order"]["payment_status"] == "PAID"
+
+    slot.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    db.commit()
+    batch = finalize_batch(db, slot_id=slot.id, now=datetime.now(UTC))
+    assert batch is not None
+    batch_id = batch.id
+
+    accepted = client.post(
+        f"/api/v1/restaurant/batches/{batch_id}/accept",
+        headers=auth_headers(restaurant_user),
+    )
+    assert accepted.status_code == 200, accepted.text
+    preparing = client.patch(
+        f"/api/v1/restaurant/batches/{batch_id}/preparation",
+        json={"status": "PREPARING"},
+        headers=auth_headers(restaurant_user),
+    )
+    assert preparing.status_code == 200, preparing.text
+    ready = client.post(
+        f"/api/v1/restaurant/batches/{batch_id}/ready",
+        headers=auth_headers(restaurant_user),
+    )
+    assert ready.status_code == 200, ready.text
+    assert ready.json()["status"] == "READY"
+
+    assignment = client.post(
+        f"/api/v1/operations/batches/{batch_id}/assignment",
+        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
+        headers=auth_headers(ops),
+    )
+    assert assignment.status_code == 201, assignment.text
+    dispatch = client.post(
+        f"/api/v1/operations/batches/{batch_id}/dispatch",
+        headers=auth_headers(ops),
+    )
+    assert dispatch.status_code == 200, dispatch.text
+    arrival = client.post(
+        f"/api/v1/operations/batches/{batch_id}/arrival",
+        headers=auth_headers(ops),
+    )
+    assert arrival.status_code == 200, arrival.text
+
+    pickup_record = db.scalar(
+        select(PickupRecord).where(PickupRecord.order_id == order_id)
+    )
+    assert pickup_record is not None
+    collected = client.post(
+        f"/api/v1/operations/orders/{order_id}/pickup/verify",
+        json={"otp_code": pickup_record.otp_code},
+        headers=auth_headers(ops),
+    )
+    assert collected.status_code == 200, collected.text
+
+    db.expire_all()
+    assert db.get(Order, order_id).status == OrderStatus.COLLECTED
+    assert db.get(DeliveryBatch, batch_id).status == BatchStatus.COMPLETED
 
 
 def test_verify_pickup_wrong_credential(client, db: Session) -> None:
