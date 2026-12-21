@@ -1,4 +1,7 @@
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_role
@@ -18,7 +21,7 @@ from app.schemas.operations import (
     OperationsPickupVerifyRequest,
 )
 from app.schemas.pickup import PickupRecordRead
-from app.schemas.websocket import EventType
+from app.schemas.websocket import EventEnvelope, EventType
 from app.services.operations_service import (
     _batch_detail_read,
     _batch_read,
@@ -33,13 +36,28 @@ from app.services.operations_service import (
     verify_pickup_for_operations,
 )
 from app.websocket.events import (
-    delivery_event_payload,
     publish_operations_event,
-    publish_order_event,
 )
+from app.websocket.manager import manager
 
 router = APIRouter()
 operations_user = require_role(Role.OPERATIONS)
+
+
+async def _publish_private_event(
+    event_type: EventType,
+    *,
+    entity_id: int,
+    room: tuple[str, str],
+    payload: dict[str, object],
+) -> None:
+    event = EventEnvelope(
+        event_type=event_type,
+        occurred_at=datetime.now(UTC),
+        entity_id=str(entity_id),
+        payload=payload,
+    )
+    await manager.broadcast_rooms((room,), event.model_dump(mode="json"))
 
 
 @router.get("/health")
@@ -101,7 +119,20 @@ async def create_assignment(
         await publish_operations_event(
             batch,
             EventType.DELIVERY_ASSIGNED,
-            delivery_event_payload(batch, assignment),
+            {
+                "batch_id": batch.id,
+                "status": assignment.status.value,
+                "assigned_at": assignment.assigned_at,
+            },
+        )
+        await publish_operations_event(
+            batch,
+            EventType.BATCH_UPDATED,
+            {
+                "batch_id": batch.id,
+                "status": batch.status.value,
+                "changed_at": batch.updated_at,
+            },
         )
     return DeliveryAssignmentRead.model_validate(assignment)
 
@@ -116,20 +147,25 @@ async def update_assignment_status_endpoint(
     _: User = Depends(operations_user),
     db: Session = Depends(get_db),
 ) -> DeliveryAssignmentRead:
+    if body.status != AssignmentStatus.IN_TRANSIT:
+        raise DomainError(
+            "Use the dispatch, arrival, and pickup actions for those lifecycle transitions",
+            status_code=409,
+        )
     assignment = update_assignment_status(
         db, batch_id=batch_id, status=body.status
     )
     batch = db.get(DeliveryBatch, batch_id)
     if batch is not None:
-        event_type = {
-            AssignmentStatus.PICKED_UP: EventType.DELIVERY_DISPATCHED,
-            AssignmentStatus.IN_TRANSIT: EventType.DELIVERY_DISPATCHED,
-            AssignmentStatus.ARRIVED: EventType.DELIVERY_ARRIVED,
-        }.get(assignment.status, EventType.DELIVERY_ASSIGNED)
         await publish_operations_event(
             batch,
-            event_type,
-            delivery_event_payload(batch, assignment),
+            EventType.BATCH_UPDATED,
+            {
+                "batch_id": batch.id,
+                "status": batch.status.value,
+                "assignment_status": assignment.status.value,
+                "changed_at": assignment.updated_at,
+            },
         )
     return DeliveryAssignmentRead.model_validate(assignment)
 
@@ -147,7 +183,21 @@ async def dispatch(
     await publish_operations_event(
         batch,
         EventType.DELIVERY_DISPATCHED,
-        delivery_event_payload(batch, batch.assignment),
+        {
+            "batch_id": batch.id,
+            "status": batch.status.value,
+            "assignment_status": batch.assignment.status.value,
+            "dispatched_at": batch.assignment.dispatched_at,
+        },
+    )
+    await publish_operations_event(
+        batch,
+        EventType.BATCH_UPDATED,
+        {
+            "batch_id": batch.id,
+            "status": batch.status.value,
+            "changed_at": batch.updated_at,
+        },
     )
     return _batch_detail_read(batch)
 
@@ -165,8 +215,34 @@ async def arrival(
     await publish_operations_event(
         batch,
         EventType.DELIVERY_ARRIVED,
-        delivery_event_payload(batch, batch.assignment),
+        {
+            "batch_id": batch.id,
+            "campus_id": batch.campus_id,
+            "pickup_point_name": batch.campus.pickup_point_name,
+            "status": batch.status.value,
+            "arrived_at": batch.assignment.arrived_at,
+        },
     )
+    await publish_operations_event(
+        batch,
+        EventType.BATCH_UPDATED,
+        {
+            "batch_id": batch.id,
+            "status": batch.status.value,
+            "changed_at": batch.updated_at,
+        },
+    )
+    orders = list(db.scalars(select(Order).where(Order.batch_id == batch.id)))
+    for order in orders:
+        await _publish_private_event(
+            EventType.PICKUP_AVAILABLE,
+            entity_id=order.id,
+            room=("user", str(order.user_id)),
+            payload={
+                "order_id": order.id,
+                "available_at": batch.assignment.arrived_at,
+            },
+        )
     return _batch_detail_read(batch)
 
 
@@ -196,13 +272,15 @@ async def verify_pickup_endpoint(
     batch_completed = False
     if order is not None:
         batch_completed = complete_batch_after_pickup(db, order)
-        await publish_order_event(
-            order,
+        await _publish_private_event(
             EventType.PICKUP_COMPLETED,
-            {
+            entity_id=order.id,
+            room=("order", str(order.id)),
+            payload={
                 "order_id": order.id,
                 "batch_id": order.batch_id,
                 "status": order.status.value,
+                "collected_at": record.collected_at,
             },
         )
         if batch_completed and order.batch_id is not None:
@@ -211,6 +289,10 @@ async def verify_pickup_endpoint(
                 await publish_operations_event(
                     batch,
                     EventType.BATCH_UPDATED,
-                    delivery_event_payload(batch, batch.assignment),
+                    {
+                        "batch_id": batch.id,
+                        "status": batch.status.value,
+                        "changed_at": batch.updated_at,
+                    },
                 )
     return PickupRecordRead.model_validate(record)
