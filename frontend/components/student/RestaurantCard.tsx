@@ -1,6 +1,6 @@
 import Image from 'next/image'
 import Link from 'next/link'
-import { ArrowUpRight, MapPin, Utensils } from 'lucide-react'
+import { MapPin, Utensils } from 'lucide-react'
 import type { RestaurantRead } from '@/types/api'
 
 export function restaurantImageForCuisine(cuisineType: string): string {
@@ -9,46 +9,67 @@ export function restaurantImageForCuisine(cuisineType: string): string {
     : '/images/campus-kitchen.svg'
 }
 
-export function RestaurantCard({ restaurant }: { restaurant: RestaurantRead }) {
+export function RestaurantCard({
+  restaurant,
+  hasOpenSlot = false,
+}: {
+  restaurant: RestaurantRead
+  hasOpenSlot?: boolean
+}) {
   return (
     <Link
-      className="group overflow-hidden rounded-3xl border border-[#e7e1d5] bg-card shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      className="group flex w-full gap-3 rounded-2xl border border-swiggy-border bg-white p-3 shadow-sm transition hover:border-swiggy-orange/30 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
       href={`/student/restaurants/${restaurant.id}`}
     >
-      <div className="relative h-52 overflow-hidden bg-[#f5ead7]">
+      <div className="relative h-[132px] w-[118px] shrink-0 overflow-hidden rounded-2xl bg-swiggy-store-bg">
         <Image
           alt={`${restaurant.cuisine_type} food illustration`}
           className="object-cover transition duration-500 group-hover:scale-105"
           fill
-          sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
+          sizes="118px"
           src={restaurantImageForCuisine(restaurant.cuisine_type)}
         />
-        <span className="absolute left-4 top-4 rounded-full bg-white/90 px-3 py-1.5 text-xs font-bold text-[#23483c] shadow-sm">
-          {restaurant.cuisine_type}
-        </span>
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent"
+        />
+        <div className="absolute inset-x-2 bottom-2 text-white">
+          <p className="text-xs font-extrabold leading-tight">
+            ₹{restaurant.base_delivery_fee}
+          </p>
+          <p className="mt-0.5 text-[10px] font-medium leading-tight text-white/85">
+            Base delivery fee
+          </p>
+        </div>
       </div>
-      <div className="p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-bold tracking-tight group-hover:text-primary">
-              {restaurant.name}
-            </h3>
-            <p className="mt-1 text-sm leading-5 text-muted">{restaurant.description}</p>
-          </div>
-          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#f8f2e8] text-[#c46736] transition group-hover:bg-[#c46736] group-hover:text-white">
-            <ArrowUpRight aria-hidden="true" className="size-4" />
+
+      <div className="flex min-w-0 flex-1 flex-col py-0.5">
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <h3 className="min-w-0 truncate text-[16px] font-bold text-swiggy-ink">
+            {restaurant.name}
+          </h3>
+          {hasOpenSlot ? (
+            <span className="shrink-0 rounded-full bg-swiggy-orange-soft px-2 py-1 text-[10px] font-bold leading-none text-swiggy-orange">
+              Open slot
+            </span>
+          ) : null}
+        </div>
+
+        <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-swiggy-green-dark">
+          <Utensils aria-hidden="true" className="size-3.5" />
+          {restaurant.available_menu_item_count} menu items
+        </p>
+
+        <div className="mt-2 flex min-w-0 items-center gap-1.5">
+          <span className="max-w-full truncate rounded-full bg-swiggy-canvas px-2 py-1 text-[10px] font-semibold text-swiggy-muted">
+            {restaurant.cuisine_type}
           </span>
         </div>
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs font-medium text-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <MapPin aria-hidden="true" className="size-3.5 text-[#c46736]" />
-            {restaurant.pickup_point_name}
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#edf4ee] px-2.5 py-1.5 text-[#285c45]">
-            <Utensils aria-hidden="true" className="size-3.5" />
-            {restaurant.available_menu_item_count} available
-          </span>
-        </div>
+
+        <p className="mt-auto flex min-w-0 items-center gap-1.5 pt-2 text-xs font-medium text-swiggy-muted">
+          <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-swiggy-orange" />
+          <span className="truncate">{restaurant.pickup_point_name}</span>
+        </p>
       </div>
     </Link>
   )
