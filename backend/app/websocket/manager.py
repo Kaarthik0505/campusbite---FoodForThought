@@ -3,7 +3,6 @@ from collections.abc import Iterable
 from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 
-
 RoomKey = tuple[str, str]
 
 

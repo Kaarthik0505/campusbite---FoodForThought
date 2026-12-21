@@ -302,13 +302,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-<<<<<<< HEAD
-        /** Operations Overview */
-        get: operations["operations_overview_api_v1_operations_overview_get"];
-=======
         /** Overview */
         get: operations["overview_api_v1_operations_overview_get"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         put?: never;
         post?: never;
         delete?: never;
@@ -324,13 +319,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-<<<<<<< HEAD
-        /** Operations Batches */
-        get: operations["operations_batches_api_v1_operations_batches_get"];
-=======
         /** List Batches */
         get: operations["list_batches_api_v1_operations_batches_get"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         put?: never;
         post?: never;
         delete?: never;
@@ -346,13 +336,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-<<<<<<< HEAD
-        /** Operations Batch Detail */
-        get: operations["operations_batch_detail_api_v1_operations_batches__batch_id__get"];
-=======
         /** Batch Detail */
         get: operations["batch_detail_api_v1_operations_batches__batch_id__get"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         put?: never;
         post?: never;
         delete?: never;
@@ -370,30 +355,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-<<<<<<< HEAD
-        /** Operations Assign Batch */
-        post: operations["operations_assign_batch_api_v1_operations_batches__batch_id__assignment_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/operations/batches/{batch_id}/dispatch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Operations Dispatch Batch */
-        post: operations["operations_dispatch_batch_api_v1_operations_batches__batch_id__dispatch_post"];
-=======
         /** Create Assignment */
         post: operations["create_assignment_api_v1_operations_batches__batch_id__assignment_post"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         delete?: never;
         options?: never;
         head?: never;
@@ -413,10 +376,6 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-<<<<<<< HEAD
-        /** Operations Update Assignment Status */
-        patch: operations["operations_update_assignment_status_api_v1_operations_batches__batch_id__assignment_status_patch"];
-=======
         /** Update Assignment Status Endpoint */
         patch: operations["update_assignment_status_endpoint_api_v1_operations_batches__batch_id__assignment_status_patch"];
         trace?: never;
@@ -436,7 +395,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         trace?: never;
     };
     "/api/v1/operations/batches/{batch_id}/arrival": {
@@ -448,13 +406,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-<<<<<<< HEAD
-        /** Operations Arrive Batch */
-        post: operations["operations_arrive_batch_api_v1_operations_batches__batch_id__arrival_post"];
-=======
         /** Arrival */
         post: operations["arrival_api_v1_operations_batches__batch_id__arrival_post"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         delete?: never;
         options?: never;
         head?: never;
@@ -470,10 +423,6 @@ export interface paths {
         };
         get?: never;
         put?: never;
-<<<<<<< HEAD
-        /** Operations Verify Pickup */
-        post: operations["operations_verify_pickup_api_v1_operations_orders__order_id__pickup_verify_post"];
-=======
         /** Verify Pickup Endpoint */
         post: operations["verify_pickup_endpoint_api_v1_operations_orders__order_id__pickup_verify_post"];
         delete?: never;
@@ -578,7 +527,23 @@ export interface paths {
         put?: never;
         /** Ready */
         post: operations["ready_api_v1_restaurant_batches__batch_id__ready_post"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/restaurant/batches/{batch_id}/orders/{order_id}/items/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Order Items */
+        post: operations["reject_order_items_api_v1_restaurant_batches__batch_id__orders__order_id__items_reject_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -594,8 +559,6 @@ export interface components {
          * @enum {string}
          */
         AssignmentStatus: "UNASSIGNED" | "ASSIGNED" | "PICKED_UP" | "IN_TRANSIT" | "ARRIVED" | "COMPLETED";
-<<<<<<< HEAD
-=======
         /** AssignmentStatusUpdate */
         AssignmentStatusUpdate: {
             status: components["schemas"]["AssignmentStatus"];
@@ -633,6 +596,8 @@ export interface components {
         };
         /** BatchOrderItemRead */
         BatchOrderItemRead: {
+            /** Id */
+            id: number;
             /** Menu Item Id */
             menu_item_id: number;
             /** Name */
@@ -643,6 +608,14 @@ export interface components {
             unit_price: string;
             /** Line Total */
             line_total: string;
+            /** Special Instructions */
+            special_instructions?: string | null;
+            /** Rejected At */
+            rejected_at?: string | null;
+            /** Rejection Reason */
+            rejection_reason?: string | null;
+            /** Refund Status */
+            refund_status?: string | null;
         };
         /** BatchOrderRead */
         BatchOrderRead: {
@@ -725,28 +698,17 @@ export interface components {
             /** Duration Minutes */
             duration_minutes: number;
         };
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /**
          * BatchStatus
          * @enum {string}
          */
         BatchStatus: "CREATED" | "SUBMITTED" | "ACCEPTED" | "PREPARING" | "READY" | "ASSIGNED" | "DISPATCHED" | "ARRIVED" | "COMPLETED" | "CANCELLED";
-<<<<<<< HEAD
-        /** DeliveryAssignmentProgressRequest */
-        DeliveryAssignmentProgressRequest: {
-            /**
-             * Status
-             * @constant
-             */
-            status: "IN_TRANSIT";
-=======
         /** DeliveryAssignmentCreate */
         DeliveryAssignmentCreate: {
             /** Partner Name */
             partner_name: string;
             /** Partner Phone */
             partner_phone: string;
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         };
         /** DeliveryAssignmentRead */
         DeliveryAssignmentRead: {
@@ -776,16 +738,6 @@ export interface components {
             /** Arrived At */
             arrived_at: string | null;
         };
-<<<<<<< HEAD
-        /** DeliveryAssignmentUpdate */
-        DeliveryAssignmentUpdate: {
-            /** Partner Name */
-            partner_name: string;
-            /** Partner Phone */
-            partner_phone: string;
-        };
-=======
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /** ErrorResponse */
         ErrorResponse: {
             /** Detail */
@@ -818,8 +770,6 @@ export interface components {
             /** Is Available */
             is_available: boolean;
         };
-<<<<<<< HEAD
-=======
         /** OperationsBatchDetailRead */
         OperationsBatchDetailRead: {
             /** Id */
@@ -855,7 +805,6 @@ export interface components {
             /** Pickup Point Name */
             pickup_point_name: string | null;
         };
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /** OperationsBatchRead */
         OperationsBatchRead: {
             /** Id */
@@ -878,25 +827,6 @@ export interface components {
             restaurant_id: number;
             status: components["schemas"]["BatchStatus"];
             /** Total Delivery Charge */
-<<<<<<< HEAD
-            total_delivery_charge: string;
-            /** Finalized At */
-            finalized_at: string | null;
-            assignment_status?: components["schemas"]["AssignmentStatus"] | null;
-        };
-        /** OperationsOverview */
-        OperationsOverview: {
-            /** Total Batches */
-            total_batches: number;
-            /** Ready For Assignment */
-            ready_for_assignment: number;
-            /** Active Deliveries */
-            active_deliveries: number;
-            /** Arrived Batches */
-            arrived_batches: number;
-            /** Completed Batches */
-            completed_batches: number;
-=======
             total_delivery_charge: string | null;
             /** Finalized At */
             finalized_at: string | null;
@@ -935,7 +865,6 @@ export interface components {
         OrderCancellationRead: {
             order: components["schemas"]["OrderRead"];
             refund_attempt: components["schemas"]["PaymentAttemptRead"] | null;
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         };
         /** OrderCreateRequest */
         OrderCreateRequest: {
@@ -1079,16 +1008,6 @@ export interface components {
          * @enum {string}
          */
         PaymentStatus: "PENDING" | "PAID" | "REFUNDED";
-<<<<<<< HEAD
-        /** PickupCredentialRequest */
-        PickupCredentialRequest: {
-            /** Otp Code */
-            otp_code?: string | null;
-            /** Qr Token */
-            qr_token?: string | null;
-        };
-=======
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /** PickupRecordRead */
         PickupRecordRead: {
             /** Id */
@@ -1110,8 +1029,6 @@ export interface components {
             /** Collected At */
             collected_at: string | null;
         };
-<<<<<<< HEAD
-=======
         /** PreparationItemRead */
         PreparationItemRead: {
             /** Menu Item Id */
@@ -1130,6 +1047,13 @@ export interface components {
          * @enum {string}
          */
         RefundKind: "FULL" | "ITEM_PARTIAL";
+        /** RejectItemsRequest */
+        RejectItemsRequest: {
+            /** Item Ids */
+            item_ids: number[];
+            /** Reason */
+            reason: string;
+        };
         /** RestaurantOverviewRead */
         RestaurantOverviewRead: {
             restaurant: components["schemas"]["RestaurantSummaryRead"];
@@ -1140,7 +1064,6 @@ export interface components {
             /** Pending Decisions */
             pending_decisions: number;
         };
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         /** RestaurantRead */
         RestaurantRead: {
             /** Id */
@@ -1283,10 +1206,6 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
         };
         /** WebSocketTicketResponse */
         WebSocketTicketResponse: {
@@ -2268,11 +2187,7 @@ export interface operations {
             };
         };
     };
-<<<<<<< HEAD
-    operations_overview_api_v1_operations_overview_get: {
-=======
     overview_api_v1_operations_overview_get: {
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -2287,28 +2202,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-<<<<<<< HEAD
-                    "application/json": components["schemas"]["OperationsOverview"];
-=======
                     "application/json": components["schemas"]["OperationsOverviewRead"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 };
             };
         };
     };
-<<<<<<< HEAD
-    operations_batches_api_v1_operations_batches_get: {
-        parameters: {
-            query?: {
-                status?: components["schemas"]["BatchStatus"] | null;
-=======
     list_batches_api_v1_operations_batches_get: {
         parameters: {
             query?: {
                 status?: components["schemas"]["BatchStatus"] | null;
                 page?: number;
                 page_size?: number;
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             };
             header?: never;
             path?: never;
@@ -2336,11 +2240,7 @@ export interface operations {
             };
         };
     };
-<<<<<<< HEAD
-    operations_batch_detail_api_v1_operations_batches__batch_id__get: {
-=======
     batch_detail_api_v1_operations_batches__batch_id__get: {
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -2357,11 +2257,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-<<<<<<< HEAD
-                    "application/json": components["schemas"]["OperationsBatchRead"];
-=======
                     "application/json": components["schemas"]["OperationsBatchDetailRead"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 };
             };
             /** @description Validation Error */
@@ -2375,11 +2271,7 @@ export interface operations {
             };
         };
     };
-<<<<<<< HEAD
-    operations_assign_batch_api_v1_operations_batches__batch_id__assignment_post: {
-=======
     create_assignment_api_v1_operations_batches__batch_id__assignment_post: {
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -2390,20 +2282,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-<<<<<<< HEAD
-                "application/json": components["schemas"]["DeliveryAssignmentUpdate"];
-=======
                 "application/json": components["schemas"]["DeliveryAssignmentCreate"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             };
         };
         responses: {
             /** @description Successful Response */
-<<<<<<< HEAD
-            200: {
-=======
             201: {
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2422,42 +2306,7 @@ export interface operations {
             };
         };
     };
-<<<<<<< HEAD
-    operations_dispatch_batch_api_v1_operations_batches__batch_id__dispatch_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                batch_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DeliveryAssignmentRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    operations_update_assignment_status_api_v1_operations_batches__batch_id__assignment_status_patch: {
-=======
     update_assignment_status_endpoint_api_v1_operations_batches__batch_id__assignment_status_patch: {
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -2468,11 +2317,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-<<<<<<< HEAD
-                "application/json": components["schemas"]["DeliveryAssignmentProgressRequest"];
-=======
                 "application/json": components["schemas"]["AssignmentStatusUpdate"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             };
         };
         responses: {
@@ -2496,11 +2341,7 @@ export interface operations {
             };
         };
     };
-<<<<<<< HEAD
-    operations_arrive_batch_api_v1_operations_batches__batch_id__arrival_post: {
-=======
     dispatch_api_v1_operations_batches__batch_id__dispatch_post: {
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -2517,11 +2358,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-<<<<<<< HEAD
-                    "application/json": components["schemas"]["DeliveryAssignmentRead"];
-=======
                     "application/json": components["schemas"]["OperationsBatchDetailRead"];
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
                 };
             };
             /** @description Validation Error */
@@ -2535,9 +2372,6 @@ export interface operations {
             };
         };
     };
-<<<<<<< HEAD
-    operations_verify_pickup_api_v1_operations_orders__order_id__pickup_verify_post: {
-=======
     arrival_api_v1_operations_batches__batch_id__arrival_post: {
         parameters: {
             query?: never;
@@ -2570,7 +2404,6 @@ export interface operations {
         };
     };
     verify_pickup_endpoint_api_v1_operations_orders__order_id__pickup_verify_post: {
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         parameters: {
             query?: never;
             header?: never;
@@ -2579,15 +2412,9 @@ export interface operations {
             };
             cookie?: never;
         };
-<<<<<<< HEAD
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PickupCredentialRequest"];
-=======
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["OperationsPickupVerifyRequest"] | null;
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             };
         };
         responses: {
@@ -2611,8 +2438,6 @@ export interface operations {
             };
         };
     };
-<<<<<<< HEAD
-=======
     overview_api_v1_restaurant_overview_get: {
         parameters: {
             query?: never;
@@ -2794,5 +2619,68 @@ export interface operations {
             };
         };
     };
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+    reject_order_items_api_v1_restaurant_batches__batch_id__orders__order_id__items_reject_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                batch_id: number;
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectItemsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchDetailRead"];
+                };
+            };
+            /** @description Malformed submission */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Restaurant access required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Batch or order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rejection or refund conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid rejection request or idempotency key */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
 }

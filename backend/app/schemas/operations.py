@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus
+from app.models.enums import AssignmentStatus, BatchStatus
 from app.schemas.common import TimestampedRead
 
 

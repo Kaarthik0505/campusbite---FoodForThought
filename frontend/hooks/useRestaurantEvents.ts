@@ -12,9 +12,10 @@ const INVALIDATING_EVENTS = new Set([
   'restaurant.batch_accepted',
   'restaurant.preparation_updated',
   'batch.ready',
+  'order.item_rejected',
 ])
 
-export function useRestaurantEvents(batchId?: number) {
+export function useRestaurantEvents(batchId?: number, orderIds: number[] = []) {
   const queryClient = useQueryClient()
   const restaurantId = useAuthStore((state) => state.user?.restaurant_id)
 
@@ -34,6 +35,14 @@ export function useRestaurantEvents(batchId?: number) {
       subscribe({ action: 'subscribe', scope: 'batch', entity_id: batchId })
     }
   }, [subscribe, batchId])
+
+  const orderIdsKey = orderIds.join(',')
+  useEffect(() => {
+    if (!orderIdsKey) return
+    for (const token of orderIdsKey.split(',')) {
+      subscribe({ action: 'subscribe', scope: 'order', entity_id: Number(token) })
+    }
+  }, [subscribe, orderIdsKey])
 
   return status
 }

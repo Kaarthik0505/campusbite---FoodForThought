@@ -40,11 +40,9 @@ def get_operations_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
 =======
 from app.models.campus import Campus
 from app.models.delivery import DeliveryAssignment
-from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus, Role
+from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus
 from app.models.order import Order
 from app.models.pickup import PickupRecord
-from app.models.restaurant import Restaurant
-from app.models.user import User
 from app.schemas.operations import (
     OperationsBatchDetailRead,
     OperationsBatchRead,

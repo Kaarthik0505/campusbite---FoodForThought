@@ -34,12 +34,14 @@ export function BatchCard({ batch }: { batch: BatchQueueItem }) {
           <dt className="font-semibold text-foreground">{batch.item_count}</dt>
           <dd>items</dd>
         </div>
-        <div>
-          <dt className="font-semibold text-foreground">
-            {currency.format(Number(batch.total_delivery_charge))}
-          </dt>
-          <dd>delivery charge</dd>
-        </div>
+        {batch.total_delivery_charge != null ? (
+          <div>
+            <dt className="font-semibold text-foreground">
+              {currency.format(Number(batch.total_delivery_charge))}
+            </dt>
+            <dd>delivery charge</dd>
+          </div>
+        ) : null}
       </dl>
     </Link>
   )

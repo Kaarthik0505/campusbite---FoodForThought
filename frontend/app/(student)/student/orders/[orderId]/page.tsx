@@ -1,13 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorState } from '@/components/common/ErrorState'
 import { LoadingState } from '@/components/common/LoadingState'
 import { orderQueryKeys, ordersApi, slotQueryKeys, slotsApi } from '@/services/api/client'
+import { useCampusBiteWebSocket } from '@/services/websocket/client'
 import { useAuthStore } from '@/store/useAuthStore'
+import type { CampusBiteEvent } from '@/types/websocket'
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -49,6 +51,24 @@ export default function StudentOrderDetailPage() {
     queryFn: () => ordersApi.paymentHistory(accessToken ?? '', orderId),
     enabled: Boolean(orderData && accessToken && user?.role === 'STUDENT'),
   })
+  const handleSocketEvent = useCallback(
+    (event: CampusBiteEvent) => {
+      if (event.event_type !== 'order.item_rejected') return
+      void queryClient.invalidateQueries({ queryKey: orderQueryKeys.detail(userId, orderId) })
+      void queryClient.invalidateQueries({ queryKey: orderQueryKeys.all })
+      void queryClient.invalidateQueries({ queryKey: orderQueryKeys.payments(userId, orderId) })
+    },
+    [orderId, queryClient, userId],
+  )
+  const { status: socketStatus, subscribe } = useCampusBiteWebSocket(handleSocketEvent)
+
+  useEffect(() => {
+    if (socketStatus !== 'connected' || !validOrderId || user?.role !== 'STUDENT') {
+      return
+    }
+    subscribe({ action: 'subscribe', scope: 'order', entity_id: orderId })
+  }, [socketStatus, subscribe, orderId, user?.role, validOrderId])
+
   const invalidateOrderState = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: orderQueryKeys.detail(userId, orderId) }),

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.models.batch import DeliveryBatch
 from app.models.order import Order
@@ -15,7 +15,7 @@ async def publish_batch_event(
 ) -> None:
     envelope = EventEnvelope(
         event_type=event_type,
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
         entity_id=str(batch.id),
         payload=payload,
     )
@@ -34,7 +34,7 @@ async def publish_operations_event(
 ) -> None:
     envelope = EventEnvelope(
         event_type=event_type,
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
         entity_id=str(batch.id),
         payload=payload,
     )
@@ -54,7 +54,7 @@ async def publish_order_event(
 ) -> None:
     envelope = EventEnvelope(
         event_type=event_type,
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
         entity_id=str(order.id),
         payload=payload,
     )
@@ -67,6 +67,20 @@ async def publish_order_event(
     if order.batch_id is not None:
         rooms.append(("batch", str(order.batch_id)))
     await manager.broadcast_rooms(rooms, envelope.model_dump(mode="json"))
+
+
+async def publish_order_rejected_event(
+    order: Order,
+    event_type: EventType,
+    payload: dict[str, object],
+) -> None:
+    envelope = EventEnvelope(
+        event_type=event_type,
+        occurred_at=datetime.now(UTC),
+        entity_id=str(order.id),
+        payload=payload,
+    )
+    await manager.broadcast_rooms([("order", str(order.id))], envelope.model_dump(mode="json"))
 
 
 def batch_event_payload(batch: DeliveryBatch) -> dict[str, object]:

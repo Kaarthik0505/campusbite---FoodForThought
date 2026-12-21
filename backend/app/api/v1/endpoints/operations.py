@@ -39,7 +39,6 @@ from app.api.dependencies import require_role
 from app.core.exceptions import DomainError
 from app.db.session import get_db
 from app.models.batch import DeliveryBatch
-from app.models.delivery import DeliveryAssignment
 from app.models.enums import AssignmentStatus, BatchStatus, Role
 from app.models.order import Order
 from app.models.user import User
