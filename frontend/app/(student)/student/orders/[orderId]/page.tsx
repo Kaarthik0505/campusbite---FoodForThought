@@ -58,27 +58,21 @@ export default function StudentOrderDetailPage() {
   const invalidateOrderState = useCallback(
     async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: orderQueryKeys.detail(userId, orderId) }),
         queryClient.invalidateQueries({ queryKey: orderQueryKeys.all }),
-        queryClient.invalidateQueries({ queryKey: orderQueryKeys.payments(userId, orderId) }),
         queryClient.invalidateQueries({ queryKey: slotQueryKeys.all }),
       ])
     },
-    [orderId, queryClient, userId],
+    [queryClient],
   )
   const handleSocketEvent = useCallback(
     (event: CampusBiteEvent) => {
       if (!studentOrderTrackingEventTypes.has(event.event_type)) return
-      void queryClient.invalidateQueries({ queryKey: orderQueryKeys.detail(userId, orderId) })
       void queryClient.invalidateQueries({ queryKey: orderQueryKeys.all })
       if (event.event_type.startsWith('slot.')) {
         void queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
       }
-      if (event.event_type === 'order.item_rejected') {
-        void queryClient.invalidateQueries({ queryKey: orderQueryKeys.payments(userId, orderId) })
-      }
     },
-    [orderId, queryClient, userId],
+    [queryClient],
   )
   const { status: socketStatus, subscribe } = useCampusBiteWebSocket(handleSocketEvent)
 

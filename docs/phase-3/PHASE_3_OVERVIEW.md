@@ -181,9 +181,12 @@ durable record; refetch authoritative API state after reconnect.
 ### Contracts and docs tooling
 
 `scripts/export-openapi.py` exports REST OpenAPI from the FastAPI app to
-`contracts/openapi/openapi.json`. From `frontend/`, `npm run generate:api-types` uses the pinned
-`openapi-typescript` tool to produce `frontend/types/generated-api.ts`. The generated spec does not
-describe the WebSocket protocol; event types live in the WebSocket schema and contract.
+`contracts/openapi/openapi.json`. Run export and `--check` through the Docker backend image so
+generation uses the exact versions in `backend/requirements.lock`; this keeps Decimal schema
+metadata consistent with the deployed application runtime. From `frontend/`,
+`npm run generate:api-types` uses the pinned `openapi-typescript` tool to produce
+`frontend/types/generated-api.ts`. The generated spec does not describe the WebSocket protocol;
+event types live in the WebSocket schema and contract.
 
 The current team, responsibility, architecture, and ER docs are indexed in
 [`docs/README.md`](../README.md). Coordinate changes to models, schemas, API routes, migrations,
