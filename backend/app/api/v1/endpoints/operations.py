@@ -28,7 +28,6 @@ from app.services.operations_service import (
     _batch_detail_read,
     _batch_read,
     arrival_batch,
-    complete_batch_after_pickup,
     create_or_update_assignment,
     dispatch_batch,
     get_operations_batch_detail,
@@ -316,7 +315,11 @@ async def verify_pickup_endpoint(
     order = db.get(Order, order_id)
     batch_completed = False
     if order is not None:
-        batch_completed = complete_batch_after_pickup(db, order)
+        if order.batch_id is not None:
+            batch = db.get(DeliveryBatch, order.batch_id)
+            batch_completed = (
+                batch is not None and batch.status == BatchStatus.COMPLETED
+            )
         await _publish_private_event(
             EventType.PICKUP_COMPLETED,
             entity_id=order.id,

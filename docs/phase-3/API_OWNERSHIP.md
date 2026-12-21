@@ -126,11 +126,11 @@ requires the `OPERATIONS` role; operations is a global scope, so filters are nev
 | `POST /api/v1/operations/batches/{batch_id}/arrival` | Operations | No body -> `OperationsBatchDetailRead` | Requires a `DISPATCHED` batch and picked-up/in-transit assignment; sets batch/assignment and member orders to arrived and creates pickup records |
 | `POST /api/v1/operations/orders/{order_id}/pickup/verify` | Operations | Exactly one OTP or QR credential -> `PickupRecordRead` | Verifies the path's exact order after arrival and marks it collected; invalid credentials return 403 |
 
-The pickup verification action both verifies and marks collection complete in the existing
-`verify_pickup` service. A batch and assignment become `COMPLETED` after every permanent batch
-member is collected. `READY` is a restaurant state, not campus arrival. Delivery/batch events are
-published after commit to batch, restaurant, campus, and operations rooms; pickup availability is
-private to the order owner and contains no credential. Missing/invalid authentication returns 401,
+The pickup verification action verifies the credential, marks the order collected, and, when all
+permanent members are collected, completes the batch and assignment in the same transaction. `READY`
+is a restaurant state, not campus arrival. Delivery/batch events are published after commit to
+batch, restaurant, campus, and operations rooms; pickup availability is private to the order owner
+and contains no credential. Missing/invalid authentication returns 401,
 a non-operations role or invalid pickup credential returns 403, missing resources return 404,
 invalid lifecycle actions return 409, and invalid requests return 422.
 

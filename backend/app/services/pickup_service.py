@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
 from app.models.batch import DeliveryBatch
-from app.models.enums import BatchStatus, OrderStatus
+from app.models.delivery import DeliveryAssignment
+from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus
 from app.models.order import Order
 from app.models.pickup import PickupRecord
 
@@ -21,22 +22,38 @@ def verify_pickup(
 ) -> PickupRecord:
     if (otp_code is None) == (qr_token is None):
         raise DomainError("Provide exactly one OTP or QR token")
-    order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
-    if order is None:
-        raise DomainError("Order not found", status_code=404)
-    if order.status != OrderStatus.ARRIVED:
-        raise DomainError("Order has not arrived at the pickup point", status_code=409)
-    if order.batch_id is None:
+
+    order_batch_id = db.scalar(select(Order.batch_id).where(Order.id == order_id))
+    if order_batch_id is None:
+        if db.scalar(select(Order.id).where(Order.id == order_id)) is None:
+            raise DomainError("Order not found", status_code=404)
         raise DomainError("Order is not a member of a finalized batch", status_code=409)
+
     batch = db.scalar(
         select(DeliveryBatch)
-        .where(DeliveryBatch.id == order.batch_id)
+        .where(DeliveryBatch.id == order_batch_id)
         .with_for_update()
     )
     if batch is None or batch.status != BatchStatus.ARRIVED:
         raise DomainError("Delivery batch has not arrived at the pickup point", status_code=409)
+
+    order = db.scalar(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if order is None:
+        raise DomainError("Order not found", status_code=404)
+    if order.status != OrderStatus.ARRIVED:
+        raise DomainError("Order has not arrived at the pickup point", status_code=409)
+    if order.batch_id != batch.id:
+        raise DomainError("Order is not a member of a finalized batch", status_code=409)
     record = db.scalar(
-        select(PickupRecord).where(PickupRecord.order_id == order_id).with_for_update()
+        select(PickupRecord)
+        .where(PickupRecord.order_id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if record is None:
         raise DomainError("Pickup record not found", status_code=404)
@@ -52,6 +69,24 @@ def verify_pickup(
     record.collected_at = datetime.now(UTC)
     record.verified_by_id = verified_by_id
     order.status = OrderStatus.COLLECTED
+
+    member_statuses = db.scalars(
+        select(Order.status).where(Order.batch_id == batch.id)
+    )
+    if all(status == OrderStatus.COLLECTED for status in member_statuses):
+        assignment = db.scalar(
+            select(DeliveryAssignment)
+            .where(DeliveryAssignment.batch_id == batch.id)
+            .with_for_update()
+        )
+        if assignment is None or assignment.status != AssignmentStatus.ARRIVED:
+            raise DomainError(
+                "Delivery assignment is not ready to complete",
+                status_code=409,
+            )
+        batch.status = BatchStatus.COMPLETED
+        assignment.status = AssignmentStatus.COMPLETED
+
     db.commit()
     db.refresh(record)
     return record

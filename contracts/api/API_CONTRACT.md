@@ -151,7 +151,7 @@ scope, so filters are never access controls. Order propagation and completion us
 | `PATCH /operations/batches/{batch_id}/assignment/status` | Operations | `{status: "IN_TRANSIT"}` -> updated assignment; requires dispatch/pickup first; invalid lifecycle transitions return 409 |
 | `POST /operations/batches/{batch_id}/dispatch` | Operations | No body -> batch detail; requires an `ASSIGNED` batch, moves it to `DISPATCHED`, assignment to `PICKED_UP`, and member orders to `DISPATCHED` |
 | `POST /operations/batches/{batch_id}/arrival` | Operations | No body -> batch detail; requires a `DISPATCHED` batch, moves it and its assignment to `ARRIVED`, advances member orders, and creates pickup records |
-| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Exactly one `otp_code` or `qr_token` -> pickup record; order ID is in the path; verifies and collects that order after arrival; invalid credentials return 403 |
+| `POST /operations/orders/{order_id}/pickup/verify` | Operations | Exactly one `otp_code` or `qr_token` -> pickup record; order ID is in the path; verifies and collects that order after arrival; completes the batch in the same transaction when every member is collected; invalid credentials return 403 |
 
 Notes: `READY` is a restaurant state, not campus arrival; assignment and dispatch follow readiness,
 and pickup verification follows `ARRIVED`. After state commits, delivery and batch events are sent

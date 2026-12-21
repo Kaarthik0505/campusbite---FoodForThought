@@ -19,15 +19,6 @@ from app.schemas.operations import (
 from app.services.pickup_service import verify_pickup as svc_verify_pickup
 
 
-ASSIGNMENT_TRANSITIONS = {
-    AssignmentStatus.UNASSIGNED: (AssignmentStatus.ASSIGNED,),
-    AssignmentStatus.ASSIGNED: (AssignmentStatus.PICKED_UP,),
-    AssignmentStatus.PICKED_UP: (AssignmentStatus.IN_TRANSIT,),
-    AssignmentStatus.IN_TRANSIT: (AssignmentStatus.ARRIVED,),
-    AssignmentStatus.ARRIVED: (AssignmentStatus.COMPLETED,),
-}
-
-
 def operations_overview(db: Session) -> OperationsOverviewRead:
     campus_count = db.scalar(select(func.count()).select_from(Campus)) or 0
     batch_rows = db.execute(
@@ -164,6 +155,12 @@ def update_assignment_status(
     batch_id: int,
     status: AssignmentStatus,
 ) -> DeliveryAssignment:
+    if status != AssignmentStatus.IN_TRANSIT:
+        raise DomainError(
+            "Use the dispatch and arrival actions for assignment lifecycle transitions",
+            status_code=409,
+        )
+
     batch = db.scalar(
         select(DeliveryBatch).where(DeliveryBatch.id == batch_id).with_for_update()
     )
@@ -178,35 +175,21 @@ def update_assignment_status(
     if assignment is None:
         raise DomainError("Assignment not found", status_code=404)
 
-    allowed = ASSIGNMENT_TRANSITIONS.get(assignment.status, ())
-    if status not in allowed:
+    if assignment.status != AssignmentStatus.PICKED_UP:
         raise DomainError(
             f"Cannot move assignment from {assignment.status.value} to {status.value}",
             status_code=409,
         )
-    if status == AssignmentStatus.PICKED_UP and batch.status != BatchStatus.ASSIGNED:
-        raise DomainError("Batch must be assigned before pickup", status_code=409)
-    if status == AssignmentStatus.IN_TRANSIT and batch.status != BatchStatus.DISPATCHED:
+    if batch.status != BatchStatus.DISPATCHED:
         raise DomainError("Batch must be dispatched before in-transit", status_code=409)
-    if status == AssignmentStatus.ARRIVED and batch.status != BatchStatus.DISPATCHED:
-        raise DomainError("Batch must be dispatched before arrival", status_code=409)
 
     now = datetime.now(UTC)
     assignment.status = status
-    if status == AssignmentStatus.PICKED_UP:
-        batch.status = BatchStatus.DISPATCHED
-        assignment.dispatched_at = now
-    elif status == AssignmentStatus.IN_TRANSIT:
-        assignment.dispatched_at = assignment.dispatched_at or now
-    elif status == AssignmentStatus.ARRIVED:
-        batch.status = BatchStatus.ARRIVED
-        assignment.arrived_at = now
+    assignment.dispatched_at = assignment.dispatched_at or now
 
-    db.add(batch)
     db.add(assignment)
     db.commit()
     db.refresh(assignment)
-    db.refresh(batch)
     return assignment
 
 
@@ -320,36 +303,6 @@ def verify_pickup_for_operations(
         qr_token=qr_token,
         verified_by_id=verified_by_id,
     )
-
-
-def complete_batch_after_pickup(db: Session, order: Order) -> bool:
-    if order.batch_id is None:
-        return False
-    batch = db.scalar(
-        select(DeliveryBatch)
-        .where(DeliveryBatch.id == order.batch_id)
-        .with_for_update()
-    )
-    if batch is None:
-        return False
-
-    members = _batch_orders(db, batch)
-    if not members or not all(member.status == OrderStatus.COLLECTED for member in members):
-        return False
-
-    batch.status = BatchStatus.COMPLETED
-    assignment = db.scalar(
-        select(DeliveryAssignment)
-        .where(DeliveryAssignment.batch_id == batch.id)
-        .with_for_update()
-    )
-    if assignment is not None:
-        assignment.status = AssignmentStatus.COMPLETED
-        db.add(assignment)
-    db.add(batch)
-    db.commit()
-    db.refresh(batch)
-    return True
 
 
 def _batch_read(batch: DeliveryBatch) -> OperationsBatchRead:

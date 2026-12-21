@@ -1,41 +1,22 @@
 import importlib.util
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
-<<<<<<< HEAD
-from threading import Barrier, BrokenBarrierError, Event
-
-import pytest
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
-=======
 from pathlib import Path
-from threading import Event
+from threading import Barrier, BrokenBarrierError, Event
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.orm import Session
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.exceptions import DomainError
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
 from app.models.enums import (
-<<<<<<< HEAD
     AssignmentStatus,
-    BatchStatus,
-    OrderStatus,
-    PaymentStatus,
-    Role,
-)
-from app.models.delivery import DeliveryAssignment
-from app.models.order import Order
-from app.models.pickup import PickupRecord
-=======
     BatchStatus,
     OrderStatus,
     PaymentAttemptStatus,
@@ -43,17 +24,18 @@ from app.models.pickup import PickupRecord
     PaymentStatus,
     Role,
 )
+from app.models.delivery import DeliveryAssignment
 from app.models.order import Order
+from app.models.pickup import PickupRecord
 from app.models.payment import PaymentAttempt
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot, SlotEventOutbox, SlotParticipant
 from app.models.user import User
 from app.services.batch_service import finalize_batch
 from app.services.operations_service import (
-    assign_delivery_partner,
+    create_or_update_assignment,
     dispatch_batch,
-    mark_delivery_in_transit,
+    update_assignment_status,
 )
 from app.services.pickup_service import verify_pickup
 from app.services.slot_service import create_slot, join_slot
@@ -558,7 +540,7 @@ def test_postgres_concurrent_assignment_allows_one_winner(db: Session) -> None:
         worker_db = session_factory()
         try:
             barrier.wait(timeout=5)
-            assign_delivery_partner(
+            create_or_update_assignment(
                 worker_db,
                 batch_id=batch.id,
                 partner_name=f"Campus Driver {partner_number}",
@@ -588,7 +570,7 @@ def test_postgres_concurrent_assignment_allows_one_winner(db: Session) -> None:
     assert len(assignments) == 1
 
 
-def test_postgres_concurrent_in_transit_transition_is_idempotent(db: Session) -> None:
+def test_postgres_concurrent_in_transit_transition_allows_one_winner(db: Session) -> None:
     if db.get_bind().dialect.name != "postgresql":
         pytest.skip("Concurrent row locking semantics require PostgreSQL")
 
@@ -603,7 +585,7 @@ def test_postgres_concurrent_in_transit_transition_is_idempotent(db: Session) ->
     )
     db.add(batch)
     db.commit()
-    assign_delivery_partner(
+    create_or_update_assignment(
         db,
         batch_id=batch.id,
         partner_name="Campus Driver",
@@ -619,8 +601,12 @@ def test_postgres_concurrent_in_transit_transition_is_idempotent(db: Session) ->
         worker_db = session_factory()
         try:
             barrier.wait(timeout=5)
-            _, changed = mark_delivery_in_transit(worker_db, batch_id=batch.id)
-            outcomes.append("changed" if changed else "already")
+            update_assignment_status(
+                worker_db,
+                batch_id=batch.id,
+                status=AssignmentStatus.IN_TRANSIT,
+            )
+            outcomes.append("changed")
         except (DomainError, BrokenBarrierError):
             outcomes.append("rejected")
         finally:
@@ -635,7 +621,7 @@ def test_postgres_concurrent_in_transit_transition_is_idempotent(db: Session) ->
     assignment = db.scalar(
         select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
     )
-    assert sorted(outcomes) == ["already", "changed"]
+    assert sorted(outcomes) == ["changed", "rejected"]
     assert assignment is not None
     assert assignment.status == AssignmentStatus.IN_TRANSIT
 

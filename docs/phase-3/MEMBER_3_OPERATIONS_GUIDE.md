@@ -19,8 +19,8 @@ contract](SHARED_IMPLEMENTATION_CONTRACT.md), and the [API ownership reference](
 - Dispatch and arrival update only permanent batch members. Arrival creates pickup records for the
   batch's orders.
 - Pickup verification checks exactly one OTP or QR credential against the order ID in the path.
-  Successful verification collects that order; the batch and assignment complete when all batch
-  members are collected.
+  Successful verification collects that order; when it is the last uncollected member, the batch
+  and assignment are completed in that same transaction.
 - The owner-only pickup credential read API is outside Member 3's operations endpoints. The
   `pickup.available` event is a credential-free notification, not credential delivery.
 
@@ -73,6 +73,15 @@ Run the focused operations API tests from `backend/`:
 ```powershell
 pytest tests/test_operations_api.py
 ```
+
+For row-locking and concurrency coverage, configure `CAMPUSBITE_TEST_DATABASE_URL` with a
+PostgreSQL test database before running:
+
+```powershell
+pytest tests/test_postgres_integration.py
+```
+
+PostgreSQL-only cases are skipped when the test database URL is not configured.
 
 From the repository root, export the backend OpenAPI schema and regenerate the frontend API types:
 
