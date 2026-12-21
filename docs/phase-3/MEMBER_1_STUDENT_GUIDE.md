@@ -196,11 +196,11 @@ already includes `PENDING_PAYMENT`, `CONFIRMED`, `CANCELLED`, `PREPARING`, `READ
 
 Student order list/detail views display the current order, batch, and delivery assignment statuses
 and the campus `pickup_point_name`. They refresh owner-scoped REST state after lifecycle events and
-reconnect. A pickup credential must still be fetched through a separate authenticated,
-order-specific endpoint only when the order/batch is eligible. `PickupRecordRead` deliberately
-does not include OTP or QR values; never expose credentials in ordinary order responses or events.
-The current pickup verification service checks one credential against one specific order after
-arrival.
+reconnect. The student fetches a pickup credential through the authenticated
+`GET /api/v1/orders/{order_id}/pickup` route only while both the order and batch are `ARRIVED` and
+the order is uncollected. `PickupCredentialRead` is separate from the operations
+`PickupRecordRead`, which deliberately excludes OTP/QR values. Never expose credentials in ordinary
+order responses or events. Operations verifies each credential against its specific order.
 
 ## 3. Proposed backend ownership
 
@@ -208,10 +208,9 @@ Member 1 owns student-facing read/write routes listed in
 [API ownership](API_OWNERSHIP.md): platform-wide restaurant/menu discovery, campus-scoped slot
 listing and participation, student slot creation, personal orders, simulated payment action, and
 own pickup credential read. Restaurant reads, the five slot routes, Batch 3A order routes, Batch 3B
-payment/cancellation, and Batch 3C finalization are implemented. Student order tracking is
-integrated with the existing WebSocket client and owner-scoped order reads. Reward crediting and
-the student pickup-credential route remain separate work; reward terms and credential response
-policy must not be invented.
+payment/cancellation, Batch 3C finalization, and owner-only pickup credential retrieval are
+implemented. Student order tracking is integrated with the existing WebSocket client and
+owner-scoped order reads. Reward crediting remains separate work; reward terms must not be invented.
 
 Implement endpoint modules/schemas under `backend/app/api/v1/endpoints/` and
 `backend/app/schemas/`; reuse `slot_service.py`, `order_service.py`, and read-only model queries.
@@ -241,7 +240,10 @@ database commits; expiry and reminder events use the transactional outbox. Stude
 views subscribe to the authenticated campus and their own order/batch rooms, refetch after
 `batch.created` and lifecycle events, and refetch authoritative API state after reconnect.
 `OrderRead` carries the permanent batch ID/status, delivery assignment status, and campus pickup
-point needed for tracking. The student pickup-credential route remains separate and unimplemented.
+point needed for tracking. The student reads their order-specific pickup credential from
+`GET /api/v1/orders/{order_id}/pickup` only after both the order and batch are `ARRIVED`; access
+ends when the order is collected. Ordinary order responses and WebSocket events never contain
+credentials.
 
 Follow exact producer/consumer assignments and privacy scopes in
 [WebSocket event ownership](WEBSOCKET_EVENT_OWNERSHIP.md). On reconnect, refetch the API. Never

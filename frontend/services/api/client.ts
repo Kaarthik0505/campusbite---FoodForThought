@@ -9,6 +9,7 @@ import type {
   OrderCreateRequest,
   OrderRead,
   OrderStatus,
+  PickupCredentialRead,
   RestaurantRead,
   SlotCreateRequest,
   SlotRead,
@@ -150,6 +151,12 @@ export const ordersApi = {
   },
   get: (accessToken: string, orderId: number) =>
     apiRequest<OrderRead>(`/orders/${orderId}`, {}, accessToken),
+  pickupCredential: (accessToken: string, orderId: number) =>
+    apiRequest<PickupCredentialRead>(
+      `/orders/${orderId}/pickup`,
+      {},
+      accessToken,
+    ),
   payment: (accessToken: string, orderId: number, idempotencyKey: string) =>
     apiRequest<PaymentActionRead>(
       `/orders/${orderId}/payments`,
@@ -200,6 +207,8 @@ export const orderQueryKeys = {
     [...orderQueryKeys.all, 'detail', userId, orderId] as const,
   payments: (userId: number | null, orderId: number) =>
     [...orderQueryKeys.all, 'payments', userId, orderId] as const,
+  pickupCredential: (userId: number | null, orderId: number) =>
+    [...orderQueryKeys.all, 'pickup-credential', userId, orderId] as const,
 }
 
 export function clearOrderQueries(queryClient: QueryClient): void {

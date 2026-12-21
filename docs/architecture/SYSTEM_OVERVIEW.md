@@ -55,9 +55,10 @@ in broad room events.
 - `app/db`: engine/session and development seed.
 - `app/websocket`: process-local single-use ticket store and connection/room manager.
 
-Student restaurant/menu, slot, individual order, simulated payment/history, and cancellation/refund
-REST routes are implemented. Batch finalization/permanent membership, restaurant operations,
-delivery, reward, and pickup feature routes remain unimplemented.
+Student restaurant/menu, slot, individual order, simulated payment/history, cancellation/refund,
+and owner-only pickup credential REST routes are implemented. Batch finalization, restaurant and
+operations workflows, and delivery lifecycle routes are implemented; reward routes remain
+unimplemented.
 
 ## Slot and order lifecycles
 
@@ -94,8 +95,9 @@ stateDiagram-v2
 ```
 
 The order payment and active-slot cancellation/refund transitions are implemented through a
-backend-controlled simulator; the batch lifecycle and delivery transitions remain documented but
-unimplemented. Cancellation and payment retry are disabled after slot closure. There is no fixed
+backend-controlled simulator. Pickup credentials are created on batch arrival, fetched only by the
+owning student before collection, and verified by operations for that exact order. Cancellation
+and payment retry are disabled after slot closure. There is no fixed
 participant limit. The scheduler sends a private in-app slot reminder during the final 10-minute
 window. Member 1 publishes `batch.created` only after committed permanent membership and
 restaurant-visible submission. The batch lifecycle is documented in the authoritative

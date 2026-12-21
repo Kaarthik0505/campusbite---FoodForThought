@@ -118,8 +118,9 @@ Batch 3A implements individual order creation/read APIs, cart/order UI, server-d
 full per-order delivery/platform fee composition, and immutable item snapshots. Batch 3B implements
 simulated payment, idempotent attempt history, and active-slot cancellation/refunds. Batch 3C now
 implements internal slot-close finalization, exact permanent membership, and transactional
-`batch.created` publication through the outbox. Restaurant and operations feature APIs, reward
-crediting, and pickup credential creation remain unimplemented. The repository head is
+`batch.created` publication through the outbox. Restaurant and operations feature APIs and pickup
+credential creation/retrieval are implemented. Reward crediting remains unimplemented. The
+repository head is
 `h7b3c9d1e4f6`; the shared development database revision is not asserted here.
 
 ### Edge cases to decide and implement

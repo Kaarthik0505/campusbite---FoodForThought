@@ -16,6 +16,12 @@ class PickupCredentialRequest(BaseModel):
     qr_token: str | None = None
 
 
+class PickupCredentialRead(BaseModel):
+    order_id: int
+    otp_code: str
+    qr_token: str
+
+
 class PickupRecordRead(TimestampedRead):
     order_id: int
     is_collected: bool

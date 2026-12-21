@@ -12,6 +12,34 @@ from app.models.order import Order
 from app.models.pickup import PickupRecord
 
 
+def get_student_pickup_credential(
+    db: Session,
+    *,
+    order_id: int,
+    user_id: int,
+) -> PickupRecord:
+    order = db.scalar(select(Order).where(Order.id == order_id, Order.user_id == user_id))
+    if order is None:
+        raise DomainError("Order not found", status_code=404)
+    if order.status != OrderStatus.ARRIVED or order.batch_id is None:
+        raise DomainError(
+            "Pickup credential is not available before arrival",
+            status_code=409,
+        )
+
+    batch = db.get(DeliveryBatch, order.batch_id)
+    if batch is None or batch.status != BatchStatus.ARRIVED:
+        raise DomainError(
+            "Pickup credential is not available before arrival",
+            status_code=409,
+        )
+
+    record = db.scalar(select(PickupRecord).where(PickupRecord.order_id == order_id))
+    if record is None or record.is_collected:
+        raise DomainError("Pickup credential is no longer available", status_code=409)
+    return record
+
+
 def verify_pickup(
     db: Session,
     *,

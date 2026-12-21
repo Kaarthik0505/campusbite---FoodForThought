@@ -238,6 +238,22 @@ Use the agreed lifecycle meanings:
 - Member 3 owns simulated assignment, dispatch, arrival, pickup verification, and completion.
 - A slot with zero eligible paid orders is closed/expired without creating a batch.
 
+### Pickup credential lifecycle
+
+- On the successful `DISPATCHED` → `ARRIVED` transition, Member 3 creates one random OTP and QR
+  token for each exact persisted batch member in the same transaction that marks the batch and
+  member orders `ARRIVED`. No earlier credential creation or replacement route is provided.
+- Member 1 exposes `GET /orders/{order_id}/pickup` for the authenticated owner only. It returns
+  `{order_id, otp_code, qr_token}` only while both the order and its batch are `ARRIVED` and that
+  order is not collected. A missing or another student's order returns 404; pre-arrival or
+  post-collection reads return 409.
+- Operations verifies exactly one credential against the order ID in the path. Successful
+  verification marks only that order `COLLECTED`; the batch and assignment become `COMPLETED` only
+  when every persisted batch member has been collected. Invalid credentials return 403.
+- The owner-only `pickup.available` event carries the order ID and availability timestamp, never a
+  credential. Ordinary order responses, operation batch reads, WebSocket events, and logs must not
+  contain OTP/QR values. The operations `PickupRecordRead` response also excludes them.
+
 The approved unavailable-item rule is item-level only: require a reason, refund only the rejected
 item's amount and attributable charges while other items remain active, preserve the order/payment
 history, and never reject the batch for one unavailable item. The refund service is Member 1-owned;

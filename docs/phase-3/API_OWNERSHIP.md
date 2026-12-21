@@ -60,7 +60,7 @@ request/response summaries and earlier proposed route names.
 | `POST /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header; no payment fields -> attempt and current order | Server derives full amount from persisted order; exact key replay returns original result; another user/order/type/amount with same key returns `409`; historical colliding keys replay only in their original order/type scope; new key for retry; active slot and unpaid order required; outcome is controlled by backend simulator |
 | `GET /api/v1/orders/{order_id}/payments` (**BATCH 3B IMPLEMENTED**) | Student | None -> caller's attempts, including refund kind and original successful payment attempt ID | Owner-only; never exposes idempotency keys or internal provider details |
 | `POST /api/v1/orders/{order_id}/cancel` (**BATCH 3B IMPLEMENTED**) | Student | Required UUID `Idempotency-Key` header, no payment fields -> cancellation result and optional refund attempt | Active slot only; refund key shares the global payment keyspace; mismatched reuse returns `409`; paid order becomes cancelled only after successful full refund; failed refund leaves order paid and confirmed |
-| `GET /api/v1/orders/{order_id}/pickup` | Student | None -> `{order_id, otp_code, qr_token}` or another agreed credential representation | Must belong to caller and be available after arrival; creation/read schema and credential protection are not implemented |
+| `GET /api/v1/orders/{order_id}/pickup` (**IMPLEMENTED**) | Student | None -> `{order_id, otp_code, qr_token}` | Owner-only; returns credentials only while both order and batch are `ARRIVED` and the order is uncollected; another student's order returns 404, unavailable credentials return 409 |
 
 Slot finalization is deliberately not a student HTTP action. The Batch 3C internal finalization
 workflow closes expired slots, selects only `CONFIRMED`/`PAID` orders with a successful persisted
@@ -89,12 +89,14 @@ restaurants only. Campus association remains relevant to fulfilment workflows. R
 are derived from cuisine; no restaurant bio/image columns were added. Menu reads include unavailable
 items with `is_available=false`. Batch 2 implements the five slot routes above. Batch 3A implements
 individual order creation, history, and detail routes; Batch 3B implements individual payment,
-payment history, and order cancellation/refund routes. Finalization, reward, tracking, and pickup
-routes remain **NOT IMPLEMENTED**. Failed/refunded/cancelled orders are excluded from Batch 3C;
+payment history, and order cancellation/refund routes. Reward routes remain **NOT IMPLEMENTED**.
+Order tracking and pickup credential retrieval are implemented. Failed/refunded/cancelled orders
+are excluded from Batch 3C;
 restaurant and operations consumers must rely on the committed batch membership, not payment
 history or slot-wide queries. The finalization workflow exists, but no student-facing finalization
-endpoint is defined. Restaurant and operations APIs are implemented (see below); the separate
-owner-only pickup credential retrieval route remains unimplemented.
+endpoint is defined. Restaurant and operations APIs are implemented (see below). Pickup records
+are created when operations marks a batch arrived; the student route exposes credentials only to
+the owning student while that order and batch remain arrived and the order is uncollected.
 
 ## Restaurant APIs - Member 2
 
