@@ -136,6 +136,7 @@ Add focused tests with each behavior:
 From `frontend/`:
 
 ```powershell
+npm test
 npm run lint
 npx tsc --noEmit
 npm run build
@@ -169,10 +170,12 @@ data.
 When backend routes/schemas change:
 
 1. Implement and test the actual API first.
-2. From repository root, export the running application's generated schema:
+2. From repository root, export the application's generated schema inside the pinned backend
+   container environment. `backend/requirements.lock` pins the runtime used by both the app image
+   and this export command:
 
    ```powershell
-   python scripts/export-openapi.py
+   docker compose run --build --rm --no-deps -v "${PWD}:/workspace" -w /workspace backend python /workspace/scripts/export-openapi.py
    ```
 
 3. From `frontend/`, regenerate API types:
@@ -181,8 +184,14 @@ When backend routes/schemas change:
    npm run generate:api-types
    ```
 
-4. Review the OpenAPI diff to ensure it includes only implemented routes.
-5. Commit source schemas/routes, OpenAPI, generated types, tests, and contract documentation
+4. From repository root, run the structural consistency check in the same pinned environment:
+
+   ```powershell
+   docker compose run --build --rm --no-deps -v "${PWD}:/workspace" -w /workspace backend python /workspace/scripts/export-openapi.py --check
+   ```
+
+5. Review the OpenAPI diff to ensure it includes only implemented routes.
+6. Commit source schemas/routes, OpenAPI, generated types, tests, and contract documentation
    together or in explicitly ordered PRs.
 
 Do not manually add planned routes to OpenAPI. WebSocket is not a REST path in OpenAPI; keep its

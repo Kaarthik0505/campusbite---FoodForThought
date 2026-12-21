@@ -60,8 +60,15 @@ endpoints are not implemented. Browser API/WS URLs use localhost. The frontend s
 `INTERNAL_API_URL=http://backend:8000/api/v1` for container-to-container calls.
 
 See [docs/README.md](docs/README.md) for team, architecture, database, REST, and WebSocket contract
-documentation. Regenerate the API contract with `python scripts/export-openapi.py`; from
-`frontend/`, run `npm run generate:api-types` to update generated TypeScript API types.
+documentation. Generate and check the API contract in the pinned backend container environment:
+
+```powershell
+docker compose run --build --rm --no-deps -v "${PWD}:/workspace" -w /workspace backend python /workspace/scripts/export-openapi.py
+docker compose run --build --rm --no-deps -v "${PWD}:/workspace" -w /workspace backend python /workspace/scripts/export-openapi.py --check
+```
+
+From `frontend/`, run `npm run generate:api-types` to update the TypeScript API types from that
+contract.
 
 The [Phase 3 implementation blueprint](docs/phase-3/PHASE_3_OVERVIEW.md) and
 [shared implementation contract](docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md) assign feature
