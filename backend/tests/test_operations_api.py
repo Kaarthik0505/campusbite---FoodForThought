@@ -473,6 +473,13 @@ def test_assignment_status_transition(client, db: Session) -> None:
     )
     assert dispatch_response.status_code == 200, dispatch_response.text
 
+    invalid_payload_response = client.patch(
+        f"/api/v1/operations/batches/{batch.id}/assignment/status",
+        json={"status": "COMPLETED"},
+        headers=auth_headers(ops),
+    )
+    assert invalid_payload_response.status_code == 422, invalid_payload_response.text
+
     response = client.patch(
         f"/api/v1/operations/batches/{batch.id}/assignment/status",
         json={"status": "IN_TRANSIT"},
@@ -494,7 +501,7 @@ def test_invalid_assignment_status_transition(client, db: Session) -> None:
 
     response = client.patch(
         f"/api/v1/operations/batches/{batch.id}/assignment/status",
-        json={"status": "COMPLETED"},
+        json={"status": "IN_TRANSIT"},
         headers=auth_headers(ops),
     )
     assert response.status_code == 409, response.text

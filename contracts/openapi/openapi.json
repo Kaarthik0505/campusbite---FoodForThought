@@ -1362,6 +1362,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1376,24 +1396,35 @@
         "tags": [
           "operations"
         ],
-<<<<<<< HEAD
-        "summary": "Operations Overview",
-        "operationId": "operations_overview_api_v1_operations_overview_get",
-=======
         "summary": "Overview",
         "operationId": "overview_api_v1_operations_overview_get",
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-<<<<<<< HEAD
-                  "$ref": "#/components/schemas/OperationsOverview"
-=======
                   "$ref": "#/components/schemas/OperationsOverviewRead"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1411,13 +1442,8 @@
         "tags": [
           "operations"
         ],
-<<<<<<< HEAD
-        "summary": "Operations Batches",
-        "operationId": "operations_batches_api_v1_operations_batches_get",
-=======
         "summary": "List Batches",
         "operationId": "list_batches_api_v1_operations_batches_get",
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1439,8 +1465,6 @@
               ],
               "title": "Status"
             }
-<<<<<<< HEAD
-=======
           },
           {
             "name": "page",
@@ -1464,7 +1488,6 @@
               "default": 20,
               "title": "Page Size"
             }
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
           }
         ],
         "responses": {
@@ -1477,11 +1500,27 @@
                   "items": {
                     "$ref": "#/components/schemas/OperationsBatchRead"
                   },
-<<<<<<< HEAD
-                  "title": "Response Operations Batches Api V1 Operations Batches Get"
-=======
                   "title": "Response List Batches Api V1 Operations Batches Get"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1504,13 +1543,8 @@
         "tags": [
           "operations"
         ],
-<<<<<<< HEAD
-        "summary": "Operations Batch Detail",
-        "operationId": "operations_batch_detail_api_v1_operations_batches__batch_id__get",
-=======
         "summary": "Batch Detail",
         "operationId": "batch_detail_api_v1_operations_batches__batch_id__get",
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1533,11 +1567,37 @@
             "content": {
               "application/json": {
                 "schema": {
-<<<<<<< HEAD
-                  "$ref": "#/components/schemas/OperationsBatchRead"
-=======
                   "$ref": "#/components/schemas/OperationsBatchDetailRead"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1560,13 +1620,8 @@
         "tags": [
           "operations"
         ],
-<<<<<<< HEAD
-        "summary": "Operations Assign Batch",
-        "operationId": "operations_assign_batch_api_v1_operations_batches__batch_id__assignment_post",
-=======
         "summary": "Create Assignment",
         "operationId": "create_assignment_api_v1_operations_batches__batch_id__assignment_post",
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1588,10 +1643,7 @@
           "content": {
             "application/json": {
               "schema": {
-<<<<<<< HEAD
                 "$ref": "#/components/schemas/DeliveryAssignmentUpdate"
-=======
-                "$ref": "#/components/schemas/DeliveryAssignmentCreate"
               }
             }
           }
@@ -1603,6 +1655,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeliveryAssignmentRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Batch is not ready for assignment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1648,8 +1740,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AssignmentStatusUpdate"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+                "$ref": "#/components/schemas/DeliveryAssignmentProgressRequest"
               }
             }
           }
@@ -1661,6 +1752,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeliveryAssignmentRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch or assignment not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Invalid assignment transition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1683,13 +1814,8 @@
         "tags": [
           "operations"
         ],
-<<<<<<< HEAD
-        "summary": "Operations Dispatch Batch",
-        "operationId": "operations_dispatch_batch_api_v1_operations_batches__batch_id__dispatch_post",
-=======
         "summary": "Dispatch",
         "operationId": "dispatch_api_v1_operations_batches__batch_id__dispatch_post",
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1712,68 +1838,47 @@
             "content": {
               "application/json": {
                 "schema": {
-<<<<<<< HEAD
-                  "$ref": "#/components/schemas/DeliveryAssignmentRead"
+                  "$ref": "#/components/schemas/OperationsBatchDetailRead"
                 }
               }
             }
           },
-          "422": {
-            "description": "Validation Error",
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/api/v1/operations/batches/{batch_id}/assignment/status": {
-      "patch": {
-        "tags": [
-          "operations"
-        ],
-        "summary": "Operations Update Assignment Status",
-        "operationId": "operations_update_assignment_status_api_v1_operations_batches__batch_id__assignment_status_patch",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "batch_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Batch Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DeliveryAssignmentProgressRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
+          },
+          "403": {
+            "description": "Operations role is required",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeliveryAssignmentRead"
-=======
-                  "$ref": "#/components/schemas/OperationsBatchDetailRead"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Batch is not assignable for dispatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1796,13 +1901,8 @@
         "tags": [
           "operations"
         ],
-<<<<<<< HEAD
-        "summary": "Operations Arrive Batch",
-        "operationId": "operations_arrive_batch_api_v1_operations_batches__batch_id__arrival_post",
-=======
         "summary": "Arrival",
         "operationId": "arrival_api_v1_operations_batches__batch_id__arrival_post",
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1825,11 +1925,47 @@
             "content": {
               "application/json": {
                 "schema": {
-<<<<<<< HEAD
-                  "$ref": "#/components/schemas/DeliveryAssignmentRead"
-=======
                   "$ref": "#/components/schemas/OperationsBatchDetailRead"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Batch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Batch is not eligible for arrival",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1852,13 +1988,8 @@
         "tags": [
           "operations"
         ],
-<<<<<<< HEAD
-        "summary": "Operations Verify Pickup",
-        "operationId": "operations_verify_pickup_api_v1_operations_orders__order_id__pickup_verify_post",
-=======
         "summary": "Verify Pickup Endpoint",
         "operationId": "verify_pickup_endpoint_api_v1_operations_orders__order_id__pickup_verify_post",
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
         "security": [
           {
             "HTTPBearer": []
@@ -1876,26 +2007,12 @@
           }
         ],
         "requestBody": {
-<<<<<<< HEAD
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PickupCredentialRequest"
-=======
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/OperationsPickupVerifyRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
+                "$ref": "#/components/schemas/PickupCredentialRequest",
+                "description": "Provide exactly one of otp_code or qr_token."
               }
             }
           }
@@ -1907,6 +2024,46 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PickupRecordRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operations role required or pickup credential is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Order or pickup record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Pickup is not eligible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1923,8 +2080,6 @@
           }
         }
       }
-<<<<<<< HEAD
-=======
     },
     "/api/v1/restaurant/overview": {
       "get": {
@@ -2307,7 +2462,6 @@
           }
         }
       }
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
     }
   },
   "components": {
@@ -2323,20 +2477,6 @@
           "COMPLETED"
         ],
         "title": "AssignmentStatus"
-      },
-<<<<<<< HEAD
-=======
-      "AssignmentStatusUpdate": {
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/AssignmentStatus"
-          }
-        },
-        "type": "object",
-        "required": [
-          "status"
-        ],
-        "title": "AssignmentStatusUpdate"
       },
       "BatchDetailRead": {
         "properties": {
@@ -2709,7 +2849,6 @@
         ],
         "title": "BatchSlotContextRead"
       },
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "BatchStatus": {
         "type": "string",
         "enum": [
@@ -2726,40 +2865,19 @@
         ],
         "title": "BatchStatus"
       },
-<<<<<<< HEAD
       "DeliveryAssignmentProgressRequest": {
         "properties": {
           "status": {
             "type": "string",
             "const": "IN_TRANSIT",
             "title": "Status"
-=======
-      "DeliveryAssignmentCreate": {
-        "properties": {
-          "partner_name": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Partner Name"
-          },
-          "partner_phone": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Partner Phone"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
           }
         },
         "type": "object",
         "required": [
-<<<<<<< HEAD
           "status"
         ],
         "title": "DeliveryAssignmentProgressRequest"
-=======
-          "partner_name",
-          "partner_phone"
-        ],
-        "title": "DeliveryAssignmentCreate"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       },
       "DeliveryAssignmentRead": {
         "properties": {
@@ -2858,7 +2976,6 @@
         ],
         "title": "DeliveryAssignmentRead"
       },
-<<<<<<< HEAD
       "DeliveryAssignmentUpdate": {
         "properties": {
           "partner_name": {
@@ -2881,8 +2998,6 @@
         ],
         "title": "DeliveryAssignmentUpdate"
       },
-=======
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "ErrorResponse": {
         "properties": {
           "detail": {
@@ -2976,8 +3091,6 @@
         ],
         "title": "MenuItemRead"
       },
-<<<<<<< HEAD
-=======
       "OperationsBatchDetailRead": {
         "properties": {
           "id": {
@@ -3106,7 +3219,6 @@
         ],
         "title": "OperationsBatchDetailRead"
       },
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "OperationsBatchRead": {
         "properties": {
           "id": {
@@ -3139,9 +3251,6 @@
             "$ref": "#/components/schemas/BatchStatus"
           },
           "total_delivery_charge": {
-<<<<<<< HEAD
-            "type": "string",
-=======
             "anyOf": [
               {
                 "type": "string"
@@ -3150,7 +3259,6 @@
                 "type": "null"
               }
             ],
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
             "title": "Total Delivery Charge"
           },
           "finalized_at": {
@@ -3164,19 +3272,6 @@
               }
             ],
             "title": "Finalized At"
-<<<<<<< HEAD
-          },
-          "assignment_status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AssignmentStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
-=======
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
           }
         },
         "type": "object",
@@ -3193,29 +3288,6 @@
         ],
         "title": "OperationsBatchRead"
       },
-<<<<<<< HEAD
-      "OperationsOverview": {
-        "properties": {
-          "total_batches": {
-            "type": "integer",
-            "title": "Total Batches"
-          },
-          "ready_for_assignment": {
-            "type": "integer",
-            "title": "Ready For Assignment"
-          },
-          "active_deliveries": {
-            "type": "integer",
-            "title": "Active Deliveries"
-          },
-          "arrived_batches": {
-            "type": "integer",
-            "title": "Arrived Batches"
-          },
-          "completed_batches": {
-            "type": "integer",
-            "title": "Completed Batches"
-=======
       "OperationsOverviewRead": {
         "properties": {
           "campus_count": {
@@ -3254,20 +3326,10 @@
             },
             "type": "object",
             "title": "Order Status Counts"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
           }
         },
         "type": "object",
         "required": [
-<<<<<<< HEAD
-          "total_batches",
-          "ready_for_assignment",
-          "active_deliveries",
-          "arrived_batches",
-          "completed_batches"
-        ],
-        "title": "OperationsOverview"
-=======
           "campus_count",
           "batch_count",
           "batch_status_counts",
@@ -3277,34 +3339,6 @@
           "order_status_counts"
         ],
         "title": "OperationsOverviewRead"
-      },
-      "OperationsPickupVerifyRequest": {
-        "properties": {
-          "otp_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Otp Code"
-          },
-          "qr_token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Qr Token"
-          }
-        },
-        "type": "object",
-        "title": "OperationsPickupVerifyRequest"
       },
       "OrderCancellationRead": {
         "properties": {
@@ -3328,7 +3362,6 @@
           "refund_attempt"
         ],
         "title": "OrderCancellationRead"
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       },
       "OrderCreateRequest": {
         "properties": {
@@ -3691,7 +3724,6 @@
         ],
         "title": "PaymentStatus"
       },
-<<<<<<< HEAD
       "PickupCredentialRequest": {
         "properties": {
           "otp_code": {
@@ -3720,8 +3752,6 @@
         "type": "object",
         "title": "PickupCredentialRequest"
       },
-=======
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "PickupRecordRead": {
         "properties": {
           "id": {
@@ -3770,8 +3800,6 @@
         ],
         "title": "PickupRecordRead"
       },
-<<<<<<< HEAD
-=======
       "PreparationItemRead": {
         "properties": {
           "menu_item_id": {
@@ -3865,7 +3893,6 @@
         ],
         "title": "RestaurantOverviewRead"
       },
->>>>>>> 3e886d1b61200c66f8e083713da35da0a749d665
       "RestaurantRead": {
         "properties": {
           "id": {
@@ -4189,6 +4216,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",

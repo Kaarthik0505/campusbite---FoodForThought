@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,16 +11,18 @@ from app.models.batch import DeliveryBatch
 from app.models.enums import AssignmentStatus, BatchStatus, Role
 from app.models.order import Order
 from app.models.user import User
-from app.schemas.delivery import DeliveryAssignmentRead
+from app.schemas.common import ErrorResponse
+from app.schemas.delivery import (
+    DeliveryAssignmentProgressRequest,
+    DeliveryAssignmentRead,
+    DeliveryAssignmentUpdate,
+)
 from app.schemas.operations import (
-    AssignmentStatusUpdate,
-    DeliveryAssignmentCreate,
     OperationsBatchDetailRead,
     OperationsBatchRead,
     OperationsOverviewRead,
-    OperationsPickupVerifyRequest,
 )
-from app.schemas.pickup import PickupRecordRead
+from app.schemas.pickup import PickupCredentialRequest, PickupRecordRead
 from app.schemas.websocket import EventEnvelope, EventType
 from app.services.operations_service import (
     _batch_detail_read,
@@ -42,6 +44,10 @@ from app.websocket.manager import manager
 
 router = APIRouter()
 operations_user = require_role(Role.OPERATIONS)
+AUTH_ERROR_RESPONSES = {
+    401: {"model": ErrorResponse, "description": "Missing, invalid, or expired bearer token"},
+    403: {"model": ErrorResponse, "description": "Operations role is required"},
+}
 
 
 async def _publish_private_event(
@@ -60,12 +66,16 @@ async def _publish_private_event(
     await manager.broadcast_rooms((room,), event.model_dump(mode="json"))
 
 
-@router.get("/health")
+@router.get("/health", responses=AUTH_ERROR_RESPONSES)
 def operations_health(_: User = Depends(operations_user)) -> dict[str, str]:
     return {"status": "ok"}
 
 
-@router.get("/overview", response_model=OperationsOverviewRead)
+@router.get(
+    "/overview",
+    response_model=OperationsOverviewRead,
+    responses=AUTH_ERROR_RESPONSES,
+)
 def overview(
     _: User = Depends(operations_user),
     db: Session = Depends(get_db),
@@ -73,7 +83,11 @@ def overview(
     return operations_overview(db)
 
 
-@router.get("/batches", response_model=list[OperationsBatchRead])
+@router.get(
+    "/batches",
+    response_model=list[OperationsBatchRead],
+    responses=AUTH_ERROR_RESPONSES,
+)
 def list_batches(
     status_filter: BatchStatus | None = Query(default=None, alias="status"),
     page: int = Query(default=1, ge=1),
@@ -87,7 +101,14 @@ def list_batches(
     return [_batch_read(batch) for batch in batches]
 
 
-@router.get("/batches/{batch_id}", response_model=OperationsBatchDetailRead)
+@router.get(
+    "/batches/{batch_id}",
+    response_model=OperationsBatchDetailRead,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Batch not found"},
+    },
+)
 def batch_detail(
     batch_id: int,
     _: User = Depends(operations_user),
@@ -101,10 +122,15 @@ def batch_detail(
     "/batches/{batch_id}/assignment",
     response_model=DeliveryAssignmentRead,
     status_code=status.HTTP_201_CREATED,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Batch not found"},
+        409: {"model": ErrorResponse, "description": "Batch is not ready for assignment"},
+    },
 )
 async def create_assignment(
     batch_id: int,
-    body: DeliveryAssignmentCreate,
+    body: DeliveryAssignmentUpdate,
     _: User = Depends(operations_user),
     db: Session = Depends(get_db),
 ) -> DeliveryAssignmentRead:
@@ -140,20 +166,20 @@ async def create_assignment(
 @router.patch(
     "/batches/{batch_id}/assignment/status",
     response_model=DeliveryAssignmentRead,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Batch or assignment not found"},
+        409: {"model": ErrorResponse, "description": "Invalid assignment transition"},
+    },
 )
 async def update_assignment_status_endpoint(
     batch_id: int,
-    body: AssignmentStatusUpdate,
+    body: DeliveryAssignmentProgressRequest,
     _: User = Depends(operations_user),
     db: Session = Depends(get_db),
 ) -> DeliveryAssignmentRead:
-    if body.status != AssignmentStatus.IN_TRANSIT:
-        raise DomainError(
-            "Use the dispatch, arrival, and pickup actions for those lifecycle transitions",
-            status_code=409,
-        )
     assignment = update_assignment_status(
-        db, batch_id=batch_id, status=body.status
+        db, batch_id=batch_id, status=AssignmentStatus(body.status)
     )
     batch = db.get(DeliveryBatch, batch_id)
     if batch is not None:
@@ -173,6 +199,11 @@ async def update_assignment_status_endpoint(
 @router.post(
     "/batches/{batch_id}/dispatch",
     response_model=OperationsBatchDetailRead,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Batch not found"},
+        409: {"model": ErrorResponse, "description": "Batch is not assignable for dispatch"},
+    },
 )
 async def dispatch(
     batch_id: int,
@@ -205,6 +236,11 @@ async def dispatch(
 @router.post(
     "/batches/{batch_id}/arrival",
     response_model=OperationsBatchDetailRead,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Batch not found"},
+        409: {"model": ErrorResponse, "description": "Batch is not eligible for arrival"},
+    },
 )
 async def arrival(
     batch_id: int,
@@ -249,15 +285,24 @@ async def arrival(
 @router.post(
     "/orders/{order_id}/pickup/verify",
     response_model=PickupRecordRead,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        403: {
+            "model": ErrorResponse,
+            "description": "Operations role required or pickup credential is invalid",
+        },
+        404: {"model": ErrorResponse, "description": "Order or pickup record not found"},
+        409: {"model": ErrorResponse, "description": "Pickup is not eligible"},
+    },
 )
 async def verify_pickup_endpoint(
     order_id: int,
-    body: OperationsPickupVerifyRequest | None = None,
+    body: PickupCredentialRequest = Body(
+        ..., description="Provide exactly one of otp_code or qr_token."
+    ),
     user: User = Depends(operations_user),
     db: Session = Depends(get_db),
 ) -> PickupRecordRead:
-    if body is None:
-        raise DomainError("Pickup credential is required", status_code=422)
     if (body.otp_code is None) == (body.qr_token is None):
         raise DomainError("Provide exactly one OTP or QR token", status_code=422)
 

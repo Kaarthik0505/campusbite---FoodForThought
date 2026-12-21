@@ -28,7 +28,7 @@ export type CreateAssignmentRequest = {
 }
 
 export type UpdateAssignmentStatusRequest = {
-  status: string
+  status: 'IN_TRANSIT'
 }
 
 export type VerifyPickupRequest = {
