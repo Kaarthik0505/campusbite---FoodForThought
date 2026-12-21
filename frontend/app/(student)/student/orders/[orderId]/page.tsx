@@ -14,7 +14,7 @@ import {
   studentOrderTrackingEventTypes,
   type CampusBiteEvent,
 } from '@/types/websocket'
-import type { OrderStatus } from '@/types/api'
+import type { OrderRead, OrderStatus } from '@/types/api'
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -31,6 +31,15 @@ const orderStatusLabels: Record<OrderStatus, string> = {
   DISPATCHED: 'Dispatched',
   ARRIVED: 'Arrived at pickup point',
   COLLECTED: 'Completed',
+}
+
+function itemRefundStatusLabel(
+  status: OrderRead['items'][number]['refund_status'],
+): string {
+  if (status === 'REFUNDED') return 'Refund succeeded'
+  if (status === 'FAILED') return 'Refund failed · restaurant may retry'
+  if (status === 'PENDING') return 'Refund pending'
+  return 'Refund status not available'
 }
 
 export default function StudentOrderDetailPage() {
@@ -79,6 +88,11 @@ export default function StudentOrderDetailPage() {
   const paymentsQuery = useQuery({
     queryKey: orderQueryKeys.payments(userId, orderId),
     queryFn: () => ordersApi.paymentHistory(accessToken ?? '', orderId),
+    enabled: Boolean(orderData && accessToken && user?.role === 'STUDENT'),
+  })
+  const paymentSummaryQuery = useQuery({
+    queryKey: orderQueryKeys.paymentSummary(userId, orderId),
+    queryFn: () => ordersApi.paymentSummary(accessToken ?? '', orderId),
     enabled: Boolean(orderData && accessToken && user?.role === 'STUDENT'),
   })
   useEffect(() => {
@@ -347,8 +361,16 @@ export default function StudentOrderDetailPage() {
                   {currency.format(Number(item.line_total))}
                 </p>
                 {item.rejected_at ? (
-                  <p className="mt-1 text-xs font-semibold text-red-700">
-                    Rejected · check refund history
+                  <p
+                    className={`mt-1 text-xs font-semibold ${
+                      item.refund_status === 'REFUNDED'
+                        ? 'text-swiggy-green-dark'
+                        : item.refund_status === 'FAILED'
+                          ? 'text-red-700'
+                          : 'text-swiggy-muted'
+                    }`}
+                  >
+                    {itemRefundStatusLabel(item.refund_status)}
                   </p>
                 ) : null}
               </div>
@@ -427,6 +449,36 @@ export default function StudentOrderDetailPage() {
           <p className="mt-3 font-semibold text-swiggy-muted" role="status">
             Full simulated refund recorded.
           </p>
+        ) : null}
+        {paymentSummaryQuery.isLoading ? (
+          <p className="mt-3 text-sm text-swiggy-muted">Loading settled amounts…</p>
+        ) : paymentSummaryQuery.isError ? (
+          <p className="mt-3 text-sm text-red-700" role="alert">
+            Settled payment totals could not be loaded.
+          </p>
+        ) : paymentSummaryQuery.data ? (
+          <dl className="mt-4 space-y-2 border-t border-swiggy-border pt-3 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="text-swiggy-muted">Original successful charge</dt>
+              <dd className="font-semibold text-swiggy-ink">
+                {paymentSummaryQuery.data.original_payment_amount === null
+                  ? 'No successful payment'
+                  : currency.format(Number(paymentSummaryQuery.data.original_payment_amount))}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-swiggy-muted">Cumulative successful refunds</dt>
+              <dd className="font-semibold text-swiggy-ink">
+                {currency.format(Number(paymentSummaryQuery.data.successful_refund_total))}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4 border-t border-swiggy-border pt-2 font-extrabold">
+              <dt className="text-swiggy-ink">Net amount paid</dt>
+              <dd className="text-swiggy-ink">
+                {currency.format(Number(paymentSummaryQuery.data.net_paid_amount))}
+              </dd>
+            </div>
+          </dl>
         ) : null}
         {!slotQuery.data && !slotQuery.isError ? (
           <p className="mt-3 text-sm text-swiggy-muted">Checking whether the slot is still active…</p>

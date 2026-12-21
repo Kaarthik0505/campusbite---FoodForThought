@@ -26,6 +26,13 @@ class PaymentAttemptRead(ORMModel):
     updated_at: datetime
 
 
+class OrderPaymentSummaryRead(BaseModel):
+    order_id: int
+    original_payment_amount: Decimal | None
+    successful_refund_total: Decimal
+    net_paid_amount: Decimal
+
+
 class PaymentActionRead(BaseModel):
     attempt: PaymentAttemptRead
     order: OrderRead

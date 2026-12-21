@@ -202,6 +202,10 @@ def reject_url(batch_id: int, order_id: int) -> str:
     return f"/api/v1/restaurant/batches/{batch_id}/orders/{order_id}/items/reject"
 
 
+def payment_summary_url(order_id: int) -> str:
+    return f"/api/v1/orders/{order_id}/payments/summary"
+
+
 def test_reject_items_requires_restaurant_role(client, db: Session) -> None:
     campus, restaurant_a, _, _, _, _, student = create_environment(db)
     batch, order = create_finalized_order(
@@ -372,6 +376,145 @@ def test_partial_rejection_keeps_order_paid_and_other_items_active(
     preparation = {item["menu_item_id"]: item for item in body["preparation_items"]}
     assert paneer_item.menu_item_id not in preparation
     assert preparation[naan_item.menu_item_id]["quantity"] == 1
+    student_order = client.get(
+        f"/api/v1/orders/{order.id}", headers=auth_headers(student)
+    )
+    assert student_order.status_code == 200
+    student_items = {item["id"]: item for item in student_order.json()["items"]}
+    assert student_items[paneer_item.id]["refund_status"] == "REFUNDED"
+    assert student_items[naan_item.id]["refund_status"] is None
+
+
+def test_payment_summary_reports_original_charge_and_zero_refunds(client, db: Session) -> None:
+    campus, restaurant_a, _, _, _, _, student = create_environment(db)
+    _, order = create_finalized_order(
+        db, campus, restaurant_a, student, [("Paneer", "10.00", 1, None)]
+    )
+
+    response = client.get(
+        payment_summary_url(order.id), headers=auth_headers(student)
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "order_id": order.id,
+        "original_payment_amount": str(order.total_amount),
+        "successful_refund_total": "0.00",
+        "net_paid_amount": str(order.total_amount),
+    }
+
+
+def test_payment_summary_excludes_failed_refund_and_sums_successful_partials(
+    client, db: Session, monkeypatch
+) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, order = create_finalized_order(
+        db,
+        campus,
+        restaurant_a,
+        student,
+        [
+            ("Paneer", "10.00", 1, None),
+            ("Naan", "5.00", 1, None),
+            ("Dosa", "8.00", 1, None),
+        ],
+    )
+    paneer, naan, _ = sorted(order.items, key=lambda item: item.id)
+    monkeypatch.setattr(payment_service, "simulate_payment_outcome", lambda _: False)
+    failed = client.post(
+        reject_url(batch.id, order.id),
+        json={"item_ids": [paneer.id], "reason": "Sold out"},
+        headers={**auth_headers(user_a), "Idempotency-Key": str(uuid4())},
+    )
+    assert failed.status_code == 200
+
+    unchanged = client.get(
+        payment_summary_url(order.id), headers=auth_headers(student)
+    )
+    assert unchanged.status_code == 200
+    assert unchanged.json()["successful_refund_total"] == "0.00"
+    assert Decimal(unchanged.json()["net_paid_amount"]) == order.total_amount
+
+    monkeypatch.setattr(payment_service, "simulate_payment_outcome", lambda _: True)
+    retried = client.post(
+        reject_url(batch.id, order.id),
+        json={"item_ids": [paneer.id], "reason": "Sold out"},
+        headers={**auth_headers(user_a), "Idempotency-Key": str(uuid4())},
+    )
+    second_partial = client.post(
+        reject_url(batch.id, order.id),
+        json={"item_ids": [naan.id], "reason": "Unavailable"},
+        headers={**auth_headers(user_a), "Idempotency-Key": str(uuid4())},
+    )
+    assert retried.status_code == second_partial.status_code == 200
+
+    attempts = db.scalars(
+        select(PaymentAttempt).where(
+            PaymentAttempt.order_id == order.id,
+            PaymentAttempt.attempt_type == PaymentAttemptType.REFUND,
+        )
+    ).all()
+    successful_refunds = sum(
+        (attempt.amount for attempt in attempts if attempt.status == PaymentAttemptStatus.SUCCEEDED),
+        Decimal("0.00"),
+    )
+    summary = client.get(
+        payment_summary_url(order.id), headers=auth_headers(student)
+    )
+
+    assert summary.status_code == 200
+    body = summary.json()
+    assert Decimal(body["original_payment_amount"]) == order.total_amount
+    assert Decimal(body["successful_refund_total"]) == successful_refunds
+    assert Decimal(body["net_paid_amount"]) == order.total_amount - successful_refunds
+    assert Decimal(body["net_paid_amount"]) >= Decimal("0.00")
+
+
+def test_payment_summary_reports_full_refund_as_zero_net_paid(client, db: Session) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, order = create_finalized_order(
+        db,
+        campus,
+        restaurant_a,
+        student,
+        [("Paneer", "10.00", 1, None), ("Naan", "5.00", 1, None)],
+    )
+    response = client.post(
+        reject_url(batch.id, order.id),
+        json={"item_ids": [item.id for item in order.items], "reason": "Kitchen closed"},
+        headers={**auth_headers(user_a), "Idempotency-Key": str(uuid4())},
+    )
+    summary = client.get(
+        payment_summary_url(order.id), headers=auth_headers(student)
+    )
+
+    assert response.status_code == summary.status_code == 200
+    body = summary.json()
+    assert Decimal(body["original_payment_amount"]) == order.total_amount
+    assert Decimal(body["successful_refund_total"]) == order.total_amount
+    assert Decimal(body["net_paid_amount"]) == Decimal("0.00")
+
+
+def test_payment_summary_is_owner_scoped(client, db: Session) -> None:
+    campus, restaurant_a, _, _, _, _, student = create_environment(db)
+    _, order = create_finalized_order(
+        db, campus, restaurant_a, student, [("Paneer", "10.00", 1, None)]
+    )
+    other_student = User(
+        email="other.student@test.local",
+        full_name="Other Student",
+        hashed_password="not-used",
+        role=Role.STUDENT,
+        campus_id=campus.id,
+    )
+    db.add(other_student)
+    db.commit()
+
+    response = client.get(
+        payment_summary_url(order.id), headers=auth_headers(other_student)
+    )
+
+    assert response.status_code == 404
 
 
 def test_rejection_replay_with_same_key_is_idempotent(client, db: Session) -> None:
@@ -432,6 +575,11 @@ def test_failed_refund_commits_rejection_and_is_retryable(
     assert rejected["refund_status"] == "FAILED"
     assert body["orders"][0]["payment_status"] == PaymentStatus.PAID.value
     assert body["orders"][0]["status"] == OrderStatus.CONFIRMED.value
+    failed_order = client.get(
+        f"/api/v1/orders/{order.id}", headers=auth_headers(student)
+    )
+    assert failed_order.status_code == 200
+    assert failed_order.json()["items"][0]["refund_status"] == "FAILED"
 
     monkeypatch.setattr(payment_service, "simulate_payment_outcome", lambda _: True)
     retried = client.post(
@@ -445,6 +593,11 @@ def test_failed_refund_commits_rejection_and_is_retryable(
     rejected = next(item for item in body["orders"][0]["items"] if item["id"] == paneer_item.id)
     assert rejected["refund_status"] == "REFUNDED"
     assert body["orders"][0]["payment_status"] == PaymentStatus.PAID.value
+    retried_order = client.get(
+        f"/api/v1/orders/{order.id}", headers=auth_headers(student)
+    )
+    assert retried_order.status_code == 200
+    assert retried_order.json()["items"][0]["refund_status"] == "REFUNDED"
 
 
 def test_rejecting_all_items_refunds_balance_and_cancels_order(
@@ -470,6 +623,14 @@ def test_rejecting_all_items_refunds_balance_and_cancels_order(
     assert response.status_code == 200
     body = response.json()
     assert body["orders"] == []
+    student_order = client.get(
+        f"/api/v1/orders/{order.id}", headers=auth_headers(student)
+    )
+    assert student_order.status_code == 200
+    assert all(
+        item["refund_status"] == "REFUNDED"
+        for item in student_order.json()["items"]
+    )
     full = db.scalars(
         select(PaymentAttempt)
         .where(
@@ -482,6 +643,124 @@ def test_rejecting_all_items_refunds_balance_and_cancels_order(
     assert full is not None
     assert full.refund_kind == RefundKind.FULL.value
     assert full.amount == expected_total
+    queue = client.get("/api/v1/restaurant/batches", headers=auth_headers(user_a))
+    overview = client.get("/api/v1/restaurant/overview", headers=auth_headers(user_a))
+    detail = client.get(
+        f"/api/v1/restaurant/batches/{batch.id}", headers=auth_headers(user_a)
+    )
+    assert queue.status_code == overview.status_code == detail.status_code == 200
+    assert queue.json()["items"][0]["item_count"] == 0
+    assert overview.json()["pending_decisions"] == 0
+    assert detail.json()["orders"] == []
+    assert detail.json()["preparation_items"] == []
+
+    accept_url = f"/api/v1/restaurant/batches/{batch.id}/accept"
+    first_accept = client.post(accept_url, headers=auth_headers(user_a))
+    second_accept = client.post(accept_url, headers=auth_headers(user_a))
+    assert first_accept.status_code == second_accept.status_code == 409
+    assert "No fulfillable paid items remain" in first_accept.json()["detail"]
+    db.refresh(batch)
+    assert batch.status == BatchStatus.SUBMITTED
+
+    batch.status = BatchStatus.ACCEPTED
+    db.commit()
+    preparation = client.patch(
+        f"/api/v1/restaurant/batches/{batch.id}/preparation",
+        json={"status": "PREPARING"},
+        headers=auth_headers(user_a),
+    )
+    assert preparation.status_code == 409
+    db.refresh(batch)
+    assert batch.status == BatchStatus.ACCEPTED
+
+    batch.status = BatchStatus.PREPARING
+    db.commit()
+    ready = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/ready", headers=auth_headers(user_a)
+    )
+    assert ready.status_code == 409
+    db.refresh(batch)
+    assert batch.status == BatchStatus.PREPARING
+
+
+def test_mixed_batch_remains_actionable_for_orders_with_active_items(
+    client, db: Session
+) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    other_student = User(
+        email="reject.student2@test.local",
+        full_name="Student Two",
+        hashed_password="not-used",
+        role=Role.STUDENT,
+        campus_id=campus.id,
+    )
+    db.add(other_student)
+    db.commit()
+    slot = create_slot(db, campus, restaurant_a, student)
+    rejected_menu_item = create_menu_item(db, restaurant_a, "Paneer", "10.00")
+    active_menu_item = create_menu_item(db, restaurant_a, "Naan", "5.00")
+    rejected_order = create_order_with_items(
+        db, slot, student, restaurant_a, [(rejected_menu_item, 1, None)]
+    )
+    active_order = create_order_with_items(
+        db, slot, other_student, restaurant_a, [(active_menu_item, 2, None)]
+    )
+    batch = finalize_batch(db, slot_id=slot.id, now=slot.expires_at + timedelta(seconds=1))
+    assert batch is not None
+
+    rejected = client.post(
+        reject_url(batch.id, rejected_order.id),
+        json={"item_ids": [rejected_order.items[0].id], "reason": "Sold out"},
+        headers={**auth_headers(user_a), "Idempotency-Key": str(uuid4())},
+    )
+    assert rejected.status_code == 200
+    queue = client.get("/api/v1/restaurant/batches", headers=auth_headers(user_a))
+    overview = client.get("/api/v1/restaurant/overview", headers=auth_headers(user_a))
+    assert queue.json()["items"][0]["item_count"] == 2
+    assert overview.json()["pending_decisions"] == 1
+
+    accepted = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/accept", headers=auth_headers(user_a)
+    )
+    prepared = client.patch(
+        f"/api/v1/restaurant/batches/{batch.id}/preparation",
+        json={"status": "PREPARING"},
+        headers=auth_headers(user_a),
+    )
+
+    assert accepted.status_code == prepared.status_code == 200
+    assert [order["id"] for order in prepared.json()["orders"]] == [active_order.id]
+    db.refresh(rejected_order)
+    db.refresh(active_order)
+    assert rejected_order.status == OrderStatus.CANCELLED
+    assert active_order.status == OrderStatus.PREPARING
+
+
+def test_all_rejected_items_with_failed_refund_are_not_fulfillable(
+    client, db: Session, monkeypatch
+) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, order = create_finalized_order(
+        db, campus, restaurant_a, student, [("Paneer", "10.00", 1, None)]
+    )
+    monkeypatch.setattr(payment_service, "simulate_payment_outcome", lambda _: False)
+    failed_refund = client.post(
+        reject_url(batch.id, order.id),
+        json={"item_ids": [order.items[0].id], "reason": "Sold out"},
+        headers={**auth_headers(user_a), "Idempotency-Key": str(uuid4())},
+    )
+
+    assert failed_refund.status_code == 200
+    assert failed_refund.json()["orders"][0]["payment_status"] == PaymentStatus.PAID.value
+    assert failed_refund.json()["preparation_items"] == []
+    queue = client.get("/api/v1/restaurant/batches", headers=auth_headers(user_a))
+    assert queue.json()["items"][0]["order_count"] == 1
+    assert queue.json()["items"][0]["item_count"] == 0
+    blocked = client.post(
+        f"/api/v1/restaurant/batches/{batch.id}/accept", headers=auth_headers(user_a)
+    )
+    assert blocked.status_code == 409
+    assert "No fulfillable paid items remain" in blocked.json()["detail"]
 
 
 def test_already_refunded_items_cannot_be_rejected_again(client, db: Session) -> None:

@@ -37,6 +37,13 @@ class PaymentAction:
 
 
 @dataclass(frozen=True)
+class OrderPaymentSummary:
+    original_payment_amount: Decimal | None
+    successful_refund_total: Decimal
+    net_paid_amount: Decimal
+
+
+@dataclass(frozen=True)
 class RejectedItemsRefundRequest:
     order_id: int
     original_payment_attempt_id: UUID
@@ -1000,3 +1007,77 @@ def list_payment_attempts(
             .order_by(PaymentAttempt.created_at, PaymentAttempt.id)
         ).all()
     )
+
+
+def get_order_payment_summary(
+    db: Session,
+    *,
+    order_id: int,
+    user_id: int,
+) -> OrderPaymentSummary:
+    owned_order = db.scalar(
+        select(Order.id).where(Order.id == order_id, Order.user_id == user_id)
+    )
+    if owned_order is None:
+        raise DomainError("Order not found", status_code=404)
+
+    original_payment = db.scalar(
+        select(PaymentAttempt).where(
+            PaymentAttempt.order_id == order_id,
+            PaymentAttempt.attempt_type == PaymentAttemptType.PAYMENT,
+            PaymentAttempt.status == PaymentAttemptStatus.SUCCEEDED,
+        )
+    )
+    if original_payment is None:
+        return OrderPaymentSummary(
+            original_payment_amount=None,
+            successful_refund_total=Decimal("0.00"),
+            net_paid_amount=Decimal("0.00"),
+        )
+
+    successful_refund_total = db.scalar(
+        select(func.coalesce(func.sum(PaymentAttempt.amount), Decimal("0.00"))).where(
+            PaymentAttempt.order_id == order_id,
+            PaymentAttempt.original_payment_attempt_id == original_payment.id,
+            PaymentAttempt.attempt_type == PaymentAttemptType.REFUND,
+            PaymentAttempt.status == PaymentAttemptStatus.SUCCEEDED,
+        )
+    )
+    if successful_refund_total > original_payment.amount:
+        raise RuntimeError(
+            f"Successful refunds exceed the original payment for order {order_id}"
+        )
+
+    return OrderPaymentSummary(
+        original_payment_amount=original_payment.amount,
+        successful_refund_total=successful_refund_total,
+        net_paid_amount=original_payment.amount - successful_refund_total,
+    )
+
+
+def item_refund_statuses(db: Session, order_ids: list[int]) -> dict[int, str]:
+    if not order_ids:
+        return {}
+    rows = db.execute(
+        select(RefundAttemptItem.order_item_id, PaymentAttempt.status)
+        .join(
+            PaymentAttempt,
+            PaymentAttempt.id == RefundAttemptItem.refund_attempt_id,
+        )
+        .where(
+            PaymentAttempt.order_id.in_(order_ids),
+            PaymentAttempt.attempt_type == PaymentAttemptType.REFUND,
+        )
+        .order_by(PaymentAttempt.created_at, PaymentAttempt.id)
+    ).all()
+    statuses: dict[int, str] = {}
+    for item_id, attempt_status in rows:
+        if statuses.get(item_id) == "REFUNDED":
+            continue
+        if attempt_status == PaymentAttemptStatus.SUCCEEDED:
+            statuses[item_id] = "REFUNDED"
+        elif attempt_status == PaymentAttemptStatus.PENDING:
+            statuses[item_id] = "PENDING"
+        elif attempt_status == PaymentAttemptStatus.FAILED:
+            statuses[item_id] = "FAILED"
+    return statuses

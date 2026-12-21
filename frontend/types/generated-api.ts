@@ -278,6 +278,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{order_id}/payments/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Order Payment Summary Read */
+        get: operations["get_order_payment_summary_read_api_v1_orders__order_id__payments_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders/{order_id}/cancel": {
         parameters: {
             query?: never;
@@ -638,6 +655,10 @@ export interface components {
             payment_status: components["schemas"]["PaymentStatus"];
             /** Items Subtotal */
             items_subtotal: string;
+            /** Direct Item Tax Total */
+            direct_item_tax_total: string;
+            /** Shared Item Charge Amount */
+            shared_item_charge_amount: string;
             /** Delivery Fee */
             delivery_fee: string;
             /** Platform Fee */
@@ -930,6 +951,19 @@ export interface components {
             rejected_at?: string | null;
             /** Rejection Reason */
             rejection_reason?: string | null;
+            /** Refund Status */
+            refund_status?: string | null;
+        };
+        /** OrderPaymentSummaryRead */
+        OrderPaymentSummaryRead: {
+            /** Order Id */
+            order_id: number;
+            /** Original Payment Amount */
+            original_payment_amount: string | null;
+            /** Successful Refund Total */
+            successful_refund_total: string;
+            /** Net Paid Amount */
+            net_paid_amount: string;
         };
         /** OrderRead */
         OrderRead: {
@@ -2185,6 +2219,64 @@ export interface operations {
             };
             /** @description Order or slot is not eligible */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_order_payment_summary_read_api_v1_orders__order_id__payments_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPaymentSummaryRead"];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Student role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Order not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

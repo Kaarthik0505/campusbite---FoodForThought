@@ -102,6 +102,12 @@ order states transactionally as specified by the agreed contract. `READY` means 
 partner collection at the restaurant, and is the handoff point at which Member 3 may assign a
 delivery partner; it does not mean the delivery arrived at campus.
 
+A batch with no remaining paid, non-cancelled order items that are available to prepare is
+non-actionable. Keep its existing lifecycle status, show the reason in the queue and detail, and
+reject acknowledgement, preparation, and ready actions with a conflict response. Do not introduce a
+new batch status or count the batch as a pending decision. A mixed batch remains actionable while
+at least one such item remains.
+
 ### Item-level rejection and refund integration
 
 Restaurants may reject individual unavailable items with a mandatory persisted reason; whole-batch

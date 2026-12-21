@@ -4,6 +4,7 @@ import type {
   LoginRequest,
   MenuItemRead,
   OrderCancellationRead,
+  OrderPaymentSummary,
   PaymentActionRead,
   PaymentAttemptRead,
   OrderCreateRequest,
@@ -165,6 +166,12 @@ export const ordersApi = {
     ),
   paymentHistory: (accessToken: string, orderId: number) =>
     apiRequest<PaymentAttemptRead[]>(`/orders/${orderId}/payments`, {}, accessToken),
+  paymentSummary: (accessToken: string, orderId: number) =>
+    apiRequest<OrderPaymentSummary>(
+      `/orders/${orderId}/payments/summary`,
+      {},
+      accessToken,
+    ),
   cancel: (accessToken: string, orderId: number, idempotencyKey: string) =>
     apiRequest<OrderCancellationRead>(
       `/orders/${orderId}/cancel`,
@@ -207,6 +214,8 @@ export const orderQueryKeys = {
     [...orderQueryKeys.all, 'detail', userId, orderId] as const,
   payments: (userId: number | null, orderId: number) =>
     [...orderQueryKeys.all, 'payments', userId, orderId] as const,
+  paymentSummary: (userId: number | null, orderId: number) =>
+    [...orderQueryKeys.all, 'payment-summary', userId, orderId] as const,
   pickupCredential: (userId: number | null, orderId: number) =>
     [...orderQueryKeys.all, 'pickup-credential', userId, orderId] as const,
 }

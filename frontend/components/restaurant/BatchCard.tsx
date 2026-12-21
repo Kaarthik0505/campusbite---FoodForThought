@@ -43,6 +43,14 @@ export function BatchCard({ batch }: { batch: BatchQueueItem }) {
           </div>
         ) : null}
       </dl>
+      {batch.item_count === 0 ? (
+        <p
+          className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900"
+          role="status"
+        >
+          No fulfillable paid items remain. This batch cannot be actioned.
+        </p>
+      ) : null}
     </Link>
   )
 }
