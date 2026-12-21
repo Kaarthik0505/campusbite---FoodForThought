@@ -372,6 +372,7 @@ def test_verify_pickup_after_arrival(client, db: Session) -> None:
 
     db.expire_all()
     assert db.get(Order, order.id).status == OrderStatus.COLLECTED
+    assert db.get(DeliveryBatch, batch.id).status == BatchStatus.COMPLETED
 
 
 def test_verify_pickup_wrong_credential(client, db: Session) -> None:
