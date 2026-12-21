@@ -20,7 +20,18 @@
   --color-border: var(--border);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --font-sans: Arial, Helvetica, sans-serif;
+  --color-swiggy-orange: #FF5200;
+  --color-swiggy-orange-soft: #FFEFE8;
+  --color-swiggy-green: #1BA672;
+  --color-swiggy-green-dark: #118055;
+  --color-swiggy-green-soft: #E7F6F0;
+  --color-swiggy-ink: #02060C;
+  --color-swiggy-muted: #686B78;
+  --color-swiggy-canvas: #F4F5F7;
+  --color-swiggy-border: #EAECEF;
+  --color-swiggy-yellow: #FFD600;
+  --color-swiggy-store-bg: #E8F3FF;
+  --font-sans: var(--font-plus-jakarta), Arial, sans-serif;
 }
 
 * {
@@ -31,10 +42,27 @@ body {
   margin: 0;
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-plus-jakarta), Arial, sans-serif;
 }
 
 button,
 input {
   font: inherit;
+}
+
+.shadow-floating-cart {
+  box-shadow: 0 10px 30px rgba(2, 6, 12, 0.16);
+}
+
+.shadow-fab {
+  box-shadow: 0 6px 18px rgba(255, 82, 0, 0.28);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }

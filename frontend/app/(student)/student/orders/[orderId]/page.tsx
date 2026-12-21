@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronDown } from 'lucide-react'
 import { ErrorState } from '@/components/common/ErrorState'
 import { LoadingState } from '@/components/common/LoadingState'
 import { orderQueryKeys, ordersApi, slotQueryKeys, slotsApi } from '@/services/api/client'
@@ -13,12 +14,24 @@ import {
   studentOrderTrackingEventTypes,
   type CampusBiteEvent,
 } from '@/types/websocket'
+import type { OrderStatus } from '@/types/api'
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
   maximumFractionDigits: 2,
 })
+
+const orderStatusLabels: Record<OrderStatus, string> = {
+  PENDING_PAYMENT: 'Created · payment pending',
+  CONFIRMED: 'Confirmed',
+  CANCELLED: 'Cancelled',
+  PREPARING: 'Preparing',
+  READY: 'Ready for delivery',
+  DISPATCHED: 'Dispatched',
+  ARRIVED: 'Arrived at pickup point',
+  COLLECTED: 'Completed',
+}
 
 export default function StudentOrderDetailPage() {
   const params = useParams<{ orderId: string }>()
@@ -174,30 +187,38 @@ export default function StudentOrderDetailPage() {
     slotActive &&
     (order.payment_status === 'PENDING' || order.payment_status === 'PAID') &&
     order.status !== 'CANCELLED'
-  const canRetry = paymentsQuery.data?.some(
-    (attempt) => attempt.attempt_type === 'PAYMENT' && attempt.status === 'FAILED',
-  )
+  const isCancelled = order.status === 'CANCELLED'
+  const showPayAction =
+    order.payment_status === 'PENDING' && order.status === 'PENDING_PAYMENT'
 
   return (
-    <div className="space-y-7">
-      <Link className="text-sm font-semibold text-primary" href="/student/orders">
+    <div className="space-y-5 pb-40">
+      <Link className="text-sm font-semibold text-swiggy-green-dark" href="/student/orders">
         Back to my orders
       </Link>
-      <section>
-        <p className="text-sm font-semibold text-[#d66d35]">INDIVIDUAL ORDER</p>
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold tracking-tight">Order #{order.id}</h1>
-          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-primary">
+      <section
+        aria-live="polite"
+        className={`rounded-2xl p-4 ${
+          isCancelled
+            ? 'bg-swiggy-canvas text-swiggy-muted'
+            : 'bg-swiggy-green-soft text-swiggy-green-dark'
+        }`}
+      >
+        <p className="text-xs font-bold uppercase tracking-wide">Order status</p>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-lg font-extrabold">{orderStatusLabels[order.status]}</h1>
+          <span className="rounded-full bg-white/70 px-2.5 py-1 text-[10px] font-bold">
             {order.status.replaceAll('_', ' ')}
           </span>
         </div>
-        <p className="mt-2 text-sm text-muted">
-          Placed {new Date(order.created_at).toLocaleString()} · Slot #{order.slot_id}
+        <p className="mt-2 text-xs">
+          {slotQuery.data?.restaurant_name ?? `Restaurant #${order.restaurant_id}`} · Order #
+          {order.id} · <time dateTime={order.created_at}>{new Date(order.created_at).toLocaleString()}</time>
         </p>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-5" aria-live="polite">
-        <h2 className="text-lg font-bold">Order tracking</h2>
+      <section className="rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]" aria-live="polite">
+        <h2 className="text-lg font-extrabold text-swiggy-ink">Order tracking</h2>
         <dl className="mt-3 space-y-2 text-sm">
           <div className="flex justify-between gap-4">
             <dt className="text-muted">Order status</dt>
@@ -297,16 +318,24 @@ export default function StudentOrderDetailPage() {
         </section>
       ) : null}
 
-      <section className="rounded-2xl border border-border bg-card p-5">
-        <h2 className="text-lg font-bold">Items</h2>
-        <ul className="mt-3 divide-y divide-border">
+      <section className="rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
+        <h2 className="text-lg font-extrabold text-swiggy-ink">Your items</h2>
+        <ul className="mt-3 divide-y divide-swiggy-border">
           {order.items.map((item) => (
-            <li className="flex flex-wrap justify-between gap-3 py-4" key={item.id}>
-              <div>
-                <p className="font-semibold">{item.menu_item_name}</p>
-                <p className="mt-1 text-sm text-muted">
-                  {item.quantity} × {currency.format(Number(item.unit_price))}
-                </p>
+            <li className="flex items-start justify-between gap-3 py-4" key={item.id}>
+              <div className="min-w-0">
+                <p className="font-bold text-swiggy-ink">{item.menu_item_name}</p>
+                <div className="mt-1 flex items-center gap-2 text-sm text-swiggy-muted">
+                  <span className="rounded-md bg-swiggy-canvas px-2 py-0.5 text-xs font-bold text-swiggy-ink">
+                    × {item.quantity}
+                  </span>
+                  <span>{currency.format(Number(item.unit_price))} each</span>
+                </div>
+                {item.special_instructions ? (
+                  <p className="mt-2 text-xs text-swiggy-muted">
+                    Note: {item.special_instructions}
+                  </p>
+                ) : null}
                 {item.rejection_reason ? (
                   <p className="mt-1 text-xs text-red-700">
                     Rejected: {item.rejection_reason}
@@ -314,7 +343,9 @@ export default function StudentOrderDetailPage() {
                 ) : null}
               </div>
               <div className="text-right">
-                <p className="font-semibold">{currency.format(Number(item.line_total))}</p>
+                <p className="font-bold text-swiggy-ink">
+                  {currency.format(Number(item.line_total))}
+                </p>
                 {item.rejected_at ? (
                   <p className="mt-1 text-xs font-semibold text-red-700">
                     Rejected · check refund history
@@ -326,66 +357,79 @@ export default function StudentOrderDetailPage() {
         </ul>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-5">
-        <h2 className="text-lg font-bold">Individual fee breakdown</h2>
-        <dl className="mt-4 space-y-3 text-sm">
+      <details className="group rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-swiggy-orange">
+          <span className="text-base font-extrabold text-swiggy-ink">Bill Summary</span>
+          <ChevronDown
+            aria-hidden="true"
+            className="size-5 text-swiggy-muted transition group-open:rotate-180"
+          />
+        </summary>
+        <dl className="mt-4 space-y-3 border-t border-swiggy-border pt-4 text-sm">
           <div className="flex justify-between gap-4">
-            <dt className="text-muted">Items subtotal</dt>
-            <dd>{currency.format(Number(order.items_subtotal))}</dd>
+            <dt className="text-swiggy-muted">Items subtotal</dt>
+            <dd className="font-medium text-swiggy-ink">
+              {currency.format(Number(order.items_subtotal))}
+            </dd>
+          </div>
+          {Number(order.direct_item_tax_total) > 0 ? (
+            <div className="flex justify-between gap-4">
+              <dt className="text-swiggy-muted">Item taxes</dt>
+              <dd className="font-medium text-swiggy-ink">
+                {currency.format(Number(order.direct_item_tax_total))}
+              </dd>
+            </div>
+          ) : null}
+          {Number(order.shared_item_charge_amount) > 0 ? (
+            <div className="flex justify-between gap-4">
+              <dt className="text-swiggy-muted">Shared item charges</dt>
+              <dd className="font-medium text-swiggy-ink">
+                {currency.format(Number(order.shared_item_charge_amount))}
+              </dd>
+            </div>
+          ) : null}
+          <div className="flex justify-between gap-4">
+            <dt className="text-swiggy-muted">Base delivery fee</dt>
+            <dd className="font-medium text-swiggy-ink">
+              {currency.format(Number(order.delivery_fee))}
+            </dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-muted">Delivery fee</dt>
-            <dd>{currency.format(Number(order.delivery_fee))}</dd>
+            <dt className="text-swiggy-muted">Platform fee</dt>
+            <dd className="font-medium text-swiggy-ink">
+              {currency.format(Number(order.platform_fee))}
+            </dd>
           </div>
-          <div className="flex justify-between gap-4">
-            <dt className="text-muted">Platform fee</dt>
-            <dd>{currency.format(Number(order.platform_fee))}</dd>
-          </div>
-          <div className="flex justify-between gap-4 border-t border-border pt-3 text-base font-bold">
-            <dt>Total</dt>
-            <dd>{currency.format(Number(order.total_amount))}</dd>
+          <div className="flex justify-between gap-4 border-t border-swiggy-border pt-3 text-base font-extrabold">
+            <dt className="text-swiggy-ink">To Pay</dt>
+            <dd className="text-swiggy-ink">
+              {currency.format(Number(order.total_amount))}
+            </dd>
           </div>
         </dl>
-        <p className="mt-4 text-xs text-muted">
-          These values were calculated by CampusBite from the menu and server configuration.
+        <p className="mt-4 text-xs text-swiggy-muted">
+          These are the individual order charges confirmed by CampusBite.
         </p>
-      </section>
+      </details>
 
-      <section className="rounded-2xl border border-border bg-card p-5">
-        <h2 className="text-lg font-bold">Individual payment</h2>
-        <p className="mt-2 text-sm text-muted">
+      <section className="rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
+        <h2 className="text-lg font-extrabold text-swiggy-ink">Individual payment</h2>
+        <p className="mt-2 text-sm text-swiggy-muted">
           Simulated payment only. Your payment amount is the persisted order total of{' '}
           {currency.format(Number(order.total_amount))}; CampusBite does not process a real payment.
         </p>
         {order.payment_status === 'PAID' ? (
-          <p className="mt-3 font-semibold text-emerald-700" role="status">
+          <p className="mt-3 font-semibold text-swiggy-green-dark" role="status">
             Payment confirmed by the server.
           </p>
         ) : null}
         {order.payment_status === 'REFUNDED' ? (
-          <p className="mt-3 font-semibold text-muted" role="status">
+          <p className="mt-3 font-semibold text-swiggy-muted" role="status">
             Full simulated refund recorded.
           </p>
         ) : null}
-        {canPay ? (
-          <button
-            className="mt-4 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-50"
-            disabled={paymentMutation.isPending || cancellationMutation.isPending}
-            onClick={() => {
-              setActionMessage(null)
-              paymentMutation.mutate(crypto.randomUUID())
-            }}
-            type="button"
-          >
-            {paymentMutation.isPending
-              ? 'Processing simulated payment…'
-              : canRetry
-                ? 'Retry simulated payment'
-                : 'Pay now (simulated)'}
-          </button>
-        ) : null}
         {!slotQuery.data && !slotQuery.isError ? (
-          <p className="mt-3 text-sm text-muted">Checking whether the slot is still active…</p>
+          <p className="mt-3 text-sm text-swiggy-muted">Checking whether the slot is still active…</p>
         ) : null}
         {slotQuery.isError ? (
           <p className="mt-3 text-sm text-red-700">
@@ -396,7 +440,7 @@ export default function StudentOrderDetailPage() {
         !slotActive &&
         order.payment_status === 'PENDING' &&
         order.status === 'PENDING_PAYMENT' ? (
-          <p className="mt-3 text-sm text-muted">
+          <p className="mt-3 text-sm text-swiggy-muted">
             Payment and retries are disabled because this slot is closed or unavailable.
           </p>
         ) : null}
@@ -410,74 +454,130 @@ export default function StudentOrderDetailPage() {
             The request could not be completed. Refresh the order and payment history before retrying.
           </p>
         ) : null}
+      </section>
+
+      <section className="rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
+        <h2 className="text-lg font-extrabold text-swiggy-ink">Payment attempts</h2>
         {paymentsQuery.isLoading ? (
-          <p className="mt-5 text-sm text-muted">Loading payment history…</p>
+          <p className="mt-3 text-sm text-swiggy-muted">Loading payment history…</p>
         ) : paymentsQuery.isError ? (
-          <p className="mt-5 text-sm text-red-700">Payment history could not be loaded.</p>
+          <div className="mt-3">
+            <p className="text-sm text-red-700" role="alert">Payment history could not be loaded.</p>
+            <button
+              className="mt-2 text-sm font-bold text-swiggy-orange underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+              onClick={() => void paymentsQuery.refetch()}
+              type="button"
+            >
+              Try again
+            </button>
+          </div>
         ) : (
-          <div className="mt-5 border-t border-border pt-4">
-            <h3 className="font-semibold">Payment attempt history</h3>
+          <div className="mt-3">
             {paymentsQuery.data?.length ? (
-              <ul className="mt-2 space-y-2 text-sm">
+              <ul className="divide-y divide-swiggy-border text-sm">
                 {paymentsQuery.data.map((attempt) => (
-                  <li className="flex flex-wrap justify-between gap-2" key={attempt.id}>
-                    <span>
-                      {attempt.attempt_type} · {attempt.status} ·{' '}
-                      {new Date(attempt.created_at).toLocaleString()}
+                  <li className="flex items-start justify-between gap-3 py-3" key={attempt.id}>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-swiggy-ink">
+                        {attempt.attempt_type} · {attempt.status}
+                      </p>
+                      <time
+                        className="mt-1 block text-xs text-swiggy-muted"
+                        dateTime={attempt.created_at}
+                      >
+                        {new Date(attempt.created_at).toLocaleString()}
+                      </time>
+                    </div>
+                    <span className="shrink-0 font-semibold text-swiggy-ink">
+                      {currency.format(Number(attempt.amount))}
                     </span>
-                    <span>{currency.format(Number(attempt.amount))}</span>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-2 text-sm text-muted">No payment attempts have been made.</p>
+              <p className="text-sm text-swiggy-muted">No payment attempts have been made.</p>
             )}
           </div>
         )}
       </section>
 
-      {canCancel ? (
-        <section className="rounded-2xl border border-border bg-card p-5">
-          <h2 className="text-lg font-bold">Cancel this order</h2>
-          <p className="mt-2 text-sm text-muted">
-            {order.payment_status === 'PAID'
-              ? 'Cancellation requires a full simulated refund of the original payment.'
-              : 'This unpaid order will be cancelled and retained in your order history.'}
-          </p>
-          {confirmCancellation ? (
-            <div className="mt-4 flex flex-wrap gap-3">
+      {slotQuery.data && !slotActive && order.status !== 'CANCELLED' ? (
+        <p className="text-sm text-swiggy-muted">
+          Order cancellation and refund actions are disabled because the slot is closed or unavailable.
+        </p>
+      ) : null}
+
+      {showPayAction || canCancel ? (
+        <aside
+          aria-label="Order actions"
+          className="fixed bottom-[calc(78px+env(safe-area-inset-bottom))] left-1/2 z-30 w-[calc(100%-32px)] max-w-[398px] -translate-x-1/2 rounded-2xl border border-swiggy-border bg-white p-3 shadow-floating-cart"
+        >
+          {confirmCancellation && canCancel ? (
+            <div className="space-y-3">
+              <p className="text-sm text-swiggy-ink">
+                {order.payment_status === 'PAID'
+                  ? 'Cancelling this paid order requests a full simulated refund.'
+                  : 'This unpaid order will be cancelled and retained in your order history.'}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
               <button
-                className="rounded-lg bg-red-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                className="min-h-11 rounded-xl bg-red-700 px-3 py-2 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={cancellationMutation.isPending || paymentMutation.isPending}
                 onClick={() => cancellationMutation.mutate(crypto.randomUUID())}
                 type="button"
               >
-                {cancellationMutation.isPending ? 'Cancelling…' : 'Confirm cancellation'}
+                {cancellationMutation.isPending ? 'Cancelling…' : 'Confirm'}
               </button>
               <button
-                className="rounded-lg border border-border px-4 py-2.5 text-sm font-semibold"
+                className="min-h-11 rounded-xl border border-swiggy-border px-3 py-2 text-sm font-semibold text-swiggy-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
                 onClick={() => setConfirmCancellation(false)}
                 type="button"
               >
                 Keep order
               </button>
+              </div>
             </div>
           ) : (
-            <button
-              className="mt-4 rounded-lg border border-red-300 px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50"
-              disabled={paymentMutation.isPending || cancellationMutation.isPending}
-              onClick={() => setConfirmCancellation(true)}
-              type="button"
-            >
-              Cancel order
-            </button>
+            <div className="space-y-2">
+              {showPayAction ? (
+                <>
+                  <button
+                    className="min-h-12 w-full rounded-xl bg-swiggy-orange px-4 py-3 text-sm font-extrabold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-55"
+                    disabled={
+                      !canPay || paymentMutation.isPending || cancellationMutation.isPending
+                    }
+                    onClick={() => {
+                      setActionMessage(null)
+                      paymentMutation.mutate(crypto.randomUUID())
+                    }}
+                    type="button"
+                  >
+                    {paymentMutation.isPending ? 'Processing payment…' : 'Pay Now'}
+                  </button>
+                  {!canPay ? (
+                    <p className="px-1 text-center text-xs text-swiggy-muted" id="order-action-reason">
+                      {slotQuery.isError
+                        ? 'Payment is disabled because slot eligibility could not be verified.'
+                        : slotActive
+                          ? 'Payment is temporarily unavailable.'
+                          : 'Payment is disabled because this slot is closed or unavailable.'}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+              {canCancel ? (
+                <button
+                  className="min-h-11 w-full rounded-xl border border-swiggy-border bg-white px-4 py-2.5 text-sm font-bold text-swiggy-muted transition hover:bg-swiggy-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={paymentMutation.isPending || cancellationMutation.isPending}
+                  onClick={() => setConfirmCancellation(true)}
+                  type="button"
+                >
+                  Cancel Order
+                </button>
+              ) : null}
+            </div>
           )}
-        </section>
-      ) : null}
-      {slotQuery.data && !slotActive && order.status !== 'CANCELLED' ? (
-        <p className="text-sm text-muted">
-          Order cancellation and refund actions are disabled because the slot is closed or unavailable.
-        </p>
+        </aside>
       ) : null}
     </div>
   )

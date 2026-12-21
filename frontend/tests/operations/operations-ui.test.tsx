@@ -2,11 +2,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import OperationsDashboardPage from '@/app/(operations)/operations/dashboard/page'
 import OperationsDeliveriesPage from '@/app/(operations)/operations/deliveries/page'
 import OperationsBatchDetailPage from '@/app/(operations)/operations/batches/[batchId]/page'
 import { WorkspaceShell } from '@/components/common/WorkspaceShell'
 import { operationsApi } from '@/services/api/operations'
-import type { OperationsBatch, OperationsBatchDetail } from '@/types/api'
+import type {
+  OperationsBatch,
+  OperationsBatchDetail,
+  OperationsOverview,
+} from '@/types/api'
 
 vi.mock('next/link', () => ({
   default: ({
@@ -57,6 +62,7 @@ vi.mock('@/services/api/operations', async (importOriginal) => {
     ...actual,
     operationsApi: {
       ...actual.operationsApi,
+      overview: vi.fn(),
       listBatches: vi.fn(),
       getBatch: vi.fn(),
       createAssignment: vi.fn(),
@@ -108,12 +114,40 @@ function makeBatchDetail(
 
 describe('operations UI', () => {
   beforeEach(() => {
+    vi.mocked(operationsApi.overview).mockReset()
     vi.mocked(operationsApi.listBatches).mockReset()
     vi.mocked(operationsApi.getBatch).mockReset()
     vi.mocked(operationsApi.createAssignment).mockReset()
     vi.mocked(operationsApi.dispatch).mockReset()
     vi.mocked(operationsApi.updateAssignmentStatus).mockReset()
     vi.mocked(operationsApi.verifyPickup).mockReset()
+  })
+
+  it('renders the operations overview in the Swiggy-styled dashboard layout', async () => {
+    const overview: OperationsOverview = {
+      campus_count: 2,
+      batch_count: 6,
+      batch_status_counts: { READY: 2, DISPATCHED: 1 },
+      assignment_count: 3,
+      assignment_status_counts: { ASSIGNED: 2, IN_TRANSIT: 1 },
+      order_count: 18,
+      order_status_counts: { PAID: 8, DISPATCHED: 4 },
+    }
+    vi.mocked(operationsApi.overview).mockResolvedValue(overview)
+
+    renderWithClient(<OperationsDashboardPage />)
+
+    expect(await screen.findByRole('heading', { name: 'Operations dashboard' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'At a glance' })).toBeInTheDocument()
+    expect(screen.getByText('6')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Batch status' })).toBeInTheDocument()
+    expect(screen.getByText('DISPATCHED')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Assignment status' })).toBeInTheDocument()
+    expect(screen.getByText('IN TRANSIT')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View batch queue' })).toHaveAttribute(
+      'href',
+      '/operations/batches',
+    )
   })
 
   it('shows only active statuses in the deliveries queue', async () => {

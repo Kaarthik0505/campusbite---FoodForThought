@@ -12,6 +12,7 @@ import { useCampusBiteWebSocket } from '@/services/websocket/client'
 import { useAuthStore } from '@/store/useAuthStore'
 import type { CampusBiteEvent } from '@/types/websocket'
 function remainingTime(expiresAt: string, now: number): string {
+  if (now === 0) return 'Calculating…'
   const remainingSeconds = Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 1000))
   if (!remainingSeconds) return 'Closed'
   const minutes = Math.floor(remainingSeconds / 60)
@@ -88,6 +89,12 @@ export default function StudentSlotsPage() {
       void queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
     },
   })
+  const joinMutation = useMutation({
+    mutationFn: (slotId: number) => slotsApi.join(accessToken ?? '', slotId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
+    },
+  })
 
   const activeSlots = useMemo(
     () => slotsQuery.data?.filter((slot) => slot.status === 'OPEN') ?? [],
@@ -100,10 +107,14 @@ export default function StudentSlotsPage() {
 
   return (
     <div className="space-y-8">
-      <section className="rounded-[2rem] bg-[#173b32] px-6 py-8 text-white">
-        <p className="text-xs font-semibold tracking-wide text-[#ffe2bd]">CAMPUS GROUP ORDERS</p>
-        <h1 className="mt-2 text-3xl font-bold">Find or create a campus slot</h1>
-        <p className="mt-3 max-w-2xl text-sm text-white/75">
+      <section className="space-y-2">
+        <p className="text-xs font-bold uppercase tracking-[0.12em] text-swiggy-orange">
+          Campus group orders
+        </p>
+        <h1 className="text-2xl font-extrabold tracking-tight text-swiggy-ink">
+          Find or create a campus slot
+        </h1>
+        <p className="text-sm text-swiggy-muted">
           Slots are scoped to your campus. Restaurants and menus remain available across CampusBite.
         </p>
       </section>
@@ -117,16 +128,16 @@ export default function StudentSlotsPage() {
         </p>
       ) : null}
 
-      <section className="rounded-2xl border border-border bg-card p-5">
+      <section className="rounded-2xl border border-swiggy-border bg-white p-5 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
         <div className="flex items-center gap-2">
-          <Plus aria-hidden="true" className="size-4 text-primary" />
-          <h2 className="font-bold">Create a slot</h2>
+          <Plus aria-hidden="true" className="size-4 text-swiggy-orange" />
+          <h2 className="font-extrabold text-swiggy-ink">Create a slot</h2>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_180px_auto]">
           <label className="text-sm">
-            <span className="mb-2 block font-semibold">Restaurant</span>
+            <span className="mb-2 block font-semibold text-swiggy-ink">Restaurant</span>
             <select
-              className="w-full rounded-lg border border-border bg-background px-3 py-2"
+              className="w-full rounded-lg border border-swiggy-border bg-white px-3 py-2 text-swiggy-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
               onChange={(event) => setRestaurantId(event.target.value ? Number(event.target.value) : '')}
               value={restaurantId}
             >
@@ -139,9 +150,9 @@ export default function StudentSlotsPage() {
             </select>
           </label>
           <label className="text-sm">
-            <span className="mb-2 block font-semibold">Duration</span>
+            <span className="mb-2 block font-semibold text-swiggy-ink">Duration</span>
             <input
-              className="w-full rounded-lg border border-border bg-background px-3 py-2"
+              className="w-full rounded-lg border border-swiggy-border bg-white px-3 py-2 text-swiggy-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
               max={60}
               min={30}
               onChange={(event) => setDuration(Number(event.target.value))}
@@ -150,7 +161,7 @@ export default function StudentSlotsPage() {
             />
           </label>
           <button
-            className="self-end rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-50"
+            className="self-end rounded-lg bg-swiggy-orange px-4 py-2.5 text-sm font-bold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-50"
             disabled={restaurantId === '' || duration < 30 || duration > 60 || createMutation.isPending}
             onClick={() => createMutation.mutate()}
             type="button"
@@ -159,7 +170,7 @@ export default function StudentSlotsPage() {
           </button>
         </div>
         {createMutation.isError ? (
-          <p className="mt-3 text-sm text-red-700">The slot could not be created. Check the duration and restaurant.</p>
+          <p className="mt-3 text-sm text-red-700" role="alert">The slot could not be created. Check the duration and restaurant.</p>
         ) : null}
       </section>
 
@@ -167,7 +178,7 @@ export default function StudentSlotsPage() {
         <div className="flex flex-wrap items-center gap-3">
           <select
             aria-label="Filter slots by status"
-            className="rounded-full border border-border bg-card px-4 py-2 text-sm"
+            className="rounded-full border border-swiggy-border bg-white px-4 py-2 text-sm text-swiggy-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
             onChange={(event) =>
               setStatus(
                 event.target.value as
@@ -200,41 +211,76 @@ export default function StudentSlotsPage() {
           />
         ) : (
           <>
+            {joinMutation.isError ? (
+              <p className="text-sm text-red-700" role="alert">
+                We couldn&apos;t join that slot. Refresh the list and try again.
+              </p>
+            ) : null}
             {[{ title: 'Open slots', slots: activeSlots }, { title: 'Closed slots', slots: closedSlots }].map(
               (group) =>
                 group.slots.length ? (
                   <div className="space-y-3" key={group.title}>
                     <h2 className="text-lg font-bold">{group.title}</h2>
-                    <div className="grid gap-4 md:grid-cols-2">
+                    <div className="grid gap-3">
                       {group.slots.map((slot) => (
-                        <Link
-                          className="rounded-2xl border border-border bg-card p-5 transition hover:border-primary/40"
-                          href={`/student/slots/${slot.id}`}
+                        <article
+                          className="rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]"
                           key={slot.id}
                         >
                           <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <h3 className="font-bold">{slot.restaurant_name}</h3>
-                              <p className="mt-1 text-sm text-muted">{slot.cuisine_type}</p>
+                            <div className="min-w-0">
+                              <h3 className="truncate font-extrabold text-swiggy-ink">{slot.restaurant_name}</h3>
+                              <p className="mt-1 truncate text-sm text-swiggy-muted">{slot.cuisine_type}</p>
                             </div>
-                            <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-primary">
+                            <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${
+                              slot.status === 'OPEN'
+                                ? 'bg-swiggy-green-soft text-swiggy-green-dark'
+                                : 'bg-swiggy-canvas text-swiggy-muted'
+                            }`}>
                               {slot.status}
                             </span>
                           </div>
-                          <div className="mt-5 flex flex-wrap gap-4 text-sm text-muted">
+                          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm text-swiggy-muted">
                             <span className="inline-flex items-center gap-1.5">
                               <Users aria-hidden="true" className="size-4" />
-                              {slot.participant_count} participants
+                              {slot.participant_count} {slot.participant_count === 1 ? 'participant' : 'participants'}
                             </span>
                             <span className="inline-flex items-center gap-1.5">
                               <Clock3 aria-hidden="true" className="size-4" />
                               {slot.status === 'OPEN' ? remainingTime(slot.expires_at, now) : 'Closed'}
                             </span>
+                            <span>{slot.duration_minutes} min duration</span>
                           </div>
                           {slot.is_joined ? (
-                            <p className="mt-3 text-xs font-bold text-primary">You joined this slot</p>
+                            <p className="mt-3 text-xs font-semibold text-swiggy-green-dark">You joined this slot</p>
                           ) : null}
-                        </Link>
+                          {slot.status === 'OPEN' && slot.is_joined ? (
+                            <Link
+                              className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-swiggy-orange px-4 py-2.5 text-sm font-extrabold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+                              href={`/student/slots/${slot.id}/order`}
+                            >
+                              Order Now
+                            </Link>
+                          ) : slot.status === 'OPEN' ? (
+                            <button
+                              className="mt-4 min-h-11 w-full rounded-xl bg-swiggy-orange px-4 py-2.5 text-sm font-extrabold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-60"
+                              disabled={joinMutation.isPending}
+                              onClick={() => joinMutation.mutate(slot.id)}
+                              type="button"
+                            >
+                              {joinMutation.isPending && joinMutation.variables === slot.id
+                                ? 'Joining...'
+                                : 'Join Slot'}
+                            </button>
+                          ) : (
+                            <Link
+                              className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl border border-swiggy-border px-4 py-2.5 text-sm font-bold text-swiggy-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+                              href={`/student/slots/${slot.id}`}
+                            >
+                              View Slot
+                            </Link>
+                          )}
+                        </article>
                       ))}
                     </div>
                   </div>

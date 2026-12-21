@@ -1,15 +1,31 @@
 'use client'
 
-import Image from 'next/image'
+import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, MapPin } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
+import { EmptyState } from '@/components/common/EmptyState'
 import { ErrorState } from '@/components/common/ErrorState'
 import { LoadingState } from '@/components/common/LoadingState'
-import { restaurantImageForCuisine } from '@/components/student/RestaurantCard'
-import { restaurantQueryKeys, restaurantsApi } from '@/services/api/client'
+import { AddToCartButton } from '@/components/student/AddToCartButton'
+import { DishSearchInput } from '@/components/student/DishSearchInput'
+import { FloatingCartBar } from '@/components/student/FloatingCartBar'
+import { RestaurantSummaryCard } from '@/components/student/RestaurantSummaryCard'
+import { SpecialInstructionsSheet } from '@/components/student/SpecialInstructionsSheet'
+import {
+  clearCartSpecialInstructions,
+  getCartSpecialInstructions,
+  setCartSpecialInstructions,
+} from '@/components/student/cartSpecialInstructions'
+import {
+  restaurantQueryKeys,
+  restaurantsApi,
+  slotQueryKeys,
+  slotsApi,
+} from '@/services/api/client'
 import { useAuthStore } from '@/store/useAuthStore'
+import { useCartStore } from '@/store/useCartStore'
 import type { MenuItemRead } from '@/types/api'
 
 const currency = new Intl.NumberFormat('en-IN', {
@@ -17,44 +33,6 @@ const currency = new Intl.NumberFormat('en-IN', {
   currency: 'INR',
   maximumFractionDigits: 2,
 })
-
-function MenuItemCard({ item }: { item: MenuItemRead }) {
-  return (
-    <article
-      className={`rounded-2xl border bg-card p-5 transition ${
-        item.is_available
-          ? 'border-[#e7e1d5] hover:border-[#c5d5c8] hover:shadow-sm'
-          : 'border-border opacity-65'
-      }`}
-    >
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h3 className="font-bold tracking-tight">{item.name}</h3>
-          <p className="mt-2 text-sm leading-6 text-muted">
-            {item.description || 'Description not provided.'}
-          </p>
-        </div>
-        <span className="whitespace-nowrap rounded-full bg-[#fff3e7] px-3 py-1.5 text-sm font-bold text-[#a84e22]">
-          {currency.format(Number(item.price))}
-        </span>
-      </div>
-      <div className="mt-5">
-        <span
-          className={`inline-flex items-center gap-2 text-xs font-bold ${
-            item.is_available ? 'text-[#287047]' : 'text-muted'
-          }`}
-        >
-          <span
-            className={`size-2 rounded-full ${
-              item.is_available ? 'bg-[#46a56d]' : 'bg-[#9aa3a0]'
-            }`}
-          />
-          {item.is_available ? 'Available now' : 'Currently unavailable'}
-        </span>
-      </div>
-    </article>
-  )
-}
 
 export default function RestaurantDetailPage() {
   const params = useParams<{ restaurantId: string }>()
@@ -65,6 +43,18 @@ export default function RestaurantDetailPage() {
   const userId = user?.id ?? null
   const campusId = user?.campus_id ?? null
   const hasAuthContext = Boolean(accessToken && userId !== null && campusId !== null)
+  const quantities = useCartStore((state) => state.quantities)
+  const cartUserId = useCartStore((state) => state.userId)
+  const cartSlotId = useCartStore((state) => state.slotId)
+  const cartRestaurantId = useCartStore((state) => state.restaurantId)
+  const bindContext = useCartStore((state) => state.bindContext)
+  const setQuantity = useCartStore((state) => state.setQuantity)
+  const increment = useCartStore((state) => state.increment)
+  const decrement = useCartStore((state) => state.decrement)
+  const [dishSearch, setDishSearch] = useState('')
+  const [selectedItem, setSelectedItem] = useState<MenuItemRead | null>(null)
+  const closeInstructions = useCallback(() => setSelectedItem(null), [])
+
   const restaurantQuery = useQuery({
     queryKey: restaurantQueryKeys.detail(userId, campusId, restaurantId),
     queryFn: () => {
@@ -85,6 +75,91 @@ export default function RestaurantDetailPage() {
     },
     enabled: Boolean(hasAuthContext && validRestaurantId && restaurantQuery.data),
   })
+  const slotsQuery = useQuery({
+    queryKey: [
+      ...slotQueryKeys.list(userId, campusId),
+      'OPEN',
+      restaurantId,
+    ],
+    queryFn: () => {
+      if (!accessToken || userId === null || campusId === null) {
+        throw new Error('Sign in with a campus account to view campus slots.')
+      }
+      return slotsApi.list(accessToken, restaurantId, 'OPEN')
+    },
+    enabled: Boolean(hasAuthContext && validRestaurantId && restaurantQuery.data),
+    refetchInterval: 15_000,
+  })
+
+  const restaurant = restaurantQuery.data
+  const activeSlots = slotsQuery.data?.filter(
+    (slot) => slot.is_joined && slot.status === 'OPEN',
+  )
+  const cartSlot = activeSlots?.find(
+    (slot) =>
+      userId !== null &&
+      cartUserId === userId &&
+      cartRestaurantId === restaurantId &&
+      slot.id === cartSlotId,
+  )
+  const activeSlot = cartSlot ?? activeSlots?.[0]
+  const cartMatchesActiveSlot = Boolean(
+    activeSlot &&
+      userId !== null &&
+      cartUserId === userId &&
+      cartSlotId === activeSlot.id &&
+      cartRestaurantId === restaurantId,
+  )
+  const visibleMenuItems = useMemo(() => {
+    const normalizedSearch = dishSearch.trim().toLocaleLowerCase()
+    return (menuQuery.data ?? []).filter((item) =>
+      `${item.name} ${item.description ?? ''}`.toLocaleLowerCase().includes(normalizedSearch),
+    )
+  }, [dishSearch, menuQuery.data])
+
+  const prepareCartContext = () => {
+    if (!activeSlot || userId === null || restaurantId <= 0) return false
+    const alreadyBound =
+      cartUserId === userId &&
+      cartSlotId === activeSlot.id &&
+      cartRestaurantId === restaurantId
+    if (!alreadyBound) {
+      if (cartUserId !== null && cartSlotId !== null && cartRestaurantId !== null) {
+        clearCartSpecialInstructions({
+          userId: cartUserId,
+          slotId: cartSlotId,
+          restaurantId: cartRestaurantId,
+        })
+      }
+      bindContext(userId, activeSlot.id, restaurantId)
+    }
+    return true
+  }
+
+  const openInstructions = (item: MenuItemRead) => {
+    if (!activeSlot || userId === null) return
+    setSelectedItem(item)
+  }
+  const addItem = (item: MenuItemRead, quantity: number, instructions: string) => {
+    if (!activeSlot || userId === null || !prepareCartContext()) return
+    setCartSpecialInstructions(
+      { userId, slotId: activeSlot.id, restaurantId },
+      item.id,
+      instructions,
+    )
+    setQuantity(item.id, quantity)
+    setSelectedItem(null)
+  }
+  const decrementItem = (item: MenuItemRead, quantity: number) => {
+    if (quantity <= 1 && activeSlot && userId !== null) {
+      setCartSpecialInstructions(
+        { userId, slotId: activeSlot.id, restaurantId },
+        item.id,
+        '',
+      )
+    }
+    decrement(item.id)
+  }
 
   if (!validRestaurantId) {
     return <ErrorState message="This restaurant link is not valid." />
@@ -92,11 +167,11 @@ export default function RestaurantDetailPage() {
   if (restaurantQuery.isLoading) {
     return <LoadingState label="Opening the restaurant menu..." />
   }
-  if (restaurantQuery.isError || !restaurantQuery.data) {
+  if (restaurantQuery.isError || !restaurant) {
     return (
       <div className="space-y-5">
         <Link
-          className="inline-flex items-center gap-2 text-sm font-semibold text-primary"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-green-dark"
           href="/student/home"
         >
           <ArrowLeft aria-hidden="true" className="size-4" />
@@ -107,55 +182,64 @@ export default function RestaurantDetailPage() {
     )
   }
 
-  const restaurant = restaurantQuery.data
+  const canAddItems = Boolean(activeSlot && userId !== null)
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <Link
-        className="inline-flex items-center gap-2 text-sm font-semibold text-primary transition hover:gap-3"
+        className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-green-dark"
         href="/student/home"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
         All restaurants
       </Link>
 
-      <section className="grid overflow-hidden rounded-[2rem] border border-[#e7e1d5] bg-card shadow-sm md:grid-cols-[1.05fr_0.95fr]">
-        <div className="relative min-h-64 bg-[#f5ead7] md:min-h-80">
-          <Image
-            alt={`${restaurant.cuisine_type} food illustration`}
-            className="object-cover"
-            fill
-            priority
-            sizes="(max-width: 768px) 100vw, 50vw"
-            src={restaurantImageForCuisine(restaurant.cuisine_type)}
-          />
-        </div>
-        <div className="flex flex-col justify-center p-6 sm:p-9">
-          <span className="w-fit rounded-full bg-[#edf4ee] px-3 py-1.5 text-xs font-bold text-[#285c45]">
-            {restaurant.cuisine_type}
-          </span>
-          <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
-            {restaurant.name}
-          </h1>
-          <p className="mt-3 text-sm leading-6 text-muted">{restaurant.description}</p>
-          <p className="mt-6 inline-flex items-center gap-2 text-sm font-medium text-[#42534a]">
-            <MapPin aria-hidden="true" className="size-4 text-[#c46736]" />
-            Campus pickup · {restaurant.pickup_point_name}
-          </p>
-          <p className="mt-2 text-sm text-muted">
-            {restaurant.available_menu_item_count} menu items available
-          </p>
-        </div>
-      </section>
+      <RestaurantSummaryCard
+        hasActiveSlot={Boolean(activeSlot)}
+        restaurant={restaurant}
+      />
 
-      <section className="space-y-5">
+      {slotsQuery.isError ? (
+        <div className="space-y-3">
+          <ErrorState message="We couldn't check for your open slots. Please try again." />
+          <p className="text-sm text-swiggy-muted" id="slot-add-disabled-reason">
+            Adding items is disabled until your open slots can be checked.
+          </p>
+          <button
+            className="rounded-full border border-swiggy-border bg-white px-4 py-2 text-sm font-semibold"
+            onClick={() => void slotsQuery.refetch()}
+            type="button"
+          >
+            Try again
+          </button>
+        </div>
+      ) : slotsQuery.isPending ? (
+        <p className="text-sm text-swiggy-muted" id="slot-add-disabled-reason">
+          Checking your open slots…
+        </p>
+      ) : !activeSlot ? (
+        <p className="rounded-xl bg-swiggy-orange-soft p-3 text-sm text-swiggy-ink" id="slot-add-disabled-reason">
+          Join an open slot for this restaurant to add items.{' '}
+          <Link className="font-bold text-swiggy-orange underline" href="/student/slots">
+            Find a slot
+          </Link>
+        </p>
+      ) : null}
+
+      <section aria-labelledby="restaurant-menu-heading" className="space-y-4">
         <div>
-          <p className="text-sm font-semibold text-[#d66d35]">FRESH PICKS</p>
-          <h2 className="mt-1 text-2xl font-bold tracking-tight">Explore the menu</h2>
-          <p className="mt-2 text-sm text-muted">
+          <h2
+            className="text-xl font-extrabold text-swiggy-ink"
+            id="restaurant-menu-heading"
+          >
+            Explore the menu
+          </h2>
+          <p className="mt-1 text-sm text-swiggy-muted">
             Availability is shown for each item and may change.
           </p>
         </div>
+
+        <DishSearchInput onChange={setDishSearch} value={dishSearch} />
 
         {menuQuery.isLoading ? (
           <LoadingState label="Loading menu items..." />
@@ -163,26 +247,89 @@ export default function RestaurantDetailPage() {
           <div className="space-y-4">
             <ErrorState message="We couldn't load this menu. Please try again." />
             <button
-              className="rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold hover:bg-white"
+              className="rounded-full border border-swiggy-border bg-white px-4 py-2 text-sm font-semibold"
               onClick={() => void menuQuery.refetch()}
               type="button"
             >
               Try again
             </button>
           </div>
-        ) : menuQuery.data?.length ? (
-          <div className="grid gap-4 md:grid-cols-2">
-            {menuQuery.data.map((item) => (
-              <MenuItemCard item={item} key={item.id} />
-            ))}
+        ) : menuQuery.data?.length ? visibleMenuItems.length ? (
+          <div className="space-y-3">
+            {visibleMenuItems.map((item) => {
+              const quantity = cartMatchesActiveSlot
+                ? quantities[String(item.id)] ?? 0
+                : 0
+              return (
+                <article
+                  className="flex items-start justify-between gap-3 rounded-2xl border border-swiggy-border bg-white p-4"
+                  key={item.id}
+                >
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-swiggy-ink">{item.name}</h3>
+                    <p className="mt-1 text-sm text-swiggy-muted">
+                      {item.description || 'Description not provided.'}
+                    </p>
+                    <p className="mt-2 text-sm font-semibold text-swiggy-ink">
+                      {currency.format(Number(item.price))}
+                    </p>
+                  </div>
+                  <AddToCartButton
+                    canAdd={canAddItems}
+                    disabledDescriptionId="slot-add-disabled-reason"
+                    isAvailable={item.is_available}
+                    itemName={item.name}
+                    onAdd={() => openInstructions(item)}
+                    onDecrement={() => decrementItem(item, quantity)}
+                    onIncrement={() => increment(item.id)}
+                    quantity={quantity}
+                  />
+                </article>
+              )
+            })}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-            <h3 className="font-semibold">No menu items listed</h3>
-            <p className="mt-2 text-sm text-muted">Please check back later.</p>
-          </div>
+          <EmptyState
+            title="No dishes match your search"
+            description="Try searching for a different dish."
+          />
+        ) : (
+          <EmptyState
+            title="No menu items listed"
+            description="Please check back later."
+          />
         )}
       </section>
+
+      {activeSlot && userId !== null && menuQuery.data ? (
+        <FloatingCartBar
+          href={`/student/slots/${activeSlot.id}/order`}
+          menuItems={menuQuery.data}
+          restaurantId={restaurantId}
+          restaurantName={restaurant.name}
+          slotId={activeSlot.id}
+          userId={userId}
+        />
+      ) : null}
+      {selectedItem ? (
+        <SpecialInstructionsSheet
+          initialInstructions={
+            cartMatchesActiveSlot && activeSlot && userId !== null
+              ? getCartSpecialInstructions(
+                  { userId, slotId: activeSlot.id, restaurantId },
+                  selectedItem.id,
+                )
+              : ''
+          }
+          initialQuantity={1}
+          item={selectedItem}
+          key={selectedItem.id}
+          onAdd={(quantity, instructions) => {
+            addItem(selectedItem, quantity, instructions)
+          }}
+          onClose={closeInstructions}
+        />
+      ) : null}
     </div>
   )
 }

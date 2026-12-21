@@ -2,10 +2,21 @@
 
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorState } from '@/components/common/ErrorState'
+import { EmptyState } from '@/components/common/EmptyState'
 import { LoadingState } from '@/components/common/LoadingState'
+import { AddToCartButton } from '@/components/student/AddToCartButton'
+import { DishSearchInput } from '@/components/student/DishSearchInput'
+import { FloatingCartBar } from '@/components/student/FloatingCartBar'
+import { RestaurantSummaryCard } from '@/components/student/RestaurantSummaryCard'
+import { SpecialInstructionsSheet } from '@/components/student/SpecialInstructionsSheet'
+import {
+  clearCartSpecialInstructions,
+  getCartSpecialInstructions,
+  setCartSpecialInstructions,
+} from '@/components/student/cartSpecialInstructions'
 import {
   orderQueryKeys,
   ordersApi,
@@ -16,6 +27,7 @@ import {
 } from '@/services/api/client'
 import { useAuthStore } from '@/store/useAuthStore'
 import { useCartStore } from '@/store/useCartStore'
+import type { MenuItemRead } from '@/types/api'
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -35,10 +47,14 @@ export default function SlotOrderPage() {
   const cartSlotId = useCartStore((state) => state.slotId)
   const cartRestaurantId = useCartStore((state) => state.restaurantId)
   const bindContext = useCartStore((state) => state.bindContext)
+  const setQuantity = useCartStore((state) => state.setQuantity)
   const increment = useCartStore((state) => state.increment)
   const decrement = useCartStore((state) => state.decrement)
   const removeItem = useCartStore((state) => state.removeItem)
   const clearCart = useCartStore((state) => state.clearCart)
+  const [dishSearch, setDishSearch] = useState('')
+  const [selectedItem, setSelectedItem] = useState<MenuItemRead | null>(null)
+  const closeInstructions = useCallback(() => setSelectedItem(null), [])
   const validSlotId = Number.isSafeInteger(slotId) && slotId > 0
   const userId = user?.id ?? null
   const campusId = user?.campus_id ?? null
@@ -52,6 +68,13 @@ export default function SlotOrderPage() {
     refetchInterval: 15_000,
   })
   const restaurantId = slotQuery.data?.restaurant_id
+  const restaurantQuery = useQuery({
+    queryKey: restaurantQueryKeys.detail(userId, campusId, restaurantId ?? 0),
+    queryFn: () => restaurantsApi.get(accessToken ?? '', restaurantId ?? 0),
+    enabled: Boolean(
+      accessToken && userId !== null && campusId !== null && restaurantId,
+    ),
+  })
   const menuQuery = useQuery({
     queryKey: restaurantQueryKeys.menu(userId, campusId, restaurantId ?? 0),
     queryFn: () => restaurantsApi.menu(accessToken ?? '', restaurantId ?? 0),
@@ -59,10 +82,34 @@ export default function SlotOrderPage() {
   })
 
   useEffect(() => {
-    if (userId !== null && slotQuery.data) {
+    if (userId === null || !slotQuery.data) return
+    const alreadyBound =
+      cartUserId === userId &&
+      cartSlotId === slotQuery.data.id &&
+      cartRestaurantId === slotQuery.data.restaurant_id
+    if (!alreadyBound) {
+      if (cartUserId !== null && cartSlotId !== null && cartRestaurantId !== null) {
+        clearCartSpecialInstructions({
+          userId: cartUserId,
+          slotId: cartSlotId,
+          restaurantId: cartRestaurantId,
+        })
+      }
+      clearCartSpecialInstructions({
+        userId,
+        slotId: slotQuery.data.id,
+        restaurantId: slotQuery.data.restaurant_id,
+      })
       bindContext(userId, slotQuery.data.id, slotQuery.data.restaurant_id)
     }
-  }, [bindContext, slotQuery.data, userId])
+  }, [
+    bindContext,
+    cartRestaurantId,
+    cartSlotId,
+    cartUserId,
+    slotQuery.data,
+    userId,
+  ])
 
   const cartMatchesContext = Boolean(
     slotQuery.data &&
@@ -78,6 +125,12 @@ export default function SlotOrderPage() {
       return { itemId, quantity, item }
     },
   )
+  const visibleMenuItems = useMemo(() => {
+    const normalizedSearch = dishSearch.trim().toLocaleLowerCase()
+    return (menuQuery.data ?? []).filter((item) =>
+      `${item.name} ${item.description ?? ''}`.toLocaleLowerCase().includes(normalizedSearch),
+    )
+  }, [dishSearch, menuQuery.data])
   const canSubmit =
     slotQuery.data?.status === 'OPEN' &&
     slotQuery.data.is_joined &&
@@ -85,27 +138,88 @@ export default function SlotOrderPage() {
     selectedItems.every(({ item }) => item?.is_available === true)
 
   const createOrderMutation = useMutation({
-    mutationFn: () =>
-      ordersApi.create(accessToken ?? '', {
+    mutationFn: () => {
+      if (!userId || !slotQuery.data) {
+        throw new Error('An active student slot is required to place an order.')
+      }
+      const scope = {
+        userId,
+        slotId: slotQuery.data.id,
+        restaurantId: slotQuery.data.restaurant_id,
+      }
+      return ordersApi.create(accessToken ?? '', {
         slot_id: slotId,
         items: selectedItems.map(({ itemId, quantity }) => ({
           menu_item_id: itemId,
           quantity,
+          special_instructions:
+            getCartSpecialInstructions(scope, itemId) || null,
         })),
-      }),
+      })
+    },
     onSuccess: async (order) => {
+      if (userId !== null && slotQuery.data) {
+        clearCartSpecialInstructions({
+          userId,
+          slotId: slotQuery.data.id,
+          restaurantId: slotQuery.data.restaurant_id,
+        })
+      }
       clearCart()
       await queryClient.invalidateQueries({ queryKey: orderQueryKeys.all })
       router.push(`/student/orders/${order.id}`)
     },
   })
 
+  const onAddItem = (item: MenuItemRead, quantity: number, instructions: string) => {
+    if (userId === null || !slotQuery.data) return
+    setCartSpecialInstructions(
+      {
+        userId,
+        slotId: slotQuery.data.id,
+        restaurantId: slotQuery.data.restaurant_id,
+      },
+      item.id,
+      instructions,
+    )
+    setQuantity(item.id, quantity)
+    setSelectedItem(null)
+  }
+  const decrementItem = (item: MenuItemRead, quantity: number) => {
+    if (quantity <= 1 && userId !== null && slotQuery.data) {
+      setCartSpecialInstructions(
+        {
+          userId,
+          slotId: slotQuery.data.id,
+          restaurantId: slotQuery.data.restaurant_id,
+        },
+        item.id,
+        '',
+      )
+    }
+    decrement(item.id)
+  }
+  const removeCartItem = (itemId: number) => {
+    if (userId !== null && slotQuery.data) {
+      setCartSpecialInstructions(
+        {
+          userId,
+          slotId: slotQuery.data.id,
+          restaurantId: slotQuery.data.restaurant_id,
+        },
+        itemId,
+        '',
+      )
+    }
+    removeItem(itemId)
+  }
+
   if (!validSlotId) return <ErrorState message="This slot link is not valid." />
   if (slotQuery.isLoading) return <LoadingState label="Opening this campus slot..." />
   if (slotQuery.isError || !slotQuery.data) {
     return (
       <div className="space-y-5">
-        <Link className="text-sm font-semibold text-primary" href="/student/slots">
+        <Link className="text-sm font-semibold text-swiggy-green-dark" href="/student/slots">
           Back to campus slots
         </Link>
         <ErrorState message="We couldn't find this slot on your campus." />
@@ -114,35 +228,55 @@ export default function SlotOrderPage() {
   }
 
   const slot = slotQuery.data
+  const canAddItems = slot.is_joined && slot.status === 'OPEN'
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       <Link
-        className="text-sm font-semibold text-primary"
+        className="text-sm font-semibold text-swiggy-green-dark"
         href={`/student/slots/${slotId}`}
       >
         Back to {slot.restaurant_name} slot
       </Link>
+
+      {restaurantQuery.data ? (
+        <RestaurantSummaryCard
+          hasActiveSlot={slot.status === 'OPEN' && slot.is_joined}
+          restaurant={restaurantQuery.data}
+        />
+      ) : restaurantQuery.isError ? (
+        <ErrorState message="Restaurant details could not be loaded." />
+      ) : (
+        <LoadingState label="Loading restaurant details..." />
+      )}
+
       <section>
-        <p className="text-sm font-semibold text-[#d66d35]">INDIVIDUAL ORDER</p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight">
-          Choose from {slot.restaurant_name}
-        </h1>
-        <p className="mt-2 text-sm text-muted">
+        <p className="text-xs font-bold uppercase tracking-[0.12em] text-swiggy-orange">
+          Individual order
+        </p>
+        <h2 className="mt-1 text-xl font-extrabold text-swiggy-ink">
+          Choose menu items
+        </h2>
+        <p className="mt-1 text-sm text-swiggy-muted">
           Your order and item choices remain separate from other participants.
         </p>
       </section>
 
-      {!slot.is_joined ? (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-          Join this slot before creating an order.{' '}
-          <Link className="font-bold underline" href={`/student/slots/${slotId}`}>
-            View slot
-          </Link>
-        </p>
-      ) : slot.status !== 'OPEN' ? (
-        <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted">
-          This slot is closed. New orders cannot be submitted.
+      {!canAddItems ? (
+        <p
+          className="rounded-xl border border-swiggy-border bg-white p-4 text-sm text-swiggy-muted"
+          id="slot-add-disabled-reason"
+        >
+          {!slot.is_joined ? (
+            <>
+              Join this slot before creating an order.{' '}
+              <Link className="font-bold text-swiggy-orange underline" href={`/student/slots/${slotId}`}>
+                View slot
+              </Link>
+            </>
+          ) : (
+            'This slot is closed. New orders cannot be submitted.'
+          )}
         </p>
       ) : null}
 
@@ -152,121 +286,152 @@ export default function SlotOrderPage() {
         <div className="space-y-4">
           <ErrorState message="We couldn't load this menu. Please try again." />
           <button
-            className="rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold"
+            className="rounded-full border border-swiggy-border bg-white px-4 py-2 text-sm font-semibold"
             onClick={() => void menuQuery.refetch()}
             type="button"
           >
             Try again
           </button>
         </div>
-      ) : (
-        <div className="grid gap-6 lg:grid-cols-[1.4fr_0.8fr]">
-          <section className="space-y-3">
-            {menuQuery.data?.length ? menuQuery.data.map((item) => {
-              const quantity = cartMatchesContext ? quantities[String(item.id)] ?? 0 : 0
-              return (
-                <article
-                  className={`rounded-2xl border bg-card p-5 ${
-                    item.is_available ? 'border-border' : 'border-border opacity-65'
-                  }`}
-                  key={item.id}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <h2 className="font-bold">{item.name}</h2>
-                      <p className="mt-1 text-sm text-muted">
+      ) : menuQuery.data?.length ? (
+        <>
+          <DishSearchInput onChange={setDishSearch} value={dishSearch} />
+          <div className="space-y-3">
+            {visibleMenuItems.length ? (
+              visibleMenuItems.map((item) => {
+                const quantity = cartMatchesContext
+                  ? quantities[String(item.id)] ?? 0
+                  : 0
+                return (
+                  <article
+                    className="flex items-start justify-between gap-3 rounded-2xl border border-swiggy-border bg-white p-4"
+                    key={item.id}
+                  >
+                    <div className="min-w-0">
+                      <h3 className="font-bold text-swiggy-ink">{item.name}</h3>
+                      <p className="mt-1 text-sm text-swiggy-muted">
                         {item.description || 'Description not provided.'}
                       </p>
-                      <p className="mt-3 text-sm font-semibold">
+                      <p className="mt-2 text-sm font-semibold text-swiggy-ink">
                         {currency.format(Number(item.price))}
                       </p>
-                      {!item.is_available ? (
-                        <p className="mt-2 text-xs font-semibold text-muted">
-                          Currently unavailable
-                        </p>
-                      ) : null}
                     </div>
-                    {item.is_available && slot.is_joined && slot.status === 'OPEN' ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          aria-label={`Decrease ${item.name} quantity`}
-                          className="size-9 rounded-full border border-border font-bold disabled:opacity-40"
-                          disabled={quantity === 0}
-                          onClick={() => decrement(item.id)}
-                          type="button"
-                        >
-                          −
-                        </button>
-                        <span aria-live="polite" className="min-w-6 text-center font-semibold">
-                          {quantity}
-                        </span>
-                        <button
-                          aria-label={`Increase ${item.name} quantity`}
-                          className="size-9 rounded-full border border-border font-bold"
-                          onClick={() => increment(item.id)}
-                          type="button"
-                        >
-                          +
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                </article>
-              )
-            }) : (
-              <p className="rounded-2xl border border-dashed border-border bg-card p-6 text-sm text-muted">
-                No menu items are listed for this restaurant.
-              </p>
-            )}
-          </section>
-
-          <aside className="h-fit rounded-2xl border border-border bg-card p-5 lg:sticky lg:top-24">
-            <h2 className="text-lg font-bold">Review your order</h2>
-            <p className="mt-1 text-sm text-muted">
-              Final prices and fees are calculated by the server when you submit.
-            </p>
-            {selectedItems.length ? (
-              <ul className="mt-4 divide-y divide-border">
-                {selectedItems.map(({ itemId, quantity, item }) => (
-                  <li className="flex items-start justify-between gap-3 py-3" key={itemId}>
-                    <div>
-                      <p className="font-semibold">{item?.name ?? 'Menu item unavailable'}</p>
-                      <p className="text-sm text-muted">
-                        {quantity} × {item ? currency.format(Number(item.price)) : '—'}
-                      </p>
-                    </div>
-                    <button
-                      className="text-xs font-semibold text-red-700 underline"
-                      onClick={() => removeItem(itemId)}
-                      type="button"
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                    <AddToCartButton
+                      canAdd={canAddItems}
+                      disabledDescriptionId="slot-add-disabled-reason"
+                      isAvailable={item.is_available}
+                      itemName={item.name}
+                      onAdd={() => setSelectedItem(item)}
+                      onDecrement={() => decrementItem(item, quantity)}
+                      onIncrement={() => increment(item.id)}
+                      quantity={quantity}
+                    />
+                  </article>
+                )
+              })
             ) : (
-              <p className="mt-4 rounded-xl bg-background p-4 text-sm text-muted">
-                Add available items to start your order.
-              </p>
+              <EmptyState
+                title="No dishes match your search"
+                description="Try searching for a different dish."
+              />
             )}
-            {createOrderMutation.isError ? (
-              <p className="mt-3 text-sm text-red-700" role="alert">
-                We couldn&apos;t place this order. The slot or menu may have changed; review and try
-                again.
-              </p>
-            ) : null}
-            <button
-              className="mt-5 w-full rounded-lg bg-primary px-4 py-3 text-sm font-bold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={!canSubmit || createOrderMutation.isPending}
-              onClick={() => createOrderMutation.mutate()}
-              type="button"
-            >
-              {createOrderMutation.isPending ? 'Submitting order...' : 'Place order'}
-            </button>
-          </aside>
-        </div>
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          title="No menu items listed"
+          description="Please check back later."
+        />
       )}
+
+      <aside
+        className="h-fit rounded-2xl border border-swiggy-border bg-white p-5"
+        id="order-review"
+      >
+        <h2 className="text-lg font-bold text-swiggy-ink">Review your order</h2>
+        <p className="mt-1 text-sm text-swiggy-muted">
+          Final prices and fees are calculated by the server when you submit.
+        </p>
+        {selectedItems.length ? (
+          <ul className="mt-4 divide-y divide-swiggy-border">
+            {selectedItems.map(({ itemId, quantity, item }) => (
+              <li className="flex items-start justify-between gap-3 py-3" key={itemId}>
+                <div>
+                  <p className="font-semibold text-swiggy-ink">
+                    {item?.name ?? 'Menu item unavailable'}
+                  </p>
+                  <p className="text-sm text-swiggy-muted">
+                    {quantity} × {item ? currency.format(Number(item.price)) : '—'}
+                  </p>
+                  {userId !== null && slot ? (
+                    <p className="mt-1 text-xs text-swiggy-muted">
+                      {getCartSpecialInstructions(
+                        { userId, slotId: slot.id, restaurantId: slot.restaurant_id },
+                        itemId,
+                      ) || 'No special instructions'}
+                    </p>
+                  ) : null}
+                </div>
+                <button
+                  className="text-xs font-semibold text-red-700 underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  onClick={() => removeCartItem(itemId)}
+                  type="button"
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-4 rounded-xl bg-swiggy-canvas p-4 text-sm text-swiggy-muted">
+            Add available items to start your order.
+          </p>
+        )}
+        {createOrderMutation.isError ? (
+          <p className="mt-3 text-sm text-red-700" role="alert">
+            We couldn&apos;t place this order. The slot or menu may have changed; review and try
+            again.
+          </p>
+        ) : null}
+        <button
+          className="mt-5 w-full rounded-xl bg-swiggy-green px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={!canSubmit || createOrderMutation.isPending}
+          onClick={() => createOrderMutation.mutate()}
+          type="button"
+        >
+          {createOrderMutation.isPending ? 'Submitting order...' : 'Place order'}
+        </button>
+      </aside>
+
+      {restaurantQuery.data && menuQuery.data && userId !== null ? (
+        <FloatingCartBar
+          href="#order-review"
+          menuItems={menuQuery.data}
+          restaurantId={slot.restaurant_id}
+          restaurantName={restaurantQuery.data.name}
+          slotId={slot.id}
+          userId={userId}
+        />
+      ) : null}
+      {selectedItem ? (
+        <SpecialInstructionsSheet
+          initialInstructions={
+            userId !== null
+              ? getCartSpecialInstructions(
+                  { userId, slotId: slot.id, restaurantId: slot.restaurant_id },
+                  selectedItem.id,
+                )
+              : ''
+          }
+          initialQuantity={quantities[String(selectedItem.id)] ?? 1}
+          item={selectedItem}
+          key={selectedItem.id}
+          onAdd={(quantity, instructions) => {
+            onAddItem(selectedItem, quantity, instructions)
+          }}
+          onClose={closeInstructions}
+        />
+      ) : null}
     </div>
   )
 }

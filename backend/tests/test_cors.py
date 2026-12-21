@@ -1,8 +1,10 @@
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.security import hash_password
+from app.main import app, fastapi_app
 from app.models.enums import Role
 from app.models.user import User
 
@@ -113,3 +115,45 @@ def test_unlisted_origin_is_not_allowed(client) -> None:
 
     assert response.status_code == 400
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_unhandled_error_response_is_cors_wrapped() -> None:
+    path = "/_test/cors-unhandled-error"
+
+    def raise_error() -> None:
+        raise RuntimeError("forced CORS error-path test")
+
+    fastapi_app.add_api_route(path, raise_error, methods=["GET"])
+    route = next(
+        route
+        for route in fastapi_app.router.routes
+        if getattr(route, "path", None) == path
+    )
+    original_scheduler_setting = getattr(app.state, "disable_slot_scheduler", False)
+    app.state.disable_slot_scheduler = True
+    allowed_origin = get_settings().cors_allowed_origins[0]
+
+    try:
+        with TestClient(app, raise_server_exceptions=False) as test_client:
+            response = test_client.get(path, headers={"Origin": allowed_origin})
+            preflight = test_client.options(
+                path,
+                headers={
+                    "Origin": allowed_origin,
+                    "Access-Control-Request-Method": "GET",
+                    "Access-Control-Request-Headers": (
+                        "authorization,content-type,idempotency-key"
+                    ),
+                },
+            )
+    finally:
+        fastapi_app.router.routes.remove(route)
+        app.state.disable_slot_scheduler = original_scheduler_setting
+
+    assert response.status_code == 500
+    assert response.headers["access-control-allow-origin"] == allowed_origin
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == allowed_origin
+    allowed_headers = preflight.headers["access-control-allow-headers"].lower()
+    assert "authorization" in allowed_headers
+    assert "idempotency-key" in allowed_headers
