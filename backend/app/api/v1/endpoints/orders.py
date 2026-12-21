@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -18,12 +18,14 @@ from app.schemas.payment import (
     PaymentAttemptRead,
     PaymentOperationRequest,
 )
+from app.schemas.pickup import PickupCredentialRead
 from app.services.order_service import OrderItemSelection, create_order
 from app.services.payment_service import (
     cancel_order,
     initiate_payment,
     list_payment_attempts,
 )
+from app.services.pickup_service import get_student_pickup_credential
 
 router = APIRouter()
 
@@ -117,6 +119,34 @@ def get_my_order(
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
     return order
+
+
+@router.get(
+    "/{order_id}/pickup",
+    response_model=PickupCredentialRead,
+    responses={
+        **AUTH_ERROR_RESPONSES,
+        404: {"model": ErrorResponse, "description": "Order not found"},
+        409: {"model": ErrorResponse, "description": "Pickup credential is unavailable"},
+    },
+)
+def get_my_pickup_credential(
+    response: Response,
+    order_id: int = Path(gt=0),
+    current_user: User = Depends(require_role(Role.STUDENT)),
+    db: Session = Depends(get_db),
+) -> PickupCredentialRead:
+    response.headers["Cache-Control"] = "no-store"
+    record = get_student_pickup_credential(
+        db,
+        order_id=order_id,
+        user_id=current_user.id,
+    )
+    return PickupCredentialRead(
+        order_id=record.order_id,
+        otp_code=record.otp_code,
+        qr_token=record.qr_token,
+    )
 
 
 @router.post(

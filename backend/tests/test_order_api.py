@@ -13,6 +13,7 @@ from app.models.campus import Campus
 from app.models.delivery import DeliveryAssignment
 from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus, Role, SlotStatus
 from app.models.order import Order, OrderItem
+from app.models.pickup import PickupRecord
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
 from app.models.user import User
@@ -238,6 +239,97 @@ def test_order_detail_includes_current_batch_and_delivery_tracking(
     assert orders.status_code == 200
     assert orders.json()[0]["batch_id"] == batch.id
     assert orders.json()[0]["delivery_status"] == AssignmentStatus.IN_TRANSIT.value
+
+
+def test_pickup_credential_is_owner_scoped_arrival_gated_and_removed_after_collection(
+    client: TestClient,
+    db: Session,
+) -> None:
+    campus, restaurant, _, student, other_student, _, _ = create_order_context(db)
+    slot = create_open_slot(db, campus, restaurant, student)
+    item = create_menu_item(db, restaurant)
+    created = client.post(
+        "/api/v1/orders",
+        headers=auth_headers(student),
+        json={"slot_id": slot.id, "items": [{"menu_item_id": item.id, "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    before_arrival = client.get(
+        f"/api/v1/orders/{order_id}/pickup",
+        headers=auth_headers(student),
+    )
+    assert before_arrival.status_code == 409
+
+    batch = DeliveryBatch(
+        slot_id=slot.id,
+        campus_id=campus.id,
+        restaurant_id=restaurant.id,
+        status=BatchStatus.ARRIVED,
+    )
+    db.add(batch)
+    db.flush()
+    order = db.get(Order, order_id)
+    assert order is not None
+    order.batch_id = batch.id
+    order.status = OrderStatus.ARRIVED
+    otp_code = "A1B2C3D4"
+    qr_token = "order-scoped-private-token"
+    db.add(
+        PickupRecord(
+            order_id=order_id,
+            otp_code=otp_code,
+            qr_token=qr_token,
+            is_collected=False,
+        )
+    )
+    db.commit()
+
+    credential_response = client.get(
+        f"/api/v1/orders/{order_id}/pickup",
+        headers=auth_headers(student),
+    )
+    assert credential_response.status_code == 200
+    assert credential_response.headers["cache-control"] == "no-store"
+    assert credential_response.json() == {
+        "order_id": order_id,
+        "otp_code": otp_code,
+        "qr_token": qr_token,
+    }
+
+    other_student_response = client.get(
+        f"/api/v1/orders/{order_id}/pickup",
+        headers=auth_headers(other_student),
+    )
+    assert other_student_response.status_code == 404
+
+    order_response = client.get(
+        f"/api/v1/orders/{order_id}",
+        headers=auth_headers(student),
+    )
+    order_list_response = client.get(
+        "/api/v1/orders/me",
+        headers=auth_headers(student),
+    )
+    assert order_response.status_code == 200
+    assert order_list_response.status_code == 200
+    for ordinary_response in (order_response, order_list_response):
+        assert otp_code not in ordinary_response.text
+        assert qr_token not in ordinary_response.text
+        assert "otp_code" not in ordinary_response.text
+        assert "qr_token" not in ordinary_response.text
+
+    record = db.scalar(select(PickupRecord).where(PickupRecord.order_id == order_id))
+    assert record is not None
+    record.is_collected = True
+    order.status = OrderStatus.COLLECTED
+    db.commit()
+    collected_response = client.get(
+        f"/api/v1/orders/{order_id}/pickup",
+        headers=auth_headers(student),
+    )
+    assert collected_response.status_code == 409
 
 
 def test_create_order_requires_active_slot_participation(

@@ -17,6 +17,7 @@ const harness = vi.hoisted(() => ({
   api: {
     list: vi.fn(),
     get: vi.fn(),
+    pickupCredential: vi.fn(),
     paymentHistory: vi.fn(),
     slotGet: vi.fn(),
   },
@@ -67,6 +68,7 @@ vi.mock('@/services/api/client', async (importOriginal) => {
       ...actual.ordersApi,
       list: harness.api.list,
       get: harness.api.get,
+      pickupCredential: harness.api.pickupCredential,
       paymentHistory: harness.api.paymentHistory,
     },
     slotsApi: {
@@ -140,6 +142,11 @@ describe('student order tracking pages', () => {
     harness.orderId = '41'
     harness.api.list.mockResolvedValue([makeOrder('PREPARING')])
     harness.api.get.mockResolvedValue(makeOrder('PREPARING'))
+    harness.api.pickupCredential.mockResolvedValue({
+      order_id: 41,
+      otp_code: 'A1B2C3D4',
+      qr_token: 'private-qr-token-41',
+    })
     harness.api.paymentHistory.mockResolvedValue([])
     harness.api.slotGet.mockResolvedValue({
       id: 7,
@@ -208,6 +215,57 @@ describe('student order tracking pages', () => {
 
     await waitFor(() => expect(harness.api.get).toHaveBeenCalledTimes(2))
     expect(await screen.findAllByText('READY')).not.toHaveLength(0)
+  })
+
+  it('fetches and displays credentials only after the order and batch arrive', async () => {
+    const dispatchedOrder = {
+      ...makeOrder('DISPATCHED'),
+      batch_id: 12,
+      batch_status: 'DISPATCHED' as const,
+    }
+    const arrivedOrder = {
+      ...makeOrder('ARRIVED'),
+      batch_id: 12,
+      batch_status: 'ARRIVED' as const,
+    }
+    harness.api.get
+      .mockResolvedValueOnce(dispatchedOrder)
+      .mockResolvedValueOnce(arrivedOrder)
+    renderWithQueryClient(<StudentOrderDetailPage />)
+
+    expect(await screen.findAllByText('DISPATCHED')).toHaveLength(3)
+    expect(harness.api.pickupCredential).not.toHaveBeenCalled()
+
+    act(() => {
+      harness.onEvent?.({
+        event_id: '00000000-0000-4000-8000-000000000042',
+        event_type: 'pickup.available',
+        occurred_at: createdAt,
+        entity_id: '41',
+        payload: { order_id: 41, available_at: createdAt },
+      })
+    })
+
+    expect(await screen.findByText('A1B2C3D4')).toBeInTheDocument()
+    expect(await screen.findByText('private-qr-token-41')).toBeInTheDocument()
+    expect(harness.api.pickupCredential).toHaveBeenCalledWith('student-a-token', 41)
+  })
+
+  it('does not request or show a credential after the order is collected', async () => {
+    harness.api.get.mockResolvedValue({
+      ...makeOrder('COLLECTED'),
+      batch_id: 12,
+      batch_status: 'ARRIVED' as const,
+    })
+    renderWithQueryClient(<StudentOrderDetailPage />)
+
+    expect(
+      await screen.findByText(
+        'This order has been collected. Its pickup credential is no longer available.',
+      ),
+    ).toBeInTheDocument()
+    expect(harness.api.pickupCredential).not.toHaveBeenCalled()
+    expect(screen.queryByText('A1B2C3D4')).not.toBeInTheDocument()
   })
 
   it('keeps duplicate event delivery from duplicating order rows', async () => {

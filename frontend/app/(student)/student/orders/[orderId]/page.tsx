@@ -44,6 +44,19 @@ export default function StudentOrderDetailPage() {
     enabled: Boolean(validOrderId && accessToken && user?.role === 'STUDENT'),
   })
   const orderData = orderQuery.data
+  const pickupCredentialQuery = useQuery({
+    queryKey: orderQueryKeys.pickupCredential(userId, orderId),
+    queryFn: () => ordersApi.pickupCredential(accessToken ?? '', orderId),
+    enabled: Boolean(
+      orderData &&
+        orderData.status === 'ARRIVED' &&
+        orderData.batch_status === 'ARRIVED' &&
+        accessToken &&
+        user?.role === 'STUDENT',
+    ),
+    gcTime: 0,
+    retry: false,
+  })
   const slotQuery = useQuery({
     queryKey: slotQueryKeys.detail(userId, user?.campus_id ?? null, orderData?.slot_id ?? 0),
     queryFn: () => slotsApi.get(accessToken ?? '', orderData?.slot_id ?? 0),
@@ -55,6 +68,14 @@ export default function StudentOrderDetailPage() {
     queryFn: () => ordersApi.paymentHistory(accessToken ?? '', orderId),
     enabled: Boolean(orderData && accessToken && user?.role === 'STUDENT'),
   })
+  useEffect(() => {
+    if (!orderData) return
+    if (orderData.status === 'ARRIVED' && orderData.batch_status === 'ARRIVED') return
+    queryClient.removeQueries({
+      queryKey: orderQueryKeys.pickupCredential(userId, orderId),
+      exact: true,
+    })
+  }, [orderData, orderId, queryClient, userId])
   const invalidateOrderState = useCallback(
     async () => {
       await Promise.all([
@@ -223,6 +244,58 @@ export default function StudentOrderDetailPage() {
           )}
         </dl>
       </section>
+
+      {order.status === 'ARRIVED' && order.batch_status === 'ARRIVED' ? (
+        <section
+          className="rounded-2xl border border-border bg-card p-5"
+          aria-labelledby="pickup-credential-heading"
+        >
+          <h2 id="pickup-credential-heading" className="text-lg font-bold">
+            Pickup credential
+          </h2>
+          <p className="mt-2 text-sm text-muted">
+            Show either credential to operations staff at {order.pickup_point_name}. These
+            credentials are private to this order.
+          </p>
+          {pickupCredentialQuery.isLoading ? (
+            <p className="mt-4 text-sm text-muted">Loading your pickup credential…</p>
+          ) : pickupCredentialQuery.isError ? (
+            <p className="mt-4 text-sm text-red-700" role="alert">
+              Your pickup credential could not be loaded. Refresh and try again.
+            </p>
+          ) : pickupCredentialQuery.data ? (
+            <dl className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <dt className="text-sm font-semibold text-muted">OTP</dt>
+                <dd className="mt-1 break-all rounded-lg bg-muted/30 p-3 font-mono text-lg font-bold">
+                  {pickupCredentialQuery.data.otp_code}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm font-semibold text-muted">QR token</dt>
+                <dd className="mt-1 break-all rounded-lg bg-muted/30 p-3 font-mono text-sm">
+                  {pickupCredentialQuery.data.qr_token}
+                </dd>
+              </div>
+            </dl>
+          ) : null}
+        </section>
+      ) : order.status === 'COLLECTED' ? (
+        <section className="rounded-2xl border border-border bg-card p-5" role="status">
+          <h2 className="text-lg font-bold">Pickup complete</h2>
+          <p className="mt-2 text-sm text-muted">
+            This order has been collected. Its pickup credential is no longer available.
+          </p>
+        </section>
+      ) : order.batch_id !== null ? (
+        <section className="rounded-2xl border border-border bg-card p-5">
+          <h2 className="text-lg font-bold">Pickup credential</h2>
+          <p className="mt-2 text-sm text-muted">
+            Your credential will be available here once your order and delivery batch have arrived
+            at the pickup point.
+          </p>
+        </section>
+      ) : null}
 
       <section className="rounded-2xl border border-border bg-card p-5">
         <h2 className="text-lg font-bold">Items</h2>
