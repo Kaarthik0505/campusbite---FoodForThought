@@ -1,76 +1,83 @@
 # CampusBite
 
-CampusBite coordinates individual student orders from the same campus and restaurant into a
-consolidated delivery batch for one central campus pickup point. Orders, food choices, and simulated
-payments remain individual. Each student pays their full individual order amount, including the
-applicable delivery and platform fees; there is no shared delivery-fee reduction or promotional
-subsidy. Successfully paid eligible orders are permanently grouped into a delivery batch.
-Restaurant, payment, and delivery-partner operations are simulated; no third-party integrations are
-claimed. [Phase 3 Business Rules](docs/phase-3/BUSINESS_RULES.md) are the authoritative source for
-the finalized business model and pending implementation details.
+CampusBite is a campus-based group food ordering and batch delivery coordination platform. Students on the same campus can create or join restaurant-specific ordering slots, place and pay for their own individual orders, and have successfully paid orders automatically consolidated into a single delivery batch for central campus pickup.
 
-## Phase 1 baseline
+> **Note:** Restaurant, payment, and delivery-fleet operations are simulated for academic/development use. Authoritative domain rules are documented in [docs/phase-3/BUSINESS_RULES.md](docs/phase-3/BUSINESS_RULES.md).
 
-- Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, PostgreSQL 16
-- Docker Compose runs one backend and one PostgreSQL database; it is not a microservices setup.
-- Slots belong to one campus and restaurant. Their duration must be 30–60 minutes (45 by default).
-- No promotional, restaurant-funded, or third-party discounts are part of the domain.
-- A student can initiate payment immediately after placing an individual order; only successfully
-  paid eligible orders are included when the slot closes.
-- CampusBite Coins are planned group rewards based on finalized paid-order count; tiers, values,
-  redemption, and credit timing remain pending.
+---
 
-## Run locally with Docker
+## Tech Stack
 
-1. Copy `.env.example` to `.env` and replace the development secrets.
-2. Run `docker compose up --build`.
-3. Apply the migration with `docker compose exec backend alembic upgrade head`.
-4. Open `http://localhost:8000/docs` or `http://localhost:8000/api/v1/health`.
+- **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, PostgreSQL 16, WebSockets
+- **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, TanStack Query, Zustand
+- **Testing:** `pytest` (backend), Vitest & Playwright (frontend)
+- **Infrastructure:** Docker Compose (PostgreSQL, FastAPI backend, Next.js frontend)
 
-The database URL in `.env.example` is intended for Compose networking (`db` hostname).
-For host-run commands, use `localhost` and the published PostgreSQL port.
-Compose publishes the backend and database on localhost only (ports 8000 and 5433). Outside
-development, startup rejects placeholder JWT signing secrets and database passwords.
+---
 
-## Backend development
+## Workspaces
 
-From `backend/`, install `requirements.txt`, set `CAMPUSBITE_DATABASE_URL`, then run:
+| Role | Workspace | Key Capabilities |
+| :--- | :--- | :--- |
+| **Student** | `/student/home` | Browse platform-wide restaurants, create/join campus slots, add per-item special instructions, pay individually, track orders, and view pickup QR/OTP & CampusBite Coins |
+| **Restaurant** | `/restaurant/dashboard` | Review finalized batches, accept/reject batches, reject unavailable items (triggering item-level refunds), and update preparation status (`PREPARING` → `READY`) |
+| **Operations** | `/operations/dashboard` | Allocate fleet vehicles, dispatch batches, track simulated delivery routes, mark arrival at campus pickup points, and verify student pickup via QR scan or OTP |
 
+---
+
+## Quick Start (Docker)
+
+1. Copy `.env.example` to `.env` and update secrets if needed:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+2. Build and start all services:
+   ```powershell
+   docker compose up -d --build
+   ```
+3. Run database migrations and seed development demo data:
+   ```powershell
+   docker compose exec backend alembic upgrade head
+   docker compose exec backend python -m app.db.seed
+   ```
+4. Open the application:
+   - **Frontend:** `http://localhost:3000`
+   - **Backend API Docs (Swagger):** `http://localhost:8000/docs` (or `http://localhost:8001/docs` if mapped to `8001`)
+   - **Health Check:** `http://localhost:8000/api/v1/health`
+
+> **Development Demo Accounts:** The seed script creates demo accounts for Student, Restaurant, and Operations (available via the quick-fill buttons on `/login`). Never use development demo credentials in a deployed environment.
+
+---
+
+## Local Development & Testing
+
+### Backend
+From `backend/`:
 ```powershell
+pip install -r requirements.txt
 python -m alembic upgrade head
 python -m pytest
 ```
 
-For a disposable local environment, run `python -m app.db.seed` after migrations. The seed script
-creates demo accounts with a development-only shared password; never use those credentials in a
-deployed environment.
-
-## Authentication
-
-`POST /api/v1/auth/login` returns a bearer access token. Send it as
-`Authorization: Bearer <access_token>` to `GET /api/v1/auth/me`. Authorization is enforced by
-server-side role dependencies. For WebSockets, request a one-use ticket from
-`POST /api/v1/auth/ws-ticket`; do not put the long-lived bearer token in the socket URL.
-
-## Phase 2 frontend and contracts
-
-The shared App Router skeleton is available at `http://localhost:3000`. It includes login and
-role-protected placeholder workspaces; student, restaurant, and operations feature pages and REST
-endpoints are not implemented. Browser API/WS URLs use localhost. The frontend server uses
-`INTERNAL_API_URL=http://backend:8000/api/v1` for container-to-container calls.
-
-See [docs/README.md](docs/README.md) for team, architecture, database, REST, and WebSocket contract
-documentation. Generate and check the API contract in the pinned backend container environment:
-
+### Frontend
+From `frontend/`:
 ```powershell
-docker compose run --build --rm --no-deps -v "${PWD}:/workspace" -w /workspace backend python /workspace/scripts/export-openapi.py
-docker compose run --build --rm --no-deps -v "${PWD}:/workspace" -w /workspace backend python /workspace/scripts/export-openapi.py --check
+npm ci
+npm run lint
+npm test -- --run
 ```
 
-From `frontend/`, run `npm run generate:api-types` to update the TypeScript API types from that
-contract.
+---
 
-The [Phase 3 implementation blueprint](docs/phase-3/PHASE_3_OVERVIEW.md) and
-[shared implementation contract](docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md) assign feature
-ownership and integration boundaries to the student, restaurant, and operations members. Feature
-APIs and screens remain plans, not implemented application behavior.
+## Contracts & Documentation
+
+- **Documentation Index:** [docs/README.md](docs/README.md)
+- **Business Rules:** [docs/phase-3/BUSINESS_RULES.md](docs/phase-3/BUSINESS_RULES.md)
+- **Shared Implementation Contract:** [docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md](docs/phase-3/SHARED_IMPLEMENTATION_CONTRACT.md)
+- **OpenAPI Contract:** [contracts/openapi/openapi.json](contracts/openapi/openapi.json)
+
+Regenerate or verify the OpenAPI schema and TypeScript types:
+```powershell
+docker compose run --build --rm --no-deps -v "${PWD}:/workspace" -w /workspace backend python /workspace/scripts/export-openapi.py --check
+cd frontend; npm run generate:api-types
+```
