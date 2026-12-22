@@ -1,7 +1,8 @@
-import Link from 'next/link'
 import Image from 'next/image'
+import Link from 'next/link'
 import { ArrowRight, Clock3, User } from 'lucide-react'
 import type { SlotRead } from '@/types/api'
+import { getCampusOutletHref } from '@/components/student/campusOutletNavigation'
 
 function formatSlotTime(value: string): string {
   return new Intl.DateTimeFormat('en-IN', {
@@ -12,13 +13,23 @@ function formatSlotTime(value: string): string {
     .replace(/\b(am|pm)\b/i, (period) => period.toLowerCase())
 }
 
-export function CampusSlotCard({ slot }: Readonly<{ slot: SlotRead }>) {
+type CampusSlotCardProps = Readonly<{
+  slot: SlotRead
+  isJoining: boolean
+  onJoin: (slotId: number) => void
+}>
+
+export function CampusSlotCard({
+  slot,
+  isJoining,
+  onJoin,
+}: CampusSlotCardProps) {
   const cutoff = formatSlotTime(slot.expires_at)
 
   return (
-    <Link
-      className="relative isolate flex min-h-[136px] min-w-0 overflow-hidden rounded-[24px] border-2 border-[#F6D6C9] bg-[#FFF9F4] p-3 shadow-[0_4px_18px_rgba(91,49,116,0.10)] transition hover:shadow-[0_6px_22px_rgba(91,49,116,0.16)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B1FB8]"
-      href={`/student/slots/${slot.id}`}
+    <article
+      className="relative isolate flex min-h-[136px] min-w-0 overflow-hidden rounded-[24px] border-2 border-[#F6D6C9] bg-[#FFF9F4] p-3 shadow-[0_4px_18px_rgba(91,49,116,0.10)]"
+      data-slot-id={slot.id}
     >
       <Image
         alt=""
@@ -58,11 +69,27 @@ export function CampusSlotCard({ slot }: Readonly<{ slot: SlotRead }>) {
             </span>
           </span>
           <span className="flex shrink-0 flex-col items-end gap-1.5">
-            <span className="inline-flex min-h-8 items-center gap-1 rounded-full bg-[#783CB5] px-2.5 text-[10px] font-semibold text-white shadow-[0_4px_12px_rgba(91,49,116,0.18)]">
-              <User aria-hidden="true" className="size-3.5" />
-              {slot.is_joined ? 'Open Slot' : 'Join Slot'}
-              <ArrowRight aria-hidden="true" className="size-3.5" />
-            </span>
+            {slot.is_joined ? (
+              <Link
+                className="inline-flex min-h-8 items-center gap-1 rounded-full bg-[#783CB5] px-2.5 text-[10px] font-semibold text-white shadow-[0_4px_12px_rgba(91,49,116,0.18)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B1FB8]"
+                href={getCampusOutletHref(slot.id, slot.restaurant_id)}
+              >
+                <User aria-hidden="true" className="size-3.5" />
+                Order Now
+                <ArrowRight aria-hidden="true" className="size-3.5" />
+              </Link>
+            ) : (
+              <button
+                className="inline-flex min-h-8 items-center gap-1 rounded-full bg-[#783CB5] px-2.5 text-[10px] font-semibold text-white shadow-[0_4px_12px_rgba(91,49,116,0.18)] transition hover:bg-[#642C9E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B1FB8] disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={isJoining}
+                onClick={() => onJoin(slot.id)}
+                type="button"
+              >
+                <User aria-hidden="true" className="size-3.5" />
+                {isJoining ? 'Joining…' : 'Join Slot'}
+                <ArrowRight aria-hidden="true" className="size-3.5" />
+              </button>
+            )}
             <span
               aria-label={`${slot.participant_count} participants`}
               className="inline-flex min-h-8 items-center gap-2 rounded-full bg-[#783CB5] px-4 text-[13px] font-semibold text-white shadow-[0_4px_12px_rgba(91,49,116,0.18)]"
@@ -73,7 +100,7 @@ export function CampusSlotCard({ slot }: Readonly<{ slot: SlotRead }>) {
           </span>
         </span>
       </span>
-    </Link>
+    </article>
   )
 }
 

@@ -2,23 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Clock3, CupSoda, Pizza, Plus, Soup, Store, Utensils } from 'lucide-react'
+import { Clock3, Plus, Store } from 'lucide-react'
 import { CampusBiteHeader } from '@/components/student/CampusBiteHeader'
 import { CampusSlotListCard } from '@/components/student/CampusSlotListCard'
+import {
+  CampusSlotStatusFilter,
+  filterSlotsByStatus,
+  type SlotStatusFilter,
+} from '@/components/student/CampusSlotStatusFilter'
 import { restaurantQueryKeys, restaurantsApi, slotQueryKeys, slotsApi } from '@/services/api/client'
 import { useCampusBiteWebSocket } from '@/services/websocket/client'
 import { useAuthStore } from '@/store/useAuthStore'
-import type { RestaurantRead, SlotRead } from '@/types/api'
+import { getCampusOutletHref } from '@/components/student/campusOutletNavigation'
+import type { RestaurantRead } from '@/types/api'
 import type { CampusBiteEvent } from '@/types/websocket'
-
-const categoryOptions = [
-  { label: 'All', Icon: Utensils },
-  { label: 'Pizza', Icon: Pizza },
-  { label: 'Rice Bowls', Icon: Soup },
-  { label: 'Beverages', Icon: CupSoda },
-] as const
-type SlotCategory = (typeof categoryOptions)[number]['label']
 
 type RestaurantWithCampusMedia = RestaurantRead & {
   isVegetarian?: boolean
@@ -30,34 +29,21 @@ function outletIsVegetarian(restaurant: RestaurantRead): boolean {
   return outlet.isVegetarian === true || outlet.is_vegetarian === true
 }
 
-function matchesCategory(category: SlotCategory, cuisine: string): boolean {
-  if (category === 'All') return true
-  const normalizedCuisine = cuisine.toLocaleLowerCase()
-  if (category === 'Pizza') return normalizedCuisine.includes('pizza')
-  if (category === 'Rice Bowls') {
-    return /rice|bowl|biryani|pulao|fried rice/.test(normalizedCuisine)
-  }
-  return /beverage|drink|coffee|tea|juice|smoothie|soda/.test(normalizedCuisine)
-}
-
 function matchesSearch(search: string, values: Array<string | number | null | undefined>): boolean {
   const query = search.trim().toLocaleLowerCase()
   return query.length === 0 || values.some((value) => String(value ?? '').toLocaleLowerCase().includes(query))
-}
-
-function getSlotCuisine(slot: SlotRead, outlet: RestaurantRead | undefined): string {
-  return slot.cuisine_type || outlet?.cuisine_type || ''
 }
 
 export default function StudentSlotsPage() {
   const accessToken = useAuthStore((state) => state.accessToken)
   const user = useAuthStore((state) => state.user)
   const queryClient = useQueryClient()
+  const router = useRouter()
   const userId = user?.id ?? null
   const campusId = user?.campus_id ?? null
   const [search, setSearch] = useState('')
   const [vegetarianOnly, setVegetarianOnly] = useState(false)
-  const [category, setCategory] = useState<SlotCategory>('All')
+  const [statusFilter, setStatusFilter] = useState<SlotStatusFilter>('ALL')
   const [restaurantId, setRestaurantId] = useState<number | ''>('')
   const [durationInput, setDurationInput] = useState('45')
   const [now, setNow] = useState(0)
@@ -111,8 +97,9 @@ export default function StudentSlotsPage() {
   })
   const joinMutation = useMutation({
     mutationFn: (slotId: number) => slotsApi.join(accessToken ?? '', slotId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
+    onSuccess: async (slot) => {
+      await queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
+      router.push(getCampusOutletHref(slot.id, slot.restaurant_id))
     },
   })
 
@@ -123,7 +110,6 @@ export default function StudentSlotsPage() {
   const visibleRestaurants = useMemo(
     () =>
       campusRestaurants.filter((restaurant) => {
-        const categoryMatches = matchesCategory(category, restaurant.cuisine_type)
         const searchMatches = matchesSearch(search, [
           restaurant.name,
           restaurant.cuisine_type,
@@ -132,12 +118,11 @@ export default function StudentSlotsPage() {
         ])
         return (
           restaurant.is_active &&
-          categoryMatches &&
           searchMatches &&
           (!vegetarianOnly || outletIsVegetarian(restaurant))
         )
       }),
-    [campusRestaurants, category, search, vegetarianOnly],
+    [campusRestaurants, search, vegetarianOnly],
   )
   const restaurantsById = useMemo(
     () => new Map(campusRestaurants.map((restaurant) => [restaurant.id, restaurant])),
@@ -147,29 +132,36 @@ export default function StudentSlotsPage() {
     () =>
       (slotsQuery.data ?? []).filter((slot) => {
         const outlet = restaurantsById.get(slot.restaurant_id)
-        const cuisine = getSlotCuisine(slot, outlet)
         return (
           slot.campus_id === campusId &&
-          matchesCategory(category, cuisine) &&
           matchesSearch(search, [
             slot.id,
             slot.restaurant_name,
-            cuisine,
+            slot.cuisine_type || outlet?.cuisine_type,
             outlet?.pickup_point_name,
             outlet?.campus_name,
           ]) &&
           (!vegetarianOnly || (outlet !== undefined && outletIsVegetarian(outlet)))
         )
       }),
-    [campusId, category, restaurantsById, search, slotsQuery.data, vegetarianOnly],
+    [campusId, restaurantsById, search, slotsQuery.data, vegetarianOnly],
+  )
+  const cancelledAvailable = (slotsQuery.data ?? []).some(
+    (slot) => slot.campus_id === campusId && slot.status === 'CANCELLED',
+  )
+  const activeStatusFilter =
+    statusFilter === 'CANCELLED' && !cancelledAvailable ? 'ALL' : statusFilter
+  const statusFilteredSlots = useMemo(
+    () => filterSlotsByStatus(visibleSlots, activeStatusFilter),
+    [activeStatusFilter, visibleSlots],
   )
   const openSlots = useMemo(
-    () => visibleSlots.filter((slot) => slot.status === 'OPEN'),
-    [visibleSlots],
+    () => statusFilteredSlots.filter((slot) => slot.status === 'OPEN'),
+    [statusFilteredSlots],
   )
   const closedSlots = useMemo(
-    () => visibleSlots.filter((slot) => slot.status !== 'OPEN'),
-    [visibleSlots],
+    () => statusFilteredSlots.filter((slot) => slot.status !== 'OPEN'),
+    [statusFilteredSlots],
   )
   const duration = Number(durationInput)
   const validDuration =
@@ -178,6 +170,14 @@ export default function StudentSlotsPage() {
     duration >= 30 &&
     duration <= 60
   const selectedOutlet = visibleRestaurants.some((restaurant) => restaurant.id === restaurantId)
+  const showOpenSlots = activeStatusFilter === 'ALL' || activeStatusFilter === 'OPEN'
+  const showClosedSlots = activeStatusFilter !== 'OPEN'
+  const closedHeading =
+    activeStatusFilter === 'EXPIRED'
+      ? 'Expired slots'
+      : activeStatusFilter === 'CANCELLED'
+        ? 'Cancelled slots'
+        : 'Closed slots'
 
   return (
     <div className="relative isolate -mx-4 min-h-dvh overflow-x-clip bg-white text-[#110500]">
@@ -217,8 +217,8 @@ export default function StudentSlotsPage() {
           aria-labelledby="create-campus-slot-heading"
           className="relative isolate overflow-hidden rounded-[24px] border border-[#FFC8B0] bg-gradient-to-br from-[#FFF7F2] via-[#FFFDFC] to-[#F5F0FF] shadow-[0_6px_20px_rgba(255,85,0,0.12)]"
         >
-          <div className="grid min-h-[194px] grid-cols-[76px_minmax(0,1fr)] gap-3 px-3 pt-3">
-            <div className="relative mt-8 h-[88px] w-[76px] self-center">
+          <div className="grid min-w-0 grid-cols-[96px_minmax(0,1fr)] items-center gap-3 p-3">
+            <div className="relative mx-auto size-24 shrink-0">
               <Image
                 alt=""
                 aria-hidden="true"
@@ -229,7 +229,7 @@ export default function StudentSlotsPage() {
                 unoptimized
               />
             </div>
-            <div className="min-w-0 pb-2">
+            <div className="min-w-0">
               <h1
                 className="text-[22px] font-extrabold leading-tight tracking-tight text-[#110500]"
                 id="create-campus-slot-heading"
@@ -291,17 +291,17 @@ export default function StudentSlotsPage() {
             </div>
           </div>
 
-          <div className="flex min-h-[48px] items-center justify-between gap-2 border-t border-[#F4D6CA] px-3 py-2">
-            <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-[#6B5149]">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-[#F4D6CA] px-3 py-2">
+            <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] leading-4 text-[#6B5149]">
               <Clock3 aria-hidden="true" className="size-4 shrink-0 text-[#FF6A00]" />
-              <span className="truncate">
+              <span className="min-w-0">
                 {validDuration
-                  ? `Slot stays open for ${duration} minutes for group orders to join`
-                  : 'Choose a duration between 30 and 60 minutes'}
+                  ? `Open for ${duration}m · Auto-closes`
+                  : 'Choose 30–60 mins'}
               </span>
             </p>
             <button
-              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#6B1FB8] to-[#4F12A8] px-3 text-xs font-bold text-white shadow-[0_4px_12px_rgba(79,18,168,0.24)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B1FB8] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-r from-[#6B1FB8] to-[#4F12A8] px-3 text-xs font-bold text-white shadow-[0_4px_12px_rgba(79,18,168,0.24)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B1FB8] disabled:cursor-not-allowed disabled:opacity-50"
               disabled={
                 !selectedOutlet ||
                 !validDuration ||
@@ -336,31 +336,11 @@ export default function StudentSlotsPage() {
           </p>
         ) : null}
 
-        <div
-          aria-label="Filter slots and outlets by category"
-          className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-none"
-          role="group"
-        >
-          {categoryOptions.map(({ label, Icon }) => (
-            <button
-              aria-pressed={category === label}
-              className={`min-h-10 shrink-0 rounded-full px-4 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5200] ${
-                category === label
-                  ? 'bg-[#FF5200] text-white shadow-[0_4px_12px_rgba(255,82,0,0.2)]'
-                  : 'bg-[#F1EFF0] text-[#27243A] hover:bg-[#E8E5E6]'
-              }`}
-              key={label}
-              onClick={() => {
-                setCategory(label)
-                setRestaurantId('')
-              }}
-              type="button"
-            >
-              <Icon aria-hidden="true" className="mr-1.5 inline size-3.5 align-[-2px]" />
-              {label}
-            </button>
-          ))}
-        </div>
+        <CampusSlotStatusFilter
+          cancelledAvailable={cancelledAvailable}
+          onChange={setStatusFilter}
+          value={activeStatusFilter}
+        />
 
         {joinMutation.isError ? (
           <p className="text-xs font-medium text-red-700" role="alert">
@@ -380,7 +360,7 @@ export default function StudentSlotsPage() {
           </div>
         ) : null}
 
-        <section aria-labelledby="open-campus-slots-heading" className="space-y-3">
+        {showOpenSlots ? <section aria-labelledby="open-campus-slots-heading" className="space-y-3">
           <h2 className="text-lg font-extrabold text-[#110500]" id="open-campus-slots-heading">
             Open slots
           </h2>
@@ -407,11 +387,11 @@ export default function StudentSlotsPage() {
               No open slots match these filters.
             </p>
           )}
-        </section>
+        </section> : null}
 
-        <section aria-labelledby="closed-campus-slots-heading" className="space-y-3">
+        {showClosedSlots ? <section aria-labelledby="closed-campus-slots-heading" className="space-y-3">
           <h2 className="text-lg font-extrabold text-[#110500]" id="closed-campus-slots-heading">
-            Closed slots
+            {closedHeading}
           </h2>
           {slotsQuery.isLoading ? (
             <div aria-label="Loading closed slots" className="space-y-3" role="status">
@@ -434,7 +414,7 @@ export default function StudentSlotsPage() {
               No closed slots match these filters.
             </p>
           )}
-        </section>
+        </section> : null}
       </div>
     </div>
   )

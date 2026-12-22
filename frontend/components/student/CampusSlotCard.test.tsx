@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import type { SlotRead } from '@/types/api'
 import { CampusSlotCard, CampusSlotSkeleton } from './CampusSlotCard'
 
@@ -22,15 +22,36 @@ const slot: SlotRead = {
 
 describe('CampusSlotCard', () => {
   it('renders identifiers, cutoff time, participant count, and action from slot data', () => {
-    render(<CampusSlotCard slot={slot} />)
+    const onJoin = vi.fn()
+    render(
+      <CampusSlotCard
+        isJoining={false}
+        onJoin={onJoin}
+        slot={slot}
+      />,
+    )
 
     expect(screen.getByText('North Campus Kitchen')).toBeInTheDocument()
     expect(screen.getAllByText(/Cutoff\s+6:15 pm/)).toHaveLength(2)
     expect(screen.getByText(/Slot ID: 37/)).toBeInTheDocument()
     expect(screen.getByText('5', { exact: true })).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: /North Campus Kitchen.*Join Slot/ }),
-    ).toHaveAttribute('href', '/student/slots/37')
+    fireEvent.click(screen.getByRole('button', { name: /Join Slot/ }))
+    expect(onJoin).toHaveBeenCalledWith(37)
+  })
+
+  it('routes joined slots to their selected outlet context', () => {
+    render(
+      <CampusSlotCard
+        isJoining={false}
+        onJoin={vi.fn()}
+        slot={{ ...slot, is_joined: true }}
+      />,
+    )
+
+    expect(screen.getByRole('link', { name: 'Order Now' })).toHaveAttribute(
+      'href',
+      '/student/outlets?slotId=37&outletId=12',
+    )
   })
 
   it('shows a card-sized loading placeholder', () => {

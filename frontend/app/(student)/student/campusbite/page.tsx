@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouter } from 'next/navigation'
 import {
   ArrowRight,
   CakeSlice,
@@ -29,6 +30,10 @@ import {
 import { useCampusBiteWebSocket } from '@/services/websocket/client'
 import { useAuthStore } from '@/store/useAuthStore'
 import {
+  getCampusOutletDirectoryHref,
+  getCampusOutletHref,
+} from '@/components/student/campusOutletNavigation'
+import {
   studentOrderTrackingEventTypes,
   type CampusBiteEvent,
 } from '@/types/websocket'
@@ -50,6 +55,7 @@ export default function CampusBitePage() {
   const userId = user?.id ?? null
   const campusId = user?.campus_id ?? null
   const queryClient = useQueryClient()
+  const router = useRouter()
 
   const restaurantsQuery = useQuery({
     queryKey: restaurantQueryKeys.list(userId),
@@ -64,6 +70,16 @@ export default function CampusBitePage() {
     },
     enabled: Boolean(accessToken && user?.role === 'STUDENT' && campusId !== null),
     refetchInterval: 15_000,
+  })
+  const joinMutation = useMutation({
+    mutationFn: (slotId: number) => {
+      if (!accessToken) throw new Error('Sign in to join a campus slot.')
+      return slotsApi.join(accessToken, slotId)
+    },
+    onSuccess: async (slot) => {
+      await queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
+      router.push(getCampusOutletHref(slot.id, slot.restaurant_id))
+    },
   })
   const ordersQuery = useQuery({
     queryKey: orderQueryKeys.list(userId),
@@ -173,6 +189,9 @@ export default function CampusBitePage() {
         <CampusSlotsSection
           hasError={slotsQuery.isError}
           isLoading={slotsQuery.isLoading}
+          joinError={joinMutation.isError}
+          joiningSlotId={joinMutation.isPending ? joinMutation.variables : null}
+          onJoin={(slotId) => joinMutation.mutate(slotId)}
           onRetry={() => void slotsQuery.refetch()}
           slots={visibleSlots}
         />
@@ -290,7 +309,7 @@ export default function CampusBitePage() {
                 <Link
                   aria-label={`View ${restaurant.name} menu`}
                   className="flex min-h-12 items-center justify-between gap-3 py-2 text-[#111827] focus-visible:outline-2 focus-visible:outline-[#6B1FB8]"
-                  href={`/student/restaurants/${restaurant.id}`}
+                  href={getCampusOutletDirectoryHref(restaurant.id)}
                   key={restaurant.id}
                 >
                   <span className="min-w-0 truncate">

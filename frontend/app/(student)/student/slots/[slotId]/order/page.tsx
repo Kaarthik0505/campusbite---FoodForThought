@@ -13,6 +13,7 @@ import { DishSearchInput } from '@/components/student/DishSearchInput'
 import { FloatingCartBar } from '@/components/student/FloatingCartBar'
 import { RestaurantSummaryCard } from '@/components/student/RestaurantSummaryCard'
 import { SpecialInstructionsSheet } from '@/components/student/SpecialInstructionsSheet'
+import { getCampusOutletHref } from '@/components/student/campusOutletNavigation'
 import {
   clearCartSpecialInstructions,
   getCartSpecialInstructions,
@@ -242,7 +243,11 @@ export default function SlotOrderPage() {
     <div className="space-y-6">
       <Link
         className="text-sm font-semibold text-swiggy-orange"
-        href={`/student/slots/${slotId}`}
+        href={
+          slotQuery.data
+            ? getCampusOutletHref(slotQuery.data.id, slotQuery.data.restaurant_id)
+            : '/student/outlets'
+        }
       >
         Back to {slot.restaurant_name} slot
       </Link>
@@ -278,8 +283,11 @@ export default function SlotOrderPage() {
           {!slot.is_joined ? (
             <>
               Join this slot before creating an order.{' '}
-              <Link className="font-bold text-swiggy-orange underline" href={`/student/slots/${slotId}`}>
-                View slot
+              <Link
+                className="font-bold text-swiggy-orange underline"
+                href={getCampusOutletHref(slotQuery.data.id, slotQuery.data.restaurant_id)}
+              >
+                Open outlet
               </Link>
             </>
           ) : (

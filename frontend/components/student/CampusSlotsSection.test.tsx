@@ -41,6 +41,9 @@ const slots: SlotRead[] = [
 const defaultProps = {
   hasError: false,
   isLoading: false,
+  joinError: false,
+  joiningSlotId: null,
+  onJoin: vi.fn(),
   onRetry: vi.fn(),
 }
 
@@ -49,6 +52,8 @@ describe('CampusSlotsSection', () => {
     render(<CampusSlotsSection {...defaultProps} slots={[]} />)
 
     expect(screen.getByText('+ Create New Slot')).toBeInTheDocument()
+    expect(screen.getByText('Start a group order batch')).toBeInTheDocument()
+    expect(screen.getByText('Create')).toHaveClass('whitespace-nowrap')
     expect(screen.queryByText('No open slots right now')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /North Campus Kitchen/ })).toBeNull()
   })
@@ -56,13 +61,10 @@ describe('CampusSlotsSection', () => {
   it('renders every provided live slot', () => {
     render(<CampusSlotsSection {...defaultProps} slots={slots} />)
 
-    expect(screen.getByRole('link', { name: /North Campus Kitchen/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /Join Slot/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Order Now' })).toHaveAttribute(
       'href',
-      '/student/slots/37',
-    )
-    expect(screen.getByRole('link', { name: /Library Cafe/ })).toHaveAttribute(
-      'href',
-      '/student/slots/38',
+      '/student/outlets?slotId=38&outletId=13',
     )
     expect(screen.getByLabelText('5 participants')).toBeInTheDocument()
     expect(screen.getByLabelText('3 participants')).toBeInTheDocument()
@@ -85,6 +87,7 @@ describe('CampusSlotsSection', () => {
     const onRetry = vi.fn()
     render(
       <CampusSlotsSection
+        {...defaultProps}
         hasError
         isLoading={false}
         onRetry={onRetry}

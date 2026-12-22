@@ -2,6 +2,10 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { Clock3, Store, Users } from 'lucide-react'
 import type { RestaurantRead, SlotRead } from '@/types/api'
+import {
+  getCampusOutletDirectoryHref,
+  getCampusOutletHref,
+} from '@/components/student/campusOutletNavigation'
 
 type RestaurantWithPhoto = RestaurantRead & {
   imageUrl?: string | null
@@ -65,6 +69,7 @@ export function CampusSlotListCard({
   const surface = isOpen
     ? 'border-[#FFC7B1] bg-gradient-to-br from-[#FFF7F2] via-[#FFFDFC] to-[#F5F0FF] shadow-[0_5px_16px_rgba(255,85,0,0.10)]'
     : 'border-[#E0DDE8] bg-gradient-to-br from-[#FAFAFC] via-[#F8F7FA] to-[#F0EFF6] shadow-[0_4px_14px_rgba(61,50,78,0.08)]'
+  const mediaBorder = isOpen ? 'border-[#FFC7B1]' : 'border-[#D9D5E2]'
 
   return (
     <article
@@ -74,7 +79,7 @@ export function CampusSlotListCard({
       <div className="flex min-w-0 items-start gap-2.5">
         <div
           aria-label={photo ? `${slot.restaurant_name} outlet photo` : undefined}
-          className="relative grid size-[78px] shrink-0 place-items-center overflow-hidden rounded-[15px] border-[3px] border-[#FFC7B1] bg-gradient-to-br from-[#F3E2D9] to-[#E8E2EF] shadow-[0_3px_10px_rgba(91,49,116,0.12)]"
+          className={`relative grid size-[78px] shrink-0 place-items-center overflow-hidden rounded-[15px] border-[3px] ${mediaBorder} bg-gradient-to-br from-[#F3E2D9] to-[#E8E2EF] shadow-[0_3px_10px_rgba(91,49,116,0.12)]`}
           role={photo ? 'img' : undefined}
         >
           {photo ? (
@@ -138,7 +143,7 @@ export function CampusSlotListCard({
       {isOpen && slot.is_joined ? (
         <Link
           className="mt-2.5 flex min-h-[35px] w-full items-center justify-center rounded-[10px] bg-[#FF5200] px-3 text-xs font-extrabold text-white transition hover:bg-[#E94B00] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5200]"
-          href={`/student/slots/${slot.id}/order`}
+          href={getCampusOutletHref(slot.id, slot.restaurant_id)}
         >
           Order Now
         </Link>
@@ -154,7 +159,7 @@ export function CampusSlotListCard({
       ) : (
         <Link
           className="mt-2.5 flex min-h-[35px] w-full items-center justify-center rounded-[10px] border border-[#D8D8E4] px-3 text-xs font-bold text-[#5A6072] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B1FB8]"
-          href={`/student/slots/${slot.id}`}
+          href={getCampusOutletDirectoryHref(slot.restaurant_id)}
         >
           View Slot
         </Link>

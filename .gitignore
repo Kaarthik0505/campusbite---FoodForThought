@@ -17,6 +17,8 @@ dist/
 node_modules/
 .next/
 frontend/coverage/
+frontend/test-results/
+frontend/playwright-report/
 backend/.env
 backend/campusbite.db
 backend/*.db

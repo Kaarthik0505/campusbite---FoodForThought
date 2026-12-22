@@ -9,7 +9,7 @@ import { CalendarClock, ReceiptText, Store, UtensilsCrossed } from 'lucide-react
 const campusNavItems = [
   { label: 'CampusBite', href: '/student/campusbite', icon: UtensilsCrossed },
   { label: 'Slots', href: '/student/slots', icon: CalendarClock },
-  { label: 'Outlets', href: '/student/campusbite#restaurants', icon: Store },
+  { label: 'Outlets', href: '/student/outlets', icon: Store },
   { label: 'My Orders', href: '/student/orders', icon: ReceiptText },
 ]
 
@@ -25,9 +25,10 @@ export function CampusBiteBottomNav() {
   }, [])
 
   const isActive = (href: string) => {
-    if (href.includes('#')) {
+    if (href === '/student/outlets') {
       return (
         pathname.startsWith('/student/restaurants/') ||
+        pathname === '/student/outlets' ||
         (pathname === '/student/campusbite' && hash === '#restaurants')
       )
     }

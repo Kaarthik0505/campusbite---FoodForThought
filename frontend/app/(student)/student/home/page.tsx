@@ -2,7 +2,10 @@
 
 import { useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouter } from 'next/navigation'
 import { EmptyState } from '@/components/common/EmptyState'
+import { CampusSlotsSection } from '@/components/student/CampusSlotsSection'
 import { CuisineRail } from '@/components/student/CuisineRail'
 import { HomeFilterBar } from '@/components/student/HomeFilterBar'
 import { ShowcaseRestaurantCard } from '@/components/student/ShowcaseRestaurantCard'
@@ -13,6 +16,9 @@ import {
   type ShowcaseDeliveryFilter,
 } from '@/components/student/showcaseDemoData'
 import { StudentHomeHeader } from '@/components/student/StudentHomeHeader'
+import { getCampusOutletHref } from '@/components/student/campusOutletNavigation'
+import { slotQueryKeys, slotsApi } from '@/services/api/client'
+import { useAuthStore } from '@/store/useAuthStore'
 
 export default function StudentHomePage() {
   const [search, setSearch] = useState('')
@@ -25,6 +31,33 @@ export default function StudentHomePage() {
     'fast-delivery',
   )
   const [visibleCount, setVisibleCount] = useState(12)
+  const accessToken = useAuthStore((state) => state.accessToken)
+  const user = useAuthStore((state) => state.user)
+  const campusId = user?.campus_id ?? null
+  const queryClient = useQueryClient()
+  const router = useRouter()
+  const slotsQuery = useQuery({
+    queryKey: slotQueryKeys.list(user?.id ?? null, campusId),
+    queryFn: () => {
+      if (!accessToken) throw new Error('Sign in to browse campus slots.')
+      return slotsApi.list(accessToken, undefined, 'OPEN')
+    },
+    enabled: Boolean(accessToken && user?.role === 'STUDENT' && campusId !== null),
+    refetchInterval: 15_000,
+  })
+  const joinMutation = useMutation({
+    mutationFn: (slotId: number) => {
+      if (!accessToken) throw new Error('Sign in to join a campus slot.')
+      return slotsApi.join(accessToken, slotId)
+    },
+    onSuccess: async (slot) => {
+      await queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
+      router.push(getCampusOutletHref(slot.id, slot.restaurant_id))
+    },
+  })
+  const campusSlots = (slotsQuery.data ?? []).filter(
+    (slot) => slot.campus_id === campusId && slot.status === 'OPEN',
+  )
   const visibleRestaurants = useMemo(() => {
     return filterShowcaseRestaurants(SHOWCASE_RESTAURANTS, {
       search,
@@ -66,6 +99,19 @@ export default function StudentHomePage() {
       />
 
       <div className="space-y-5 px-4 pb-4 pt-4">
+        {user?.role === 'STUDENT' && campusId !== null ? (
+          <CampusSlotsSection
+            hasError={slotsQuery.isError}
+            isLoading={slotsQuery.isLoading}
+            joinError={joinMutation.isError}
+            joiningSlotId={joinMutation.isPending ? joinMutation.variables : null}
+            onJoin={(slotId) => joinMutation.mutate(slotId)}
+            onRetry={() => void slotsQuery.refetch()}
+            showCreateAction={false}
+            slots={campusSlots}
+          />
+        ) : null}
+
         <div
           aria-label="Food delivery preferences"
           className="grid grid-cols-2 rounded-full bg-[#F4F5F7] p-1"

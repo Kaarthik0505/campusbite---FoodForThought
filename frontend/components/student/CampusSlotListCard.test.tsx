@@ -53,20 +53,28 @@ describe('CampusSlotListCard', () => {
     expect(screen.getByRole('img', { name: 'North Campus Kitchen outlet photo' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Order Now' })).toHaveAttribute(
       'href',
-      '/student/slots/374/order',
+      '/student/outlets?slotId=374&outletId=12',
     )
   })
 
   it('shows a closed slot status, conditional membership, and a view action', () => {
     const closedSlot = { ...slot, status: 'EXPIRED' as const, is_joined: false }
-    render(<CampusSlotListCard closed now={Date.now()} slot={closedSlot} />)
+    render(
+      <CampusSlotListCard
+        closed
+        now={Date.now()}
+        outlet={outlet}
+        slot={closedSlot}
+      />,
+    )
 
     expect(screen.getByText('EXPIRED')).toBeInTheDocument()
     expect(screen.getByText('Closed')).toBeInTheDocument()
     expect(screen.queryByText('You joined this slot')).not.toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'North Campus Kitchen outlet photo' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'View Slot' })).toHaveAttribute(
       'href',
-      '/student/slots/374',
+      '/student/outlets?outletId=12',
     )
   })
 

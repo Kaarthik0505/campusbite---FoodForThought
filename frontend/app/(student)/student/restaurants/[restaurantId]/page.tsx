@@ -12,6 +12,7 @@ import { AddToCartButton } from '@/components/student/AddToCartButton'
 import { DietFilterChips } from '@/components/student/DietFilterChips'
 import { DishSearchInput } from '@/components/student/DishSearchInput'
 import { FloatingCartBar } from '@/components/student/FloatingCartBar'
+import { getCampusOutletHref } from '@/components/student/campusOutletNavigation'
 import { RestaurantSummaryCard } from '@/components/student/RestaurantSummaryCard'
 import { SpecialInstructionsSheet } from '@/components/student/SpecialInstructionsSheet'
 import {
@@ -309,7 +310,7 @@ export default function RestaurantDetailPage() {
 
       {activeSlot && userId !== null && menuQuery.data ? (
         <FloatingCartBar
-          href={`/student/slots/${activeSlot.id}/order`}
+          href={getCampusOutletHref(activeSlot.id, activeSlot.restaurant_id)}
           menuItems={menuQuery.data}
           restaurantId={restaurantId}
           restaurantName={restaurant.name}
