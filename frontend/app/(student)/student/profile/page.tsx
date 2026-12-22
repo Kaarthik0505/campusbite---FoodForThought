@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ClipboardList,
   Compass,
+  Coins,
   CreditCard,
   LogOut,
   MapPin,
@@ -17,8 +18,11 @@ import {
 } from 'lucide-react'
 import { ErrorState } from '@/components/common/ErrorState'
 import { clearUserCartSpecialInstructions } from '@/components/student/cartSpecialInstructions'
+import { StudentRewardsPanel } from '@/components/student/StudentRewardsPanel'
+import { useStudentRewardsQuery } from '@/components/student/useStudentRewardsQuery'
 import {
   clearOrderQueries,
+  clearRewardQueries,
   clearRestaurantQueries,
   clearSlotQueries,
   orderQueryKeys,
@@ -58,6 +62,12 @@ const settingsGroups = [
     signOut: true,
     rows: [
       {
+        label: 'Student rewards',
+        description: 'CampusBite Coins earned when eligible slots close.',
+        href: '/student/profile/rewards',
+        icon: Coins,
+      },
+      {
         label: 'Order updates',
         description: 'Track status on order details.',
         href: undefined,
@@ -80,6 +90,7 @@ export default function StudentProfilePage() {
   const accessToken = useAuthStore((state) => state.accessToken)
   const clearSession = useAuthStore((state) => state.clearSession)
   const clearCart = useCartStore((state) => state.clearCart)
+  const rewardsQuery = useStudentRewardsQuery()
   const ordersQuery = useQuery({
     queryKey: orderQueryKeys.list(user?.id ?? null),
     queryFn: () => ordersApi.list(accessToken ?? '', { limit: 3 }),
@@ -91,6 +102,7 @@ export default function StudentProfilePage() {
     clearRestaurantQueries(queryClient)
     clearSlotQueries(queryClient)
     clearOrderQueries(queryClient)
+    clearRewardQueries(queryClient)
     clearCart()
     clearSession()
     router.replace('/login')
@@ -135,6 +147,15 @@ export default function StudentProfilePage() {
           })}
         </div>
       </section>
+
+      <StudentRewardsPanel
+        data={rewardsQuery.data}
+        isError={rewardsQuery.isError}
+        isLoading={rewardsQuery.isLoading}
+        maxEntries={2}
+        onRetry={() => void rewardsQuery.refetch()}
+        showViewAll
+      />
 
       {settingsGroups.map((group) => (
         <section

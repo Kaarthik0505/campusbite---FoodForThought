@@ -1,7 +1,8 @@
 'use client'
 
+import Image from 'next/image'
 import Link from 'next/link'
-import { ChevronRight, GraduationCap, MapPin, Menu, Utensils } from 'lucide-react'
+import { ChevronRight, Menu } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { healthQuery } from '@/services/api/client'
 import { SearchRow } from '@/components/student/SearchRow'
@@ -75,13 +76,14 @@ export function StudentHomeHeader({
           className="flex h-[80px] w-[124px] shrink-0 flex-col items-center justify-end gap-1.5 rounded-t-[22px] border border-white/10 bg-white/[0.07] pb-2.5 text-sm font-semibold text-white/80 transition hover:bg-white/10"
           href="/student/campusbite"
         >
-          <span aria-hidden="true" className="relative flex items-center">
-            <GraduationCap className="size-7" strokeWidth={2.2} />
-            <span className="absolute -bottom-2 -right-2 grid size-5 place-items-center">
-              <MapPin className="absolute size-5 fill-[#FF5200] text-[#FF5200]" />
-              <Utensils className="relative size-2.5 text-white" />
-            </span>
-          </span>
+          <Image
+            alt=""
+            className="size-8 object-contain"
+            height={32}
+            src="/images/logo.png"
+            unoptimized
+            width={32}
+          />
           CampusBite
         </Link>
       </nav>

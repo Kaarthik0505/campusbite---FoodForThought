@@ -23,10 +23,12 @@ export function StudentNavigation() {
     pathname === '/student/campusbite' ||
     pathname === '/student/outlets' ||
     pathname === '/student/slots'
+  const hasAccountPageHeader =
+    pathname === '/student/profile' || pathname.startsWith('/student/profile/')
 
   return (
     <>
-      {hasCampusBitePageHeader ? null : <StudentTopBar />}
+      {hasCampusBitePageHeader || hasAccountPageHeader ? null : <StudentTopBar />}
       {campusMode ? <CampusBiteBottomNav /> : <StudentBottomNav />}
     </>
   )

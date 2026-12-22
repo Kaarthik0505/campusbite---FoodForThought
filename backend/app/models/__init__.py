@@ -12,6 +12,7 @@ from app.models.payment import PaymentAttempt, RefundAttemptItem
 from app.models.pickup import PickupRecord
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot, SlotEventOutbox, SlotParticipant, SlotReminder
+from app.models.student_reward import StudentRewardLedger
 from app.models.user import User
 
 __all__ = [
@@ -33,5 +34,6 @@ __all__ = [
     "SlotEventOutbox",
     "SlotParticipant",
     "SlotReminder",
+    "StudentRewardLedger",
     "User",
 ]

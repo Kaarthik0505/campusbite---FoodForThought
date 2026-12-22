@@ -19,6 +19,10 @@ from app.models.order import Order
 from app.models.payment import PaymentAttempt
 from app.models.slot import Slot, SlotEventOutbox
 from app.schemas.websocket import EventType
+from app.services.reward_eligibility_service import (
+    calculate_batch_reward_eligibility,
+    credit_batch_rewards,
+)
 
 
 def _queue_slot_event(db: Session, slot: Slot, *, event_type: EventType, now: datetime) -> None:
@@ -79,13 +83,15 @@ def finalize_locked_slot(
 ) -> DeliveryBatch | None:
     """Close a due slot while its row lock is held; caller owns the transaction."""
     existing_batch = db.scalar(
-        select(DeliveryBatch)
-        .where(DeliveryBatch.slot_id == slot.id)
-        .with_for_update()
+        select(DeliveryBatch).where(DeliveryBatch.slot_id == slot.id).with_for_update()
     )
     if existing_batch is not None:
         if slot.status != SlotStatus.LOCKED:
             raise DomainError("Slot and finalized batch state are inconsistent", status_code=409)
+        credit_batch_rewards(
+            db,
+            eligibility=calculate_batch_reward_eligibility(db, batch_id=existing_batch.id),
+        )
         return existing_batch
 
     if slot.status == SlotStatus.EXPIRED:
@@ -102,10 +108,7 @@ def finalize_locked_slot(
 
     orders = list(
         db.scalars(
-            select(Order)
-            .where(Order.slot_id == slot.id)
-            .order_by(Order.id)
-            .with_for_update()
+            select(Order).where(Order.slot_id == slot.id).order_by(Order.id).with_for_update()
         ).all()
     )
     order_ids = [order.id for order in orders]
@@ -182,6 +185,10 @@ def finalize_locked_slot(
         batch,
         eligible_order_count=len(eligible_orders),
         now=now,
+    )
+    credit_batch_rewards(
+        db,
+        eligibility=calculate_batch_reward_eligibility(db, batch_id=batch.id),
     )
     return batch
 

@@ -21,6 +21,7 @@ import type {
   DeliveryAssignmentRead,
   OperationsBatchRead,
   OperationsOverview,
+  StudentRewardsRead,
 } from '@/types/api'
 
 export class ApiError extends Error {
@@ -178,6 +179,20 @@ export const ordersApi = {
       { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } },
       accessToken,
     ),
+}
+
+export const rewardsApi = {
+  me: (accessToken: string) =>
+    apiRequest<StudentRewardsRead>('/rewards/me', {}, accessToken),
+}
+
+export const rewardQueryKeys = {
+  all: ['student-rewards'] as const,
+  me: (userId: number | null) => [...rewardQueryKeys.all, 'me', userId] as const,
+}
+
+export function clearRewardQueries(queryClient: QueryClient): void {
+  queryClient.removeQueries({ queryKey: rewardQueryKeys.all })
 }
 
 export const restaurantQueryKeys = {
