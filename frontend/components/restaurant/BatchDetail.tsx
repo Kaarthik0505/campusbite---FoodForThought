@@ -69,6 +69,12 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
                 No fulfillable paid items remain. This batch cannot be acknowledged or advanced.
               </p>
             ) : null}
+            {batch.vehicle_name ? (
+              <p className="mt-3 rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm">
+                {batch.vehicle_name} assigned · {batch.vehicle_type?.replaceAll('_', ' ')} ·{' '}
+                {batch.route_milestone?.replaceAll('_', ' ') ?? batch.tracking_status?.replaceAll('_', ' ')}
+              </p>
+            ) : null}
           </div>
           <BatchStatusBadge status={batch.status} />
         </div>

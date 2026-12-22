@@ -18,6 +18,37 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.create_table(
+        "fleet_class_configs",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column(
+            "vehicle_type",
+            sa.Enum(
+                "BIKE",
+                "SCOOTER",
+                "ELECTRIC_VEHICLE",
+                "VAN",
+                "TWO_WHEELER",
+                "MINI_TRUCK",
+                "CARGO_VAN",
+                name="vehicle_type",
+            ),
+            nullable=False,
+        ),
+        sa.Column("maximum_fleet_count", sa.Integer(), nullable=False),
+        sa.Column("minimum_vehicle_capacity", sa.Integer(), nullable=False),
+        sa.Column("maximum_vehicle_capacity", sa.Integer(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.CheckConstraint("maximum_fleet_count >= 0", name="fleet_class_max_count_nonnegative"),
+        sa.CheckConstraint("minimum_vehicle_capacity >= 1", name="fleet_class_min_capacity_positive"),
+        sa.CheckConstraint(
+            "maximum_vehicle_capacity >= minimum_vehicle_capacity",
+            name="fleet_class_capacity_range",
+        ),
+        sa.UniqueConstraint("vehicle_type", name="uq_fleet_class_configs_vehicle_type"),
+    )
+
     with op.batch_alter_table("campuses") as batch:
         batch.add_column(sa.Column("latitude", sa.Numeric(9, 6), nullable=True))
         batch.add_column(sa.Column("longitude", sa.Numeric(9, 6), nullable=True))
@@ -27,6 +58,20 @@ def upgrade() -> None:
     with op.batch_alter_table("restaurants") as batch:
         batch.add_column(sa.Column("latitude", sa.Numeric(9, 6), nullable=True))
         batch.add_column(sa.Column("longitude", sa.Numeric(9, 6), nullable=True))
+
+    with op.batch_alter_table("menu_items") as batch:
+        batch.add_column(
+            sa.Column(
+                "load_units",
+                sa.Integer(),
+                nullable=False,
+                server_default="1",
+            )
+        )
+        batch.create_check_constraint(
+            "ck_menu_items_load_units_positive",
+            "load_units >= 1",
+        )
 
     op.create_table(
         "fleet_vehicles",
@@ -134,6 +179,21 @@ def upgrade() -> None:
         sa.Column("item_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("order_count", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("order_items", sa.JSON(), nullable=True),
+        sa.Column("used_capacity", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("remaining_capacity", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column(
+            "route_milestone",
+            sa.Enum(
+                "AT_HUB",
+                "HUB_TO_RESTAURANT",
+                "AT_RESTAURANT",
+                "RESTAURANT_TO_CAMPUS",
+                "AT_CAMPUS",
+                name="fleet_route_milestone",
+            ),
+            nullable=False,
+            server_default="AT_HUB",
+        ),
         sa.Column("hub_latitude", sa.Numeric(9, 6), nullable=True),
         sa.Column("hub_longitude", sa.Numeric(9, 6), nullable=True),
         sa.Column("pickup_latitude", sa.Numeric(9, 6), nullable=True),
@@ -164,6 +224,7 @@ def downgrade() -> None:
     op.drop_index("ix_delivery_tracking_partner_id", table_name="delivery_tracking")
     op.drop_index("ix_delivery_tracking_vehicle_id", table_name="delivery_tracking")
     op.drop_table("delivery_tracking")
+    sa.Enum(name="fleet_route_milestone").drop(op.get_bind(), checkfirst=True)
     with op.batch_alter_table("delivery_assignments") as batch:
         batch.drop_index("ix_delivery_assignments_vehicle_id")
         batch.drop_index("ix_delivery_assignments_partner_id")
@@ -183,9 +244,13 @@ def downgrade() -> None:
     op.drop_table("delivery_partners")
     op.drop_index("ix_fleet_vehicles_campus_id", table_name="fleet_vehicles")
     op.drop_table("fleet_vehicles")
+    op.drop_table("fleet_class_configs")
     sa.Enum(name="delivery_tracking_status").drop(op.get_bind(), checkfirst=True)
     sa.Enum(name="fleet_allocation_status").drop(op.get_bind(), checkfirst=True)
     sa.Enum(name="vehicle_type").drop(op.get_bind(), checkfirst=True)
+    with op.batch_alter_table("menu_items") as batch:
+        batch.drop_constraint("ck_menu_items_load_units_positive", type="check")
+        batch.drop_column("load_units")
     with op.batch_alter_table("restaurants") as batch:
         batch.drop_column("longitude")
         batch.drop_column("latitude")

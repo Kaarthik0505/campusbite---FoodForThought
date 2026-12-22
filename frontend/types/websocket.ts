@@ -19,6 +19,8 @@ export const eventTypes = [
   'pickup.available',
   'pickup.completed',
   'order.item_rejected',
+  'fleet.allocated',
+  'fleet.progress',
 ] as const
 
 export const eventEnvelopeSchema = z.object({
@@ -50,6 +52,8 @@ export const studentOrderTrackingEventTypes: ReadonlySet<CampusBiteEventType> = 
   'pickup.available',
   'pickup.completed',
   'order.item_rejected',
+  'fleet.allocated',
+  'fleet.progress',
 ])
 
 export type SubscriptionScope = 'role' | 'campus' | 'restaurant' | 'slot' | 'batch' | 'order'

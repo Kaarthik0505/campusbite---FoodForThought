@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.campus import Campus
-from app.models.delivery import DeliveryPartner, FleetVehicle
+from app.models.delivery import DeliveryPartner, FleetClassConfig, FleetVehicle
 from app.models.enums import Role, SlotStatus, VehicleType
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
@@ -180,6 +180,27 @@ def seed_data() -> None:
                 )
         db.flush()
 
+        class_defaults = (
+            (VehicleType.TWO_WHEELER, 4, 1, 8),
+            (VehicleType.MINI_TRUCK, 2, 9, 25),
+            (VehicleType.CARGO_VAN, 1, 26, 60),
+        )
+        for vehicle_type, maximum_count, minimum_capacity, maximum_capacity in class_defaults:
+            config = db.scalar(
+                select(FleetClassConfig).where(
+                    FleetClassConfig.vehicle_type == vehicle_type
+                )
+            )
+            if config is None:
+                db.add(
+                    FleetClassConfig(
+                        vehicle_type=vehicle_type,
+                        maximum_fleet_count=maximum_count,
+                        minimum_vehicle_capacity=minimum_capacity,
+                        maximum_vehicle_capacity=maximum_capacity,
+                    )
+                )
+
         vehicle_defaults = (
             ("TWO-WHEELER-1", "Two-wheeler 1", VehicleType.TWO_WHEELER, 1, 8),
             ("MINI-TRUCK-1", "Mini truck 1", VehicleType.MINI_TRUCK, 9, 25),
@@ -248,6 +269,7 @@ def seed_data() -> None:
                             description=description,
                             price=Decimal(price),
                             is_available=True,
+                            load_units=1,
                         )
                     )
 

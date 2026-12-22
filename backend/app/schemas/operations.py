@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.enums import AssignmentStatus, BatchStatus
 from app.models.enums import (
@@ -67,6 +67,9 @@ class OperationsBatchDetailRead(TimestampedRead):
     allocation_status: FleetAllocationStatus | None = None
     allocation_reason: str | None = None
     route_progress: int | None = None
+    used_capacity: int | None = None
+    remaining_capacity: int | None = None
+    route_milestone: str | None = None
     current_latitude: Decimal | None = None
     current_longitude: Decimal | None = None
     destination_latitude: Decimal | None = None
@@ -110,6 +113,29 @@ class FleetVehicleUpdate(BaseModel):
     is_available: bool | None = None
 
 
+class FleetClassConfigRead(TimestampedRead):
+    vehicle_type: VehicleType
+    maximum_fleet_count: int
+    minimum_vehicle_capacity: int
+    maximum_vehicle_capacity: int
+
+
+class FleetClassConfigUpdate(BaseModel):
+    maximum_fleet_count: int = Field(ge=0)
+    minimum_vehicle_capacity: int = Field(ge=1)
+    maximum_vehicle_capacity: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def validate_range(self):
+        if self.maximum_vehicle_capacity < self.minimum_vehicle_capacity:
+            raise ValueError("maximum_vehicle_capacity must be >= minimum_vehicle_capacity")
+        return self
+
+
+class MenuItemLoadUpdate(BaseModel):
+    load_units: int = Field(ge=1)
+
+
 class FleetAllocationRead(BaseModel):
     batch_id: int
     item_count: int
@@ -118,6 +144,8 @@ class FleetAllocationRead(BaseModel):
     allocation_reason: str | None
     vehicle_id: int | None
     partner_id: int | None
+    used_capacity: int = 0
+    remaining_capacity: int = 0
 
 
 class DeliveryTrackingRead(TimestampedRead):
@@ -140,4 +168,7 @@ class DeliveryTrackingRead(TimestampedRead):
     current_longitude: Decimal | None
     route_waypoints: list[dict[str, float]] | None
     route_progress: int
+    used_capacity: int
+    remaining_capacity: int
+    route_milestone: str
     last_location_update_at: datetime | None

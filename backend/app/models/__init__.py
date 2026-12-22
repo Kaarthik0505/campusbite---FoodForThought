@@ -4,6 +4,7 @@ from app.models.delivery import (
     DeliveryAssignment,
     DeliveryPartner,
     DeliveryTracking,
+    FleetClassConfig,
     FleetVehicle,
 )
 from app.models.order import Order, OrderItem
@@ -19,6 +20,7 @@ __all__ = [
     "DeliveryPartner",
     "DeliveryTracking",
     "FleetVehicle",
+    "FleetClassConfig",
     "DeliveryBatch",
     "MenuItem",
     "Order",

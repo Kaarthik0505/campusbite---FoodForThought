@@ -106,6 +106,11 @@ export default function OperationsDashboardPage() {
     queryFn: () => operationsApi.fleetPartners(accessToken as string),
     enabled: Boolean(accessToken),
   })
+  const fleetClassesQuery = useQuery({
+    queryKey: ['operations', 'fleet', 'classes'],
+    queryFn: () => operationsApi.fleetClasses(accessToken as string),
+    enabled: Boolean(accessToken),
+  })
 
   const errorMessage =
     query.error instanceof ApiError && typeof query.error.detail === 'string'
@@ -233,6 +238,25 @@ export default function OperationsDashboardPage() {
             ))}
           </div>
         )}
+        {fleetClassesQuery.data?.length ? (
+          <div className="mt-5">
+            <h3 className="text-sm font-bold text-swiggy-ink">Configured vehicle classes</h3>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              {fleetClassesQuery.data.map((config) => (
+                <div
+                  className="rounded-xl border border-swiggy-border bg-white p-3 text-xs"
+                  key={config.vehicle_type}
+                >
+                  <p className="font-bold">{config.vehicle_type.replaceAll('_', ' ')}</p>
+                  <p className="mt-1 text-swiggy-muted">
+                    {config.maximum_fleet_count} maximum ·{' '}
+                    {config.minimum_vehicle_capacity}-{config.maximum_vehicle_capacity} load units
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         <div className="mt-5 flex flex-wrap gap-3 text-sm">
           <span className="rounded-full bg-swiggy-canvas px-3 py-1">

@@ -113,6 +113,16 @@ export const operationsApi = {
     )
   },
 
+  fleetClasses: (accessToken: string) =>
+    apiRequest<Array<{
+      vehicle_type: string
+      maximum_fleet_count: number
+      minimum_vehicle_capacity: number
+      maximum_vehicle_capacity: number
+      created_at: string
+      updated_at: string
+    }>>('/operations/fleet/classes', {}, accessToken),
+
   fleetPartners: (accessToken: string, campusId?: number) => {
     const params = new URLSearchParams()
     if (campusId != null) params.set('campus_id', String(campusId))

@@ -21,6 +21,7 @@ from app.models.enums import (
     AssignmentStatus,
     DeliveryTrackingStatus,
     FleetAllocationStatus,
+    FleetRouteMilestone,
     VehicleType,
 )
 from app.models.mixins import TimestampMixin
@@ -94,6 +95,28 @@ class FleetVehicle(TimestampMixin, Base):
     assignments: Mapped[list["DeliveryAssignment"]] = relationship(back_populates="vehicle")
 
 
+class FleetClassConfig(TimestampMixin, Base):
+    __tablename__ = "fleet_class_configs"
+    __table_args__ = (
+        CheckConstraint("maximum_fleet_count >= 0", name="fleet_class_max_count_nonnegative"),
+        CheckConstraint("minimum_vehicle_capacity >= 1", name="fleet_class_min_capacity_positive"),
+        CheckConstraint(
+            "maximum_vehicle_capacity >= minimum_vehicle_capacity",
+            name="fleet_class_capacity_range",
+        ),
+        UniqueConstraint("vehicle_type", name="uq_fleet_class_configs_vehicle_type"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    vehicle_type: Mapped[VehicleType] = mapped_column(
+        SqlEnum(VehicleType, name="vehicle_type", values_callable=lambda item: [x.value for x in item]),
+        nullable=False,
+    )
+    maximum_fleet_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    minimum_vehicle_capacity: Mapped[int] = mapped_column(Integer, nullable=False)
+    maximum_vehicle_capacity: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class DeliveryPartner(TimestampMixin, Base):
     __tablename__ = "delivery_partners"
     __table_args__ = (UniqueConstraint("phone", name="uq_delivery_partners_phone"),)
@@ -165,6 +188,28 @@ class DeliveryTracking(TimestampMixin, Base):
     current_longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     route_waypoints: Mapped[list | None] = mapped_column(JSON, nullable=True)
     route_progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    used_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    remaining_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    route_milestone: Mapped[FleetRouteMilestone] = mapped_column(
+        SqlEnum(
+            FleetRouteMilestone,
+            name="fleet_route_milestone",
+            values_callable=lambda item: [x.value for x in item],
+        ),
+        nullable=False,
+        default=FleetRouteMilestone.AT_HUB,
+    )
+    used_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    remaining_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    route_milestone: Mapped[FleetRouteMilestone] = mapped_column(
+        SqlEnum(
+            FleetRouteMilestone,
+            name="fleet_route_milestone",
+            values_callable=lambda item: [x.value for x in item],
+        ),
+        nullable=False,
+        default=FleetRouteMilestone.AT_HUB,
+    )
     last_location_update_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

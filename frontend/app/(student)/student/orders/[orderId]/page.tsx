@@ -262,6 +262,14 @@ export default function StudentOrderDetailPage() {
                   {order.delivery_status?.replaceAll('_', ' ') ?? 'Not assigned'}
                 </dd>
               </div>
+              {order.fleet_status ? (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-muted">Fleet journey</dt>
+                  <dd className="font-semibold">
+                    {order.route_milestone?.replaceAll('_', ' ') ?? order.fleet_status.replaceAll('_', ' ')}
+                  </dd>
+                </div>
+              ) : null}
               <div className="flex justify-between gap-4">
                 <dt className="text-muted">Campus pickup point</dt>
                 <dd className="font-semibold">{order.pickup_point_name}</dd>

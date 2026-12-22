@@ -18,6 +18,7 @@ from app.models.enums import (
     BatchStatus,
     DeliveryTrackingStatus,
     FleetAllocationStatus,
+    FleetRouteMilestone,
     OrderStatus,
 )
 from app.models.order import Order
@@ -215,6 +216,7 @@ def update_assignment_status(
     )
     if tracking is not None:
         tracking.status = DeliveryTrackingStatus.IN_TRANSIT
+        tracking.route_milestone = FleetRouteMilestone.HUB_TO_RESTAURANT
         tracking.last_location_update_at = now
         db.add(tracking)
     db.commit()
@@ -258,6 +260,7 @@ def dispatch_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
     )
     if tracking is not None:
         tracking.status = DeliveryTrackingStatus.AWAITING_PICKUP
+        tracking.route_milestone = FleetRouteMilestone.AT_RESTAURANT
         tracking.last_location_update_at = now
         db.add(tracking)
     db.commit()
@@ -307,6 +310,7 @@ def arrival_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
     if tracking is not None:
         tracking.status = DeliveryTrackingStatus.ARRIVED
         tracking.route_progress = 100
+        tracking.route_milestone = FleetRouteMilestone.AT_CAMPUS
         tracking.current_latitude = tracking.destination_latitude
         tracking.current_longitude = tracking.destination_longitude
         tracking.last_location_update_at = now
@@ -427,6 +431,9 @@ def _batch_detail_read(batch: DeliveryBatch) -> OperationsBatchDetailRead:
         allocation_status=tracking.allocation_status if tracking else None,
         allocation_reason=tracking.allocation_reason if tracking else None,
         route_progress=tracking.route_progress if tracking else None,
+        used_capacity=tracking.used_capacity if tracking else None,
+        remaining_capacity=tracking.remaining_capacity if tracking else None,
+        route_milestone=tracking.route_milestone.value if tracking else None,
         current_latitude=tracking.current_latitude if tracking else None,
         current_longitude=tracking.current_longitude if tracking else None,
         destination_latitude=tracking.destination_latitude if tracking else None,

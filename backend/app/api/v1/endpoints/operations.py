@@ -9,7 +9,10 @@ from app.core.exceptions import DomainError
 from app.db.session import get_db
 from app.models.batch import DeliveryBatch
 from app.models.delivery import DeliveryPartner, FleetVehicle
-from app.models.enums import AssignmentStatus, BatchStatus, Role
+from app.models.delivery import FleetClassConfig
+from app.models.restaurant import MenuItem
+from app.models.enums import AssignmentStatus, BatchStatus, Role, VehicleType
+from app.schemas.restaurant import MenuItemRead
 from app.models.order import Order
 from app.models.user import User
 from app.schemas.common import ErrorResponse
@@ -24,6 +27,9 @@ from app.schemas.operations import (
     FleetAllocationRead,
     FleetVehicleRead,
     FleetVehicleUpdate,
+    FleetClassConfigRead,
+    FleetClassConfigUpdate,
+    MenuItemLoadUpdate,
     OperationsBatchDetailRead,
     OperationsBatchRead,
     OperationsOverviewRead,
@@ -112,6 +118,72 @@ def fleet_vehicles(
     return [FleetVehicleRead.model_validate(vehicle) for vehicle in vehicles]
 
 
+@router.get(
+    "/fleet/classes",
+    response_model=list[FleetClassConfigRead],
+)
+def fleet_classes(
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> list[FleetClassConfigRead]:
+    configs = list(
+        db.scalars(
+            select(FleetClassConfig).order_by(FleetClassConfig.vehicle_type)
+        )
+    )
+    return [FleetClassConfigRead.model_validate(config) for config in configs]
+
+
+@router.patch(
+    "/fleet/classes/{vehicle_type}",
+    response_model=FleetClassConfigRead,
+)
+def update_fleet_class(
+    vehicle_type: str,
+    body: FleetClassConfigUpdate,
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> FleetClassConfigRead:
+    try:
+        enum_type = VehicleType(vehicle_type)
+    except ValueError as error:
+        raise DomainError("Unsupported vehicle class", status_code=422) from error
+    config = db.scalar(
+        select(FleetClassConfig)
+        .where(FleetClassConfig.vehicle_type == enum_type)
+        .with_for_update()
+    )
+    if config is None:
+        raise DomainError("Fleet class configuration not found", status_code=404)
+    config.maximum_fleet_count = body.maximum_fleet_count
+    config.minimum_vehicle_capacity = body.minimum_vehicle_capacity
+    config.maximum_vehicle_capacity = body.maximum_vehicle_capacity
+    db.commit()
+    db.refresh(config)
+    return FleetClassConfigRead.model_validate(config)
+
+
+@router.patch(
+    "/menu-items/{menu_item_id}/load",
+    response_model=MenuItemRead,
+)
+def update_menu_item_load(
+    menu_item_id: int,
+    body: MenuItemLoadUpdate,
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> MenuItemRead:
+    item = db.scalar(
+        select(MenuItem).where(MenuItem.id == menu_item_id).with_for_update()
+    )
+    if item is None:
+        raise DomainError("Menu item not found", status_code=404)
+    item.load_units = body.load_units
+    db.commit()
+    db.refresh(item)
+    return MenuItemRead.model_validate(item)
+
+
 @router.patch(
     "/fleet/vehicles/{vehicle_id}",
     response_model=FleetVehicleRead,
@@ -191,6 +263,8 @@ async def retry_allocation(
         allocation_reason=tracking.allocation_reason,
         vehicle_id=tracking.vehicle_id,
         partner_id=tracking.partner_id,
+        used_capacity=tracking.used_capacity,
+        remaining_capacity=tracking.remaining_capacity,
     )
 
 
@@ -216,6 +290,21 @@ async def assign_allocation(
                 "tracking_status": tracking.status.value,
             },
         )
+        await publish_operations_event(
+            batch,
+            EventType.FLEET_ALLOCATED,
+            {
+                "batch_id": batch_id,
+                "vehicle_type": (
+                    tracking.vehicle.vehicle_type.value
+                    if tracking.vehicle is not None
+                    else None
+                ),
+                "used_capacity": tracking.used_capacity,
+                "remaining_capacity": tracking.remaining_capacity,
+                "route_milestone": tracking.route_milestone.value,
+            },
+        )
     return FleetAllocationRead(
         batch_id=batch_id,
         item_count=tracking.item_count,
@@ -224,6 +313,8 @@ async def assign_allocation(
         allocation_reason=tracking.allocation_reason,
         vehicle_id=tracking.vehicle_id,
         partner_id=tracking.partner_id,
+        used_capacity=tracking.used_capacity,
+        remaining_capacity=tracking.remaining_capacity,
     )
 
 
@@ -258,6 +349,16 @@ async def advance_delivery_tracking(
                 "batch_id": batch_id,
                 "tracking_status": tracking.status.value,
                 "route_progress": tracking.route_progress,
+            },
+        )
+        await publish_operations_event(
+            batch,
+            EventType.FLEET_PROGRESS,
+            {
+                "batch_id": batch_id,
+                "route_milestone": tracking.route_milestone.value,
+                "route_progress": tracking.route_progress,
+                "tracking_status": tracking.status.value,
             },
         )
     return _tracking_read(tracking)

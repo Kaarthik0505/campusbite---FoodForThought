@@ -74,6 +74,7 @@ vi.mock('@/services/api/operations', async (importOriginal) => {
       assignAllocation: vi.fn(),
       fleetVehicles: vi.fn(),
       fleetPartners: vi.fn(),
+      fleetClasses: vi.fn(),
     },
   }
 })
@@ -131,8 +132,10 @@ describe('operations UI', () => {
     vi.mocked(operationsApi.assignAllocation).mockReset()
     vi.mocked(operationsApi.fleetVehicles).mockReset()
     vi.mocked(operationsApi.fleetPartners).mockReset()
+    vi.mocked(operationsApi.fleetClasses).mockReset()
     vi.mocked(operationsApi.fleetVehicles).mockResolvedValue([])
     vi.mocked(operationsApi.fleetPartners).mockResolvedValue([])
+    vi.mocked(operationsApi.fleetClasses).mockResolvedValue([])
     vi.mocked(operationsApi.tracking).mockResolvedValue({
       id: 22,
       created_at: '2025-01-01T00:00:00Z',
@@ -156,6 +159,9 @@ describe('operations UI', () => {
       current_longitude: null,
       route_waypoints: null,
       route_progress: 0,
+      used_capacity: 2,
+      remaining_capacity: 3,
+      route_milestone: 'AT_HUB',
       last_location_update_at: null,
     })
   })
@@ -258,6 +264,9 @@ describe('operations UI', () => {
       current_longitude: null,
       route_waypoints: null,
       route_progress: 0,
+      used_capacity: 35,
+      remaining_capacity: 0,
+      route_milestone: 'AT_HUB',
       last_location_update_at: null,
     })
     vi.mocked(operationsApi.allocateBatch).mockResolvedValue({
@@ -268,6 +277,8 @@ describe('operations UI', () => {
       allocation_reason: 'No available vehicle can carry the required item count',
       vehicle_id: null,
       partner_id: null,
+      used_capacity: 35,
+      remaining_capacity: 0,
     })
 
     renderWithClient(<OperationsBatchDetailPage />)
@@ -303,6 +314,8 @@ describe('operations UI', () => {
       allocation_reason: null,
       vehicle_id: 11,
       partner_id: 21,
+      used_capacity: 3,
+      remaining_capacity: 2,
     })
 
     renderWithClient(<OperationsBatchDetailPage />)

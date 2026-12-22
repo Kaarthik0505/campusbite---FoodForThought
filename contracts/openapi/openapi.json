@@ -1662,6 +1662,150 @@
         }
       }
     },
+    "/api/v1/operations/fleet/classes": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Fleet Classes",
+        "operationId": "fleet_classes_api_v1_operations_fleet_classes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FleetClassConfigRead"
+                  },
+                  "type": "array",
+                  "title": "Response Fleet Classes Api V1 Operations Fleet Classes Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/operations/fleet/classes/{vehicle_type}": {
+      "patch": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Update Fleet Class",
+        "operationId": "update_fleet_class_api_v1_operations_fleet_classes__vehicle_type__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vehicle_type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Vehicle Type"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FleetClassConfigUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetClassConfigRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/menu-items/{menu_item_id}/load": {
+      "patch": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Update Menu Item Load",
+        "operationId": "update_menu_item_load_api_v1_operations_menu_items__menu_item_id__load_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "menu_item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Menu Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuItemLoadUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuItemRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/operations/fleet/vehicles/{vehicle_id}": {
       "patch": {
         "tags": [
@@ -3077,6 +3221,72 @@
             },
             "type": "array",
             "title": "Preparation Items"
+          },
+          "vehicle_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Type"
+          },
+          "vehicle_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Name"
+          },
+          "allocation_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Status"
+          },
+          "tracking_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracking Status"
+          },
+          "route_progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Progress"
+          },
+          "route_milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Milestone"
           }
         },
         "type": "object",
@@ -3905,6 +4115,18 @@
             "type": "integer",
             "title": "Route Progress"
           },
+          "used_capacity": {
+            "type": "integer",
+            "title": "Used Capacity"
+          },
+          "remaining_capacity": {
+            "type": "integer",
+            "title": "Remaining Capacity"
+          },
+          "route_milestone": {
+            "type": "string",
+            "title": "Route Milestone"
+          },
           "last_location_update_at": {
             "anyOf": [
               {
@@ -3942,6 +4164,9 @@
           "current_longitude",
           "route_waypoints",
           "route_progress",
+          "used_capacity",
+          "remaining_capacity",
+          "route_milestone",
           "last_location_update_at"
         ],
         "title": "DeliveryTrackingRead"
@@ -4020,6 +4245,16 @@
               }
             ],
             "title": "Partner Id"
+          },
+          "used_capacity": {
+            "type": "integer",
+            "title": "Used Capacity",
+            "default": 0
+          },
+          "remaining_capacity": {
+            "type": "integer",
+            "title": "Remaining Capacity",
+            "default": 0
           }
         },
         "type": "object",
@@ -4042,6 +4277,76 @@
           "FAILED"
         ],
         "title": "FleetAllocationStatus"
+      },
+      "FleetClassConfigRead": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "vehicle_type": {
+            "$ref": "#/components/schemas/VehicleType"
+          },
+          "maximum_fleet_count": {
+            "type": "integer",
+            "title": "Maximum Fleet Count"
+          },
+          "minimum_vehicle_capacity": {
+            "type": "integer",
+            "title": "Minimum Vehicle Capacity"
+          },
+          "maximum_vehicle_capacity": {
+            "type": "integer",
+            "title": "Maximum Vehicle Capacity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "vehicle_type",
+          "maximum_fleet_count",
+          "minimum_vehicle_capacity",
+          "maximum_vehicle_capacity"
+        ],
+        "title": "FleetClassConfigRead"
+      },
+      "FleetClassConfigUpdate": {
+        "properties": {
+          "maximum_fleet_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Maximum Fleet Count"
+          },
+          "minimum_vehicle_capacity": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Minimum Vehicle Capacity"
+          },
+          "maximum_vehicle_capacity": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Maximum Vehicle Capacity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "maximum_fleet_count",
+          "minimum_vehicle_capacity",
+          "maximum_vehicle_capacity"
+        ],
+        "title": "FleetClassConfigUpdate"
       },
       "FleetVehicleRead": {
         "properties": {
@@ -4232,6 +4537,20 @@
         ],
         "title": "LoginRequest"
       },
+      "MenuItemLoadUpdate": {
+        "properties": {
+          "load_units": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Load Units"
+          }
+        },
+        "type": "object",
+        "required": [
+          "load_units"
+        ],
+        "title": "MenuItemLoadUpdate"
+      },
       "MenuItemRead": {
         "properties": {
           "id": {
@@ -4264,6 +4583,10 @@
           "is_available": {
             "type": "boolean",
             "title": "Is Available"
+          },
+          "load_units": {
+            "type": "integer",
+            "title": "Load Units"
           }
         },
         "type": "object",
@@ -4273,7 +4596,8 @@
           "name",
           "description",
           "price",
-          "is_available"
+          "is_available",
+          "load_units"
         ],
         "title": "MenuItemRead"
       },
@@ -4494,6 +4818,39 @@
               }
             ],
             "title": "Route Progress"
+          },
+          "used_capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Capacity"
+          },
+          "remaining_capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Capacity"
+          },
+          "route_milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Milestone"
           },
           "current_latitude": {
             "anyOf": [
@@ -5063,6 +5420,39 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "fleet_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fleet Status"
+          },
+          "route_milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Milestone"
+          },
+          "route_progress": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Progress"
           }
         },
         "type": "object",

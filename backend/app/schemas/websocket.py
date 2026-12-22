@@ -24,6 +24,8 @@ class EventType(StrEnum):
     PICKUP_AVAILABLE = "pickup.available"
     PICKUP_COMPLETED = "pickup.completed"
     ORDER_ITEM_REJECTED = "order.item_rejected"
+    FLEET_ALLOCATED = "fleet.allocated"
+    FLEET_PROGRESS = "fleet.progress"
 
 
 class EventEnvelope(BaseModel):

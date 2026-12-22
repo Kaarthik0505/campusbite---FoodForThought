@@ -238,6 +238,14 @@ export default function OperationsBatchDetailPage() {
                 <dt className="text-muted">Assigned orders</dt>
                 <dd className="font-semibold">{batch.order_count ?? 0}</dd>
               </div>
+              <div>
+                <dt className="text-muted">Used capacity</dt>
+                <dd className="font-semibold">{batch.used_capacity ?? 0} load units</dd>
+              </div>
+              <div>
+                <dt className="text-muted">Remaining capacity</dt>
+                <dd className="font-semibold">{batch.remaining_capacity ?? 0} load units</dd>
+              </div>
             </dl>
           ) : (
             <p className="mt-3 text-sm text-muted">

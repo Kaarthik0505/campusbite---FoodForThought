@@ -20,10 +20,12 @@ from app.models.enums import (
     BatchStatus,
     DeliveryTrackingStatus,
     FleetAllocationStatus,
+    FleetRouteMilestone,
     OrderStatus,
     PaymentStatus,
 )
 from app.models.order import Order, OrderItem
+from app.models.restaurant import MenuItem
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +44,10 @@ def _count_fulfillable_items(db: Session, batch: DeliveryBatch) -> int:
     return sum(int(row[0]) for row in rows)
 
 
-def _batch_breakdown(db: Session, batch: DeliveryBatch) -> tuple[int, int, list[dict[str, object]]]:
+def _batch_breakdown(
+    db: Session,
+    batch: DeliveryBatch,
+) -> tuple[int, int, int, list[dict[str, object]]]:
     orders = list(
         db.scalars(
             select(Order)
@@ -56,27 +61,33 @@ def _batch_breakdown(db: Session, batch: DeliveryBatch) -> tuple[int, int, list[
     )
     order_summaries: list[dict[str, object]] = []
     total_item_count = 0
+    total_load = 0
     for order in orders:
         items = list(
-            db.scalars(
-                select(OrderItem)
+            db.execute(
+                select(OrderItem, MenuItem.load_units)
                 .where(
                     OrderItem.order_id == order.id,
                     OrderItem.rejected_at.is_(None),
                 )
+                .join(MenuItem, MenuItem.id == OrderItem.menu_item_id)
                 .order_by(OrderItem.id)
-            )
+            ).all()
         )
         item_summaries = [
             {
                 "menu_item_id": item.menu_item_id,
                 "name": item.menu_item_name,
                 "quantity": item.quantity,
+                "load_units": load_units,
+                "total_load": item.quantity * load_units,
             }
-            for item in items
+            for item, load_units in items
         ]
-        order_item_count = sum(item.quantity for item in items)
+        order_item_count = sum(item.quantity for item, _load_units in items)
         total_item_count += order_item_count
+        order_load = sum(item.quantity * load_units for item, load_units in items)
+        total_load += order_load
         order_summaries.append(
             {
                 "order_id": order.id,
@@ -84,7 +95,7 @@ def _batch_breakdown(db: Session, batch: DeliveryBatch) -> tuple[int, int, list[
                 "items": item_summaries,
             }
         )
-    return len(orders), total_item_count, order_summaries
+    return len(orders), total_item_count, total_load, order_summaries
 
 
 def _route_waypoints(
@@ -168,6 +179,8 @@ def allocation_failure(
                 status_code=409,
             )
         tracking.item_count = item_count
+        tracking.used_capacity = total_load
+        tracking.remaining_capacity = selected_vehicle.max_item_capacity - total_load
         tracking.status = DeliveryTrackingStatus.ALLOCATION_FAILED
         tracking.allocation_status = FleetAllocationStatus.FAILED
         tracking.allocation_reason = reason
@@ -205,7 +218,7 @@ def allocate_ready_batch(db: Session, batch_id: int) -> DeliveryTracking:
                 status_code=409,
             )
 
-        order_count, item_count, order_items = _batch_breakdown(db, batch)
+        order_count, item_count, total_load, order_items = _batch_breakdown(db, batch)
         if item_count <= 0:
             return allocation_failure(
                 db,
@@ -239,8 +252,8 @@ def allocate_ready_batch(db: Session, batch_id: int) -> DeliveryTracking:
                     FleetVehicle.is_active.is_(True),
                     FleetVehicle.is_operational.is_(True),
                     FleetVehicle.is_available.is_(True),
-                    FleetVehicle.min_item_capacity <= item_count,
-                    FleetVehicle.max_item_capacity >= item_count,
+                    FleetVehicle.min_item_capacity <= total_load,
+                    FleetVehicle.max_item_capacity >= total_load,
                 )
                 .order_by(
                     FleetVehicle.max_item_capacity,
@@ -303,6 +316,8 @@ def allocate_ready_batch(db: Session, batch_id: int) -> DeliveryTracking:
                 allocation_status=FleetAllocationStatus.PENDING,
                 allocation_reason=None,
                 item_count=item_count,
+                used_capacity=total_load,
+                remaining_capacity=selected_vehicle.max_item_capacity - total_load,
                 order_count=order_count,
                 order_items=order_items,
                 hub_latitude=hub_latitude,
@@ -315,6 +330,7 @@ def allocate_ready_batch(db: Session, batch_id: int) -> DeliveryTracking:
                 current_longitude=hub_longitude,
                 route_waypoints=waypoints,
                 route_progress=0,
+                route_milestone=FleetRouteMilestone.AT_HUB,
                 last_location_update_at=datetime.now(UTC),
             )
             db.add(tracking)
@@ -385,6 +401,15 @@ def assign_proposed_fleet(db: Session, batch_id: int) -> DeliveryTracking:
         if tracking.vehicle_id is None or tracking.partner_id is None:
             raise DomainError("Fleet allocation is incomplete", status_code=409)
 
+        order_count, item_count, current_load, order_items = _batch_breakdown(db, batch)
+        if tracking.item_count != item_count or tracking.used_capacity != current_load:
+            raise DomainError(
+                "The batch manifest changed; recalculate fleet allocation",
+                status_code=409,
+            )
+        tracking.order_count = order_count
+        tracking.order_items = order_items
+
         vehicle = db.scalar(
             select(FleetVehicle)
             .where(
@@ -393,8 +418,8 @@ def assign_proposed_fleet(db: Session, batch_id: int) -> DeliveryTracking:
                 FleetVehicle.is_active.is_(True),
                 FleetVehicle.is_operational.is_(True),
                 FleetVehicle.is_available.is_(True),
-                FleetVehicle.min_item_capacity <= tracking.item_count,
-                FleetVehicle.max_item_capacity >= tracking.item_count,
+                FleetVehicle.min_item_capacity <= tracking.used_capacity,
+                FleetVehicle.max_item_capacity >= tracking.used_capacity,
             )
             .with_for_update()
         )
@@ -450,6 +475,7 @@ def assign_proposed_fleet(db: Session, batch_id: int) -> DeliveryTracking:
             vehicle.longitude = tracking.hub_longitude
         tracking.allocation_status = FleetAllocationStatus.ALLOCATED
         tracking.status = DeliveryTrackingStatus.PARTNER_ASSIGNED
+        tracking.remaining_capacity = vehicle.max_item_capacity - tracking.used_capacity
         tracking.last_location_update_at = datetime.now(UTC)
         batch.status = BatchStatus.ASSIGNED
 
@@ -495,6 +521,12 @@ def advance_tracking(db: Session, batch_id: int) -> DeliveryTracking:
     step_count = len(waypoints) - 1
     next_step = min(ceil(tracking.route_progress * step_count / 100) + 1, step_count)
     tracking.route_progress = int(round(next_step * 100 / step_count))
+    if tracking.route_progress < 50:
+        tracking.route_milestone = FleetRouteMilestone.HUB_TO_RESTAURANT
+    elif tracking.route_progress == 50:
+        tracking.route_milestone = FleetRouteMilestone.AT_RESTAURANT
+    elif tracking.route_progress < 100:
+        tracking.route_milestone = FleetRouteMilestone.RESTAURANT_TO_CAMPUS
     waypoint = waypoints[next_step]
     tracking.current_latitude = Decimal(str(waypoint["latitude"]))
     tracking.current_longitude = Decimal(str(waypoint["longitude"]))
@@ -503,6 +535,7 @@ def advance_tracking(db: Session, batch_id: int) -> DeliveryTracking:
     if next_step >= step_count:
         tracking.route_progress = 100
         tracking.status = DeliveryTrackingStatus.ARRIVED
+        tracking.route_milestone = FleetRouteMilestone.AT_CAMPUS
         tracking.current_latitude = tracking.destination_latitude
         tracking.current_longitude = tracking.destination_longitude
         if tracking.vehicle_id is not None:
