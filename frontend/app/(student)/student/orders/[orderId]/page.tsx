@@ -263,12 +263,36 @@ export default function StudentOrderDetailPage() {
                 </dd>
               </div>
               {order.fleet_status ? (
-                <div className="flex justify-between gap-4">
-                  <dt className="text-muted">Fleet journey</dt>
-                  <dd className="font-semibold">
-                    {order.route_milestone?.replaceAll('_', ' ') ?? order.fleet_status.replaceAll('_', ' ')}
-                  </dd>
-                </div>
+                <>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-muted">Fleet journey</dt>
+                    <dd className="font-semibold">
+                      {order.route_milestone?.replaceAll('_', ' ') ??
+                        order.fleet_status.replaceAll('_', ' ')}
+                    </dd>
+                  </div>
+                  {order.route_progress != null ? (
+                    <div className="space-y-1">
+                      <div
+                        aria-label="Simulated fleet route progress"
+                        aria-valuemax={100}
+                        aria-valuemin={0}
+                        aria-valuenow={order.route_progress}
+                        className="h-2 overflow-hidden rounded-full bg-swiggy-canvas"
+                        role="progressbar"
+                      >
+                        <div
+                          className="h-full bg-swiggy-orange transition-[width]"
+                          style={{ width: `${order.route_progress}%` }}
+                        />
+                      </div>
+                      <p className="text-right text-xs text-muted">
+                        Simulated route · {order.route_progress}%
+                        {order.route_is_schematic ? ' · schematic locations' : ''}
+                      </p>
+                    </div>
+                  ) : null}
+                </>
               ) : null}
               <div className="flex justify-between gap-4">
                 <dt className="text-muted">Campus pickup point</dt>

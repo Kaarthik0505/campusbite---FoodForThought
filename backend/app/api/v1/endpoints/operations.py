@@ -1,16 +1,18 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Body, Depends, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_role
 from app.core.exceptions import DomainError
 from app.db.session import get_db
 from app.models.batch import DeliveryBatch
+from app.models.campus import Campus
 from app.models.delivery import DeliveryPartner, FleetVehicle
 from app.models.delivery import FleetClassConfig
-from app.models.restaurant import MenuItem
+from app.models.restaurant import MenuItem, Restaurant
 from app.models.enums import AssignmentStatus, BatchStatus, Role, VehicleType
 from app.schemas.restaurant import MenuItemRead
 from app.models.order import Order
@@ -19,12 +21,16 @@ from app.schemas.common import ErrorResponse
 from app.schemas.delivery import (
     DeliveryAssignmentProgressRequest,
     DeliveryAssignmentRead,
-    DeliveryAssignmentUpdate,
 )
 from app.schemas.operations import (
     DeliveryPartnerRead,
     DeliveryTrackingRead,
-    FleetAllocationRead,
+    FleetAssignmentRequest,
+    FleetCampusRead,
+    FleetClassConfigCreate,
+    FleetManifestRead,
+    FleetMenuItemRead,
+    FleetVehicleCreate,
     FleetVehicleRead,
     FleetVehicleUpdate,
     FleetClassConfigRead,
@@ -40,7 +46,6 @@ from app.services.operations_service import (
     _batch_detail_read,
     _batch_read,
     arrival_batch,
-    create_or_update_assignment,
     dispatch_batch,
     get_operations_batch_detail,
     list_operations_batches,
@@ -50,10 +55,11 @@ from app.services.operations_service import (
 )
 from app.services.fleet_service import (
     advance_tracking,
-    assign_proposed_fleet,
-    allocate_ready_batch,
+    assign_fleet_vehicle,
+    get_fleet_manifest,
     get_tracking,
     list_fleet_vehicles,
+    SUPPORTED_VEHICLE_TYPES,
 )
 from app.websocket.events import (
     publish_operations_event,
@@ -118,6 +124,17 @@ def fleet_vehicles(
     return [FleetVehicleRead.model_validate(vehicle) for vehicle in vehicles]
 
 
+@router.get("/fleet/campuses", response_model=list[FleetCampusRead])
+def fleet_campuses(
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> list[FleetCampusRead]:
+    return [
+        FleetCampusRead(id=campus.id, name=campus.name)
+        for campus in db.scalars(select(Campus).order_by(Campus.name))
+    ]
+
+
 @router.get(
     "/fleet/classes",
     response_model=list[FleetClassConfigRead],
@@ -126,12 +143,82 @@ def fleet_classes(
     _: User = Depends(operations_user),
     db: Session = Depends(get_db),
 ) -> list[FleetClassConfigRead]:
-    configs = list(
-        db.scalars(
-            select(FleetClassConfig).order_by(FleetClassConfig.vehicle_type)
-        )
+    configs = db.scalars(
+        select(FleetClassConfig)
+        .where(FleetClassConfig.vehicle_type.in_(SUPPORTED_VEHICLE_TYPES))
+        .order_by(FleetClassConfig.vehicle_type)
     )
-    return [FleetClassConfigRead.model_validate(config) for config in configs]
+    result = []
+    for config in configs:
+        counts = db.execute(
+            select(
+                func.count(FleetVehicle.id),
+                func.count(FleetVehicle.id).filter(
+                    FleetVehicle.is_available.is_(True),
+                    FleetVehicle.is_operational.is_(True),
+                ),
+            ).where(
+                FleetVehicle.vehicle_type == config.vehicle_type,
+                FleetVehicle.is_active.is_(True),
+            )
+        ).one()
+        result.append(
+            FleetClassConfigRead(
+                id=config.id,
+                created_at=config.created_at,
+                updated_at=config.updated_at,
+                vehicle_type=config.vehicle_type,
+                maximum_fleet_count=config.maximum_fleet_count,
+                minimum_vehicle_capacity=config.minimum_vehicle_capacity,
+                maximum_vehicle_capacity=config.maximum_vehicle_capacity,
+                active_vehicle_count=int(counts[0]),
+                available_vehicle_count=int(counts[1]),
+            )
+        )
+    return result
+
+
+@router.post(
+    "/fleet/classes",
+    response_model=FleetClassConfigRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_fleet_class(
+    body: FleetClassConfigCreate,
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> FleetClassConfigRead:
+    vehicle_type = body.vehicle_type
+    if vehicle_type not in SUPPORTED_VEHICLE_TYPES:
+        raise DomainError("Unsupported vehicle class", status_code=422)
+    if db.scalar(
+        select(FleetClassConfig.id).where(FleetClassConfig.vehicle_type == vehicle_type)
+    ) is not None:
+        raise DomainError("Fleet class is already configured", status_code=409)
+    config = FleetClassConfig(
+        vehicle_type=vehicle_type,
+        maximum_fleet_count=body.maximum_fleet_count,
+        minimum_vehicle_capacity=body.minimum_vehicle_capacity,
+        maximum_vehicle_capacity=body.maximum_vehicle_capacity,
+    )
+    db.add(config)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise DomainError("Fleet class is already configured", status_code=409) from error
+    db.refresh(config)
+    return FleetClassConfigRead(
+        id=config.id,
+        created_at=config.created_at,
+        updated_at=config.updated_at,
+        vehicle_type=config.vehicle_type,
+        maximum_fleet_count=config.maximum_fleet_count,
+        minimum_vehicle_capacity=config.minimum_vehicle_capacity,
+        maximum_vehicle_capacity=config.maximum_vehicle_capacity,
+        active_vehicle_count=0,
+        available_vehicle_count=0,
+    )
 
 
 @router.patch(
@@ -148,6 +235,8 @@ def update_fleet_class(
         enum_type = VehicleType(vehicle_type)
     except ValueError as error:
         raise DomainError("Unsupported vehicle class", status_code=422) from error
+    if enum_type not in SUPPORTED_VEHICLE_TYPES:
+        raise DomainError("Unsupported vehicle class", status_code=422)
     config = db.scalar(
         select(FleetClassConfig)
         .where(FleetClassConfig.vehicle_type == enum_type)
@@ -155,12 +244,128 @@ def update_fleet_class(
     )
     if config is None:
         raise DomainError("Fleet class configuration not found", status_code=404)
+    active_vehicles = list(
+        db.scalars(
+            select(FleetVehicle)
+            .where(
+                FleetVehicle.vehicle_type == enum_type,
+                FleetVehicle.is_active.is_(True),
+            )
+            .with_for_update()
+        )
+    )
+    if len(active_vehicles) > body.maximum_fleet_count:
+        raise DomainError(
+            "Maximum fleet count cannot be lower than the active inventory",
+            status_code=409,
+        )
+    if any(
+        vehicle.min_item_capacity < body.minimum_vehicle_capacity
+        or vehicle.max_item_capacity > body.maximum_vehicle_capacity
+        for vehicle in active_vehicles
+    ):
+        raise DomainError(
+            "Update or deactivate existing vehicles before narrowing this capacity range",
+            status_code=409,
+        )
     config.maximum_fleet_count = body.maximum_fleet_count
     config.minimum_vehicle_capacity = body.minimum_vehicle_capacity
     config.maximum_vehicle_capacity = body.maximum_vehicle_capacity
     db.commit()
     db.refresh(config)
-    return FleetClassConfigRead.model_validate(config)
+    return FleetClassConfigRead(
+        id=config.id,
+        created_at=config.created_at,
+        updated_at=config.updated_at,
+        vehicle_type=config.vehicle_type,
+        maximum_fleet_count=config.maximum_fleet_count,
+        minimum_vehicle_capacity=config.minimum_vehicle_capacity,
+        maximum_vehicle_capacity=config.maximum_vehicle_capacity,
+        active_vehicle_count=len(active_vehicles),
+        available_vehicle_count=sum(
+            vehicle.is_available and vehicle.is_operational
+            for vehicle in active_vehicles
+        ),
+    )
+
+
+@router.post(
+    "/fleet/vehicles",
+    response_model=FleetVehicleRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_fleet_vehicle(
+    body: FleetVehicleCreate,
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> FleetVehicleRead:
+    if body.vehicle_type not in SUPPORTED_VEHICLE_TYPES:
+        raise DomainError("Unsupported vehicle class", status_code=422)
+    config = db.scalar(
+        select(FleetClassConfig)
+        .where(FleetClassConfig.vehicle_type == body.vehicle_type)
+        .with_for_update()
+    )
+    if config is None:
+        raise DomainError("Fleet class configuration not found", status_code=409)
+    if (
+        body.min_item_capacity < config.minimum_vehicle_capacity
+        or body.max_item_capacity > config.maximum_vehicle_capacity
+    ):
+        raise DomainError(
+            "Vehicle capacity must be within its configured class range",
+            status_code=422,
+        )
+    if db.get(Campus, body.campus_id) is None:
+        raise DomainError("Campus not found", status_code=404)
+    active_count = db.scalar(
+        select(func.count(FleetVehicle.id)).where(
+            FleetVehicle.vehicle_type == body.vehicle_type,
+            FleetVehicle.is_active.is_(True),
+        )
+    )
+    if int(active_count or 0) >= config.maximum_fleet_count:
+        raise DomainError("Maximum fleet count for this class has been reached", status_code=409)
+    vehicle = FleetVehicle(
+        code=body.code,
+        name=body.name,
+        vehicle_type=body.vehicle_type,
+        campus_id=body.campus_id,
+        min_item_capacity=body.min_item_capacity,
+        max_item_capacity=body.max_item_capacity,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+    )
+    db.add(vehicle)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise DomainError("Fleet vehicle code is already in use", status_code=409) from error
+    db.refresh(vehicle)
+    return FleetVehicleRead.model_validate(vehicle)
+
+
+@router.get("/fleet/menu-items", response_model=list[FleetMenuItemRead])
+def fleet_menu_items(
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> list[FleetMenuItemRead]:
+    rows = db.execute(
+        select(MenuItem, Restaurant.name)
+        .join(Restaurant, Restaurant.id == MenuItem.restaurant_id)
+        .order_by(Restaurant.name, MenuItem.name, MenuItem.id)
+    ).all()
+    return [
+        FleetMenuItemRead(
+            id=item.id,
+            name=item.name,
+            restaurant_name=restaurant_name,
+            load_units=item.load_units,
+        )
+        for item, restaurant_name in rows
+    ]
 
 
 @router.patch(
@@ -194,23 +399,51 @@ def update_fleet_vehicle(
     _: User = Depends(operations_user),
     db: Session = Depends(get_db),
 ) -> FleetVehicleRead:
+    vehicle_hint = db.get(FleetVehicle, vehicle_id)
+    if vehicle_hint is None:
+        raise DomainError("Fleet vehicle not found", status_code=404)
+    config = db.scalar(
+        select(FleetClassConfig)
+        .where(FleetClassConfig.vehicle_type == vehicle_hint.vehicle_type)
+        .with_for_update()
+    )
+    if config is None:
+        raise DomainError("Fleet class configuration not found", status_code=409)
     vehicle = db.scalar(
-        select(FleetVehicle).where(FleetVehicle.id == vehicle_id).with_for_update()
+        select(FleetVehicle)
+        .where(FleetVehicle.id == vehicle_id)
+        .with_for_update()
     )
     if vehicle is None:
         raise DomainError("Fleet vehicle not found", status_code=404)
+    if not vehicle.is_available:
+        raise DomainError("An assigned vehicle cannot be reconfigured", status_code=409)
     minimum = body.min_item_capacity if body.min_item_capacity is not None else vehicle.min_item_capacity
     maximum = body.max_item_capacity if body.max_item_capacity is not None else vehicle.max_item_capacity
-    if minimum < 1 or maximum < minimum:
+    if (
+        minimum < config.minimum_vehicle_capacity
+        or maximum > config.maximum_vehicle_capacity
+        or maximum < minimum
+    ):
         raise DomainError("Invalid fleet capacity range", status_code=422)
+    if body.is_active is True and not vehicle.is_active:
+        active_count = db.scalar(
+            select(func.count(FleetVehicle.id)).where(
+                FleetVehicle.vehicle_type == vehicle.vehicle_type,
+                FleetVehicle.is_active.is_(True),
+            )
+        )
+        if int(active_count or 0) >= config.maximum_fleet_count:
+            raise DomainError(
+                "Maximum fleet count for this class has been reached",
+                status_code=409,
+            )
     vehicle.min_item_capacity = minimum
     vehicle.max_item_capacity = maximum
     if body.is_active is not None:
         vehicle.is_active = body.is_active
     if body.is_operational is not None:
         vehicle.is_operational = body.is_operational
-    if body.is_available is not None:
-        vehicle.is_available = body.is_available
     db.commit()
     db.refresh(vehicle)
     return FleetVehicleRead.model_validate(vehicle)
@@ -236,48 +469,38 @@ def fleet_partners(
     return [DeliveryPartnerRead.model_validate(partner) for partner in partners]
 
 
-@router.post(
-    "/batches/{batch_id}/allocation",
-    response_model=FleetAllocationRead,
+@router.get(
+    "/batches/{batch_id}/fleet-manifest",
+    response_model=FleetManifestRead,
+    responses={
+        404: {"model": ErrorResponse, "description": "Batch not found"},
+        409: {"model": ErrorResponse, "description": "Batch is not ready for fleet allocation"},
+        **AUTH_ERROR_RESPONSES,
+    },
 )
-async def retry_allocation(
+def fleet_manifest(
     batch_id: int,
     _: User = Depends(operations_user),
     db: Session = Depends(get_db),
-) -> FleetAllocationRead:
-    tracking = allocate_ready_batch(db, batch_id)
-    await publish_operations_event(
-        db.get(DeliveryBatch, batch_id),
-        EventType.BATCH_UPDATED,
-        {
-            "batch_id": batch_id,
-            "allocation_status": tracking.allocation_status.value,
-            "tracking_status": tracking.status.value,
-        },
-    )
-    return FleetAllocationRead(
-        batch_id=batch_id,
-        item_count=tracking.item_count,
-        allocation_status=tracking.allocation_status,
-        tracking_status=tracking.status,
-        allocation_reason=tracking.allocation_reason,
-        vehicle_id=tracking.vehicle_id,
-        partner_id=tracking.partner_id,
-        used_capacity=tracking.used_capacity,
-        remaining_capacity=tracking.remaining_capacity,
-    )
+) -> FleetManifestRead:
+    return FleetManifestRead.model_validate(get_fleet_manifest(db, batch_id))
 
 
 @router.post(
     "/batches/{batch_id}/allocation/assign",
-    response_model=FleetAllocationRead,
+    response_model=DeliveryTrackingRead,
 )
 async def assign_allocation(
     batch_id: int,
+    body: FleetAssignmentRequest,
     _: User = Depends(operations_user),
     db: Session = Depends(get_db),
-) -> FleetAllocationRead:
-    tracking = assign_proposed_fleet(db, batch_id)
+) -> DeliveryTrackingRead:
+    tracking = assign_fleet_vehicle(
+        db,
+        batch_id=batch_id,
+        vehicle_id=body.vehicle_id,
+    )
     batch = db.get(DeliveryBatch, batch_id)
     if batch is not None:
         await publish_operations_event(
@@ -295,6 +518,7 @@ async def assign_allocation(
             EventType.FLEET_ALLOCATED,
             {
                 "batch_id": batch_id,
+                "vehicle_id": tracking.vehicle_id,
                 "vehicle_type": (
                     tracking.vehicle.vehicle_type.value
                     if tracking.vehicle is not None
@@ -305,17 +529,20 @@ async def assign_allocation(
                 "route_milestone": tracking.route_milestone.value,
             },
         )
-    return FleetAllocationRead(
-        batch_id=batch_id,
-        item_count=tracking.item_count,
-        allocation_status=tracking.allocation_status,
-        tracking_status=tracking.status,
-        allocation_reason=tracking.allocation_reason,
-        vehicle_id=tracking.vehicle_id,
-        partner_id=tracking.partner_id,
-        used_capacity=tracking.used_capacity,
-        remaining_capacity=tracking.remaining_capacity,
-    )
+        await publish_operations_event(
+            batch,
+            EventType.DELIVERY_ASSIGNED,
+            {
+                "batch_id": batch_id,
+                "assignment_status": batch.assignment.status.value
+                if batch.assignment is not None
+                else AssignmentStatus.ASSIGNED.value,
+                "assigned_at": batch.assignment.assigned_at
+                if batch.assignment is not None
+                else None,
+            },
+        )
+    return _tracking_read(tracking)
 
 
 @router.get(
@@ -397,51 +624,6 @@ def batch_detail(
 ) -> OperationsBatchDetailRead:
     batch = get_operations_batch_detail(db, batch_id)
     return _batch_detail_read(batch)
-
-
-@router.post(
-    "/batches/{batch_id}/assignment",
-    response_model=DeliveryAssignmentRead,
-    status_code=status.HTTP_201_CREATED,
-    responses={
-        **AUTH_ERROR_RESPONSES,
-        404: {"model": ErrorResponse, "description": "Batch not found"},
-        409: {"model": ErrorResponse, "description": "Batch is not ready for assignment"},
-    },
-)
-async def create_assignment(
-    batch_id: int,
-    body: DeliveryAssignmentUpdate,
-    _: User = Depends(operations_user),
-    db: Session = Depends(get_db),
-) -> DeliveryAssignmentRead:
-    assignment = create_or_update_assignment(
-        db,
-        batch_id=batch_id,
-        partner_name=body.partner_name,
-        partner_phone=body.partner_phone,
-    )
-    batch = db.get(DeliveryBatch, batch_id)
-    if batch is not None:
-        await publish_operations_event(
-            batch,
-            EventType.DELIVERY_ASSIGNED,
-            {
-                "batch_id": batch.id,
-                "status": assignment.status.value,
-                "assigned_at": assignment.assigned_at,
-            },
-        )
-        await publish_operations_event(
-            batch,
-            EventType.BATCH_UPDATED,
-            {
-                "batch_id": batch.id,
-                "status": batch.status.value,
-                "changed_at": batch.updated_at,
-            },
-        )
-    return DeliveryAssignmentRead.model_validate(assignment)
 
 
 @router.patch(

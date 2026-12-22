@@ -144,6 +144,10 @@ class OrderItem(TimestampMixin, Base):
     __tablename__ = "order_items"
     __table_args__ = (
         CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint(
+            "load_units_snapshot >= 1",
+            name="load_units_snapshot_positive",
+        ),
         CheckConstraint("unit_price >= 0", name="unit_price_nonnegative"),
         CheckConstraint("line_total >= 0", name="line_total_nonnegative"),
         CheckConstraint("direct_tax_amount >= 0", name="direct_tax_amount_nonnegative"),
@@ -160,6 +164,7 @@ class OrderItem(TimestampMixin, Base):
     )
     menu_item_name: Mapped[str] = mapped_column(String(160), nullable=False)
     quantity: Mapped[int] = mapped_column(nullable=False)
+    load_units_snapshot: Mapped[int] = mapped_column(nullable=False, default=1)
     special_instructions: Mapped[str | None] = mapped_column(String(500))
     rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)

@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.enums import AssignmentStatus, BatchStatus
+from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus, PaymentStatus
 from app.models.enums import (
     DeliveryTrackingStatus,
     FleetAllocationStatus,
@@ -26,12 +26,89 @@ class BatchFleetItemRead(BaseModel):
     menu_item_id: int
     name: str
     quantity: int
+    load_units: int = 1
+    total_load: int = 0
+    fulfillable: bool = True
 
 
 class BatchFleetOrderRead(BaseModel):
     order_id: int
+    status: OrderStatus = OrderStatus.CONFIRMED
+    payment_status: PaymentStatus = PaymentStatus.PAID
     item_count: int
     items: list[BatchFleetItemRead]
+
+
+class FleetAggregateItemRead(BaseModel):
+    menu_item_id: int
+    name: str
+    quantity: int
+    load_units: int
+    total_load: int
+
+
+class FleetVehicleOptionRead(BaseModel):
+    id: int
+    code: str
+    name: str
+    vehicle_type: VehicleType
+    min_item_capacity: int
+    max_item_capacity: int
+    used_capacity: int
+    remaining_capacity: int
+
+
+class FleetManifestRead(BaseModel):
+    batch_id: int
+    status: BatchStatus
+    capacity_unit: str
+    order_count: int
+    item_count: int
+    used_capacity: int
+    aggregate_items: list[FleetAggregateItemRead]
+    orders: list[BatchFleetOrderRead]
+    available_vehicles: list[FleetVehicleOptionRead]
+    recommended_vehicle_id: int | None
+    recommendation_reason: str | None
+    route_is_schematic: bool
+    hub_latitude: Decimal
+    hub_longitude: Decimal
+    pickup_latitude: Decimal
+    pickup_longitude: Decimal
+    destination_latitude: Decimal
+    destination_longitude: Decimal
+    route_waypoints: list[dict[str, float]]
+
+
+class FleetAssignmentRequest(BaseModel):
+    vehicle_id: int = Field(gt=0)
+
+
+class FleetVehicleCreate(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1, max_length=160)
+    vehicle_type: VehicleType
+    campus_id: int = Field(gt=0)
+    min_item_capacity: int = Field(ge=1)
+    max_item_capacity: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def validate_capacity_range(self):
+        if self.max_item_capacity < self.min_item_capacity:
+            raise ValueError("max_item_capacity must be >= min_item_capacity")
+        return self
+
+
+class FleetCampusRead(BaseModel):
+    id: int
+    name: str
+
+
+class FleetMenuItemRead(BaseModel):
+    id: int
+    name: str
+    restaurant_name: str
+    load_units: int
 
 
 class OperationsBatchRead(TimestampedRead):
@@ -70,6 +147,7 @@ class OperationsBatchDetailRead(TimestampedRead):
     used_capacity: int | None = None
     remaining_capacity: int | None = None
     route_milestone: str | None = None
+    route_is_schematic: bool = True
     current_latitude: Decimal | None = None
     current_longitude: Decimal | None = None
     destination_latitude: Decimal | None = None
@@ -110,7 +188,6 @@ class FleetVehicleUpdate(BaseModel):
     max_item_capacity: int | None = None
     is_active: bool | None = None
     is_operational: bool | None = None
-    is_available: bool | None = None
 
 
 class FleetClassConfigRead(TimestampedRead):
@@ -118,6 +195,8 @@ class FleetClassConfigRead(TimestampedRead):
     maximum_fleet_count: int
     minimum_vehicle_capacity: int
     maximum_vehicle_capacity: int
+    active_vehicle_count: int
+    available_vehicle_count: int
 
 
 class FleetClassConfigUpdate(BaseModel):
@@ -130,6 +209,10 @@ class FleetClassConfigUpdate(BaseModel):
         if self.maximum_vehicle_capacity < self.minimum_vehicle_capacity:
             raise ValueError("maximum_vehicle_capacity must be >= minimum_vehicle_capacity")
         return self
+
+
+class FleetClassConfigCreate(FleetClassConfigUpdate):
+    vehicle_type: VehicleType
 
 
 class MenuItemLoadUpdate(BaseModel):
@@ -171,4 +254,5 @@ class DeliveryTrackingRead(TimestampedRead):
     used_capacity: int
     remaining_capacity: int
     route_milestone: str
+    route_is_schematic: bool
     last_location_update_at: datetime | None

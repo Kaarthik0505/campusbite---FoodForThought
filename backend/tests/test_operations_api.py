@@ -12,8 +12,8 @@ from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
 from app.models.delivery import DeliveryAssignment
 from app.models.delivery import (
-    DeliveryPartner,
     DeliveryTracking,
+    FleetClassConfig,
     FleetVehicle,
 )
 from app.models.enums import (
@@ -26,7 +26,6 @@ from app.models.enums import (
     Role,
     SlotStatus,
     DeliveryTrackingStatus,
-    FleetAllocationStatus,
     VehicleType,
 )
 from app.models.order import Order, OrderItem
@@ -36,11 +35,11 @@ from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
 from app.models.user import User
 from app.services.batch_service import finalize_batch
-from app.services.operations_service import update_assignment_status
+from app.services.operations_service import dispatch_batch, update_assignment_status
 from app.services.fleet_service import (
     advance_tracking,
-    allocate_ready_batch,
-    assign_proposed_fleet,
+    assign_fleet_vehicle,
+    get_fleet_manifest,
 )
 from app.services.slot_service import create_slot as create_active_slot
 from app.websocket import manager as websocket_manager
@@ -198,6 +197,60 @@ def create_ready_batch(db, campus, restaurant, student, additional_students=None
     return batch, order
 
 
+def assign_test_vehicle(client, db, batch, ops):
+    config = db.scalar(
+        select(FleetClassConfig).where(
+            FleetClassConfig.vehicle_type == VehicleType.TWO_WHEELER
+        )
+    )
+    if config is None:
+        db.add(
+            FleetClassConfig(
+                vehicle_type=VehicleType.TWO_WHEELER,
+                maximum_fleet_count=2,
+                minimum_vehicle_capacity=1,
+                maximum_vehicle_capacity=60,
+            )
+        )
+        db.flush()
+    vehicle = FleetVehicle(
+        code=f"TEST-{uuid4().hex[:12]}",
+        name="Test two-wheeler",
+        vehicle_type=VehicleType.TWO_WHEELER,
+        campus_id=batch.campus_id,
+        min_item_capacity=1,
+        max_item_capacity=60,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+    )
+    db.add(vehicle)
+    db.commit()
+
+    response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/allocation/assign",
+        json={"vehicle_id": vehicle.id},
+        headers=auth_headers(ops),
+    )
+    assert response.status_code == 200, response.text
+    for _ in range(10):
+        tracking = advance_tracking(db, batch.id)
+    assert tracking.status == DeliveryTrackingStatus.AWAITING_PICKUP
+    return response, vehicle
+
+
+def advance_test_vehicle_to_campus(client, db, batch, ops):
+    response = client.patch(
+        f"/api/v1/operations/batches/{batch.id}/assignment/status",
+        json={"status": "IN_TRANSIT"},
+        headers=auth_headers(ops),
+    )
+    assert response.status_code == 200, response.text
+    for _ in range(10):
+        tracking = advance_tracking(db, batch.id)
+    assert tracking.status == DeliveryTrackingStatus.ARRIVED
+
+
 def test_operations_overview_requires_ops_role(client, db: Session) -> None:
     campus, restaurant, student, ops, restaurant_user = create_environment(db)
     response = client.get(
@@ -261,32 +314,27 @@ def test_operations_batch_detail_404(client, db: Session) -> None:
 def test_assignment_requires_ready_batch(client, db: Session) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, _ = create_ready_batch(db, campus, restaurant, student)
+    _, vehicle = assign_test_vehicle(client, db, batch, ops)
     batch.status = BatchStatus.PREPARING
     db.add(batch)
     db.commit()
 
     response = client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
+        f"/api/v1/operations/batches/{batch.id}/allocation/assign",
+        json={"vehicle_id": vehicle.id},
         headers=auth_headers(ops),
     )
     assert response.status_code == 409, response.text
 
 
-def test_create_assignment_moves_batch_to_assigned(client, db: Session) -> None:
+def test_explicit_vehicle_assignment_moves_batch_to_assigned(client, db: Session) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, _ = create_ready_batch(db, campus, restaurant, student)
 
-    response = client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
-    assert response.status_code == 201, response.text
+    response, vehicle = assign_test_vehicle(client, db, batch, ops)
     body = response.json()
-    assert body["partner_name"] == "Sim Partner"
-    assert body["partner_phone"] == "555-0100"
-    assert body["status"] == "ASSIGNED"
+    assert body["vehicle_id"] == vehicle.id
+    assert body["status"] == "PARTNER_ASSIGNED"
 
     db.expire_all()
     assert db.get(DeliveryBatch, batch.id).status == BatchStatus.ASSIGNED
@@ -307,11 +355,7 @@ def test_dispatch_and_arrival_flow(client, db: Session) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, order = create_ready_batch(db, campus, restaurant, student)
 
-    client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
+    assign_test_vehicle(client, db, batch, ops)
 
     response = client.post(
         f"/api/v1/operations/batches/{batch.id}/dispatch",
@@ -324,6 +368,7 @@ def test_dispatch_and_arrival_flow(client, db: Session) -> None:
     db.expire_all()
     assert db.get(Order, order.id).status == OrderStatus.DISPATCHED
 
+    advance_test_vehicle_to_campus(client, db, batch, ops)
     response = client.post(
         f"/api/v1/operations/batches/{batch.id}/arrival",
         headers=auth_headers(ops),
@@ -336,19 +381,43 @@ def test_dispatch_and_arrival_flow(client, db: Session) -> None:
     assert db.get(Order, order.id).status == OrderStatus.ARRIVED
 
 
+def test_arrival_is_rejected_until_simulated_route_reaches_campus(client, db: Session) -> None:
+    campus, restaurant, student, ops, _ = create_environment(db)
+    batch, order = create_ready_batch(db, campus, restaurant, student)
+    assign_test_vehicle(client, db, batch, ops)
+    assert client.post(
+        f"/api/v1/operations/batches/{batch.id}/dispatch",
+        headers=auth_headers(ops),
+    ).status_code == 200
+
+    response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/arrival",
+        headers=auth_headers(ops),
+    )
+    assert response.status_code == 409
+    assert db.get(DeliveryBatch, batch.id).status == BatchStatus.DISPATCHED
+    assert db.scalar(
+        select(PickupRecord).where(PickupRecord.order_id == order.id)
+    ) is None
+
+    advance_test_vehicle_to_campus(client, db, batch, ops)
+    response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/arrival",
+        headers=auth_headers(ops),
+    )
+    assert response.status_code == 200, response.text
+
+
 def test_arrival_creates_pickup_credential(client, db: Session) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, order = create_ready_batch(db, campus, restaurant, student)
 
-    client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
+    assign_test_vehicle(client, db, batch, ops)
     client.post(
         f"/api/v1/operations/batches/{batch.id}/dispatch",
         headers=auth_headers(ops),
     )
+    advance_test_vehicle_to_campus(client, db, batch, ops)
     arrival_response = client.post(
         f"/api/v1/operations/batches/{batch.id}/arrival",
         headers=auth_headers(ops),
@@ -377,15 +446,12 @@ def test_verify_pickup_after_arrival(client, db: Session, monkeypatch) -> None:
 
     monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
 
-    client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
+    assign_test_vehicle(client, db, batch, ops)
     client.post(
         f"/api/v1/operations/batches/{batch.id}/dispatch",
         headers=auth_headers(ops),
     )
+    advance_test_vehicle_to_campus(client, db, batch, ops)
     arrival_response = client.post(
         f"/api/v1/operations/batches/{batch.id}/arrival",
         headers=auth_headers(ops),
@@ -494,17 +560,14 @@ def test_student_restaurant_operations_pickup_workflow(
     assert ready.status_code == 200, ready.text
     assert ready.json()["status"] == "READY"
 
-    assignment = client.post(
-        f"/api/v1/operations/batches/{batch_id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
-    assert assignment.status_code == 201, assignment.text
+    assignment, _ = assign_test_vehicle(client, db, batch, ops)
+    assert assignment.status_code == 200
     dispatch = client.post(
         f"/api/v1/operations/batches/{batch_id}/dispatch",
         headers=auth_headers(ops),
     )
     assert dispatch.status_code == 200, dispatch.text
+    advance_test_vehicle_to_campus(client, db, batch, ops)
     arrival = client.post(
         f"/api/v1/operations/batches/{batch_id}/arrival",
         headers=auth_headers(ops),
@@ -531,15 +594,12 @@ def test_verify_pickup_wrong_credential(client, db: Session) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, order = create_ready_batch(db, campus, restaurant, student)
 
-    client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
+    assign_test_vehicle(client, db, batch, ops)
     client.post(
         f"/api/v1/operations/batches/{batch.id}/dispatch",
         headers=auth_headers(ops),
     )
+    advance_test_vehicle_to_campus(client, db, batch, ops)
     client.post(
         f"/api/v1/operations/batches/{batch.id}/arrival",
         headers=auth_headers(ops),
@@ -584,11 +644,7 @@ def test_assignment_status_transition(client, db: Session) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, _ = create_ready_batch(db, campus, restaurant, student)
 
-    client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
+    assign_test_vehicle(client, db, batch, ops)
 
     dispatch_response = client.post(
         f"/api/v1/operations/batches/{batch.id}/dispatch",
@@ -616,11 +672,7 @@ def test_invalid_assignment_status_transition(client, db: Session) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, _ = create_ready_batch(db, campus, restaurant, student)
 
-    client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
+    assign_test_vehicle(client, db, batch, ops)
 
     response = client.patch(
         f"/api/v1/operations/batches/{batch.id}/assignment/status",
@@ -639,12 +691,7 @@ def test_assignment_service_rejects_dedicated_lifecycle_transitions(
 ) -> None:
     campus, restaurant, student, ops, _ = create_environment(db)
     batch, order = create_ready_batch(db, campus, restaurant, student)
-    response = client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
-    assert response.status_code == 201, response.text
+    assign_test_vehicle(client, db, batch, ops)
 
     with pytest.raises(DomainError, match="Use the dispatch and arrival actions"):
         update_assignment_status(
@@ -683,14 +730,11 @@ def test_pickup_completion_waits_for_every_batch_member(client, db: Session) -> 
     assert len(orders) == 2
 
     headers = auth_headers(ops)
-    assert client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=headers,
-    ).status_code == 201
+    assign_test_vehicle(client, db, batch, ops)
     assert client.post(
         f"/api/v1/operations/batches/{batch.id}/dispatch", headers=headers
     ).status_code == 200
+    advance_test_vehicle_to_campus(client, db, batch, ops)
     assert client.post(
         f"/api/v1/operations/batches/{batch.id}/arrival", headers=headers
     ).status_code == 200
@@ -739,12 +783,9 @@ def test_pickup_and_batch_completion_roll_back_together(
 
     monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
 
-    client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=headers,
-    )
+    assign_test_vehicle(client, db, batch, ops)
     client.post(f"/api/v1/operations/batches/{batch.id}/dispatch", headers=headers)
+    advance_test_vehicle_to_campus(client, db, batch, ops)
     client.post(f"/api/v1/operations/batches/{batch.id}/arrival", headers=headers)
     db.expire_all()
     record = db.scalar(
@@ -800,15 +841,11 @@ def test_operations_events_published_after_commit(client, db: Session, monkeypat
 
     monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
 
-    response = client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
-
-    assert response.status_code == 201, response.text
+    response, _ = assign_test_vehicle(client, db, batch, ops)
+    assert response.status_code == 200
     event_types = [message["event_type"] for _, message in published]
     assert "delivery.assigned" in event_types
+    assert "fleet.allocated" in event_types
     rooms = {room for room_list, _ in published for room in room_list}
     assert ("batch", str(batch.id)) in rooms
     assert ("role", "OPERATIONS") in rooms
@@ -837,6 +874,9 @@ def test_operations_events_published_after_commit(client, db: Session, monkeypat
     assert committed_statuses
     assert all(status == BatchStatus.DISPATCHED for _, status in committed_statuses)
 
+    published.clear()
+    committed_statuses.clear()
+    advance_test_vehicle_to_campus(client, db, batch, ops)
     published.clear()
     committed_statuses.clear()
     response = client.post(
@@ -868,8 +908,8 @@ def test_invalid_assignment_does_not_publish_event(client, db: Session, monkeypa
     monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
 
     response = client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
+        f"/api/v1/operations/batches/{batch.id}/allocation/assign",
+        json={"vehicle_id": 1},
         headers=auth_headers(ops),
     )
 
@@ -889,17 +929,14 @@ def test_arrival_notifies_only_order_owner_without_pickup_credentials(
 
     monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
 
-    assignment_response = client.post(
-        f"/api/v1/operations/batches/{batch.id}/assignment",
-        json={"partner_name": "Sim Partner", "partner_phone": "555-0100"},
-        headers=auth_headers(ops),
-    )
-    assert assignment_response.status_code == 201
+    assignment_response, _ = assign_test_vehicle(client, db, batch, ops)
+    assert assignment_response.status_code == 200
     dispatch_response = client.post(
         f"/api/v1/operations/batches/{batch.id}/dispatch",
         headers=auth_headers(ops),
     )
     assert dispatch_response.status_code == 200
+    advance_test_vehicle_to_campus(client, db, batch, ops)
     arrival_response = client.post(
         f"/api/v1/operations/batches/{batch.id}/arrival",
         headers=auth_headers(ops),
@@ -935,7 +972,72 @@ def test_unauthenticated_operations_rejected(client, db: Session) -> None:
     assert response.status_code == 401
 
 
-def test_automatic_fleet_allocation_selects_smallest_fit(db: Session) -> None:
+def test_empty_batch_manifest_cannot_be_assigned(client, db: Session) -> None:
+    campus, restaurant, student, ops, _ = create_environment(db)
+    batch, order = create_ready_batch(db, campus, restaurant, student)
+    item = db.scalar(select(OrderItem).where(OrderItem.order_id == order.id))
+    item.rejected_at = datetime.now(UTC)
+    item.rejection_reason = "Unavailable"
+    db.commit()
+
+    manifest_response = client.get(
+        f"/api/v1/operations/batches/{batch.id}/fleet-manifest",
+        headers=auth_headers(ops),
+    )
+    assert manifest_response.status_code == 200, manifest_response.text
+    assert manifest_response.json()["used_capacity"] == 0
+    assert manifest_response.json()["order_count"] == 0
+    assert manifest_response.json()["recommendation_reason"] == (
+        "No fulfillable paid items remain in this batch"
+    )
+    assignment_response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/allocation/assign",
+        json={"vehicle_id": 1},
+        headers=auth_headers(ops),
+    )
+    assert assignment_response.status_code == 409
+    assert assignment_response.json()["detail"] == (
+        "No fulfillable paid items remain in this batch"
+    )
+    assert db.get(DeliveryBatch, batch.id).status == BatchStatus.READY
+    assert db.scalar(
+        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+    ) is None
+    assert db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    ) is None
+
+
+def test_mixed_batch_manifest_uses_only_active_item_snapshots(db: Session) -> None:
+    campus, restaurant, student, _, _ = create_environment(db)
+    batch, order = create_ready_batch(db, campus, restaurant, student)
+    rejected_item = db.scalar(select(OrderItem).where(OrderItem.order_id == order.id))
+    rejected_item.rejected_at = datetime.now(UTC)
+    rejected_item.rejection_reason = "Unavailable"
+    active_menu_item = create_menu_item(db, restaurant, "Active item", "5.00")
+    db.add(
+        OrderItem(
+            order_id=order.id,
+            menu_item_id=active_menu_item.id,
+            menu_item_name=active_menu_item.name,
+            quantity=3,
+            load_units_snapshot=2,
+            unit_price=Decimal("5.00"),
+            line_total=Decimal("15.00"),
+        )
+    )
+    db.commit()
+
+    manifest = get_fleet_manifest(db, batch.id)
+    assert manifest["used_capacity"] == 6
+    assert manifest["item_count"] == 3
+    assert manifest["order_count"] == 1
+    items = manifest["orders"][0]["items"]
+    assert [item["fulfillable"] for item in items] == [False, True]
+    assert [item["total_load"] for item in items] == [0, 6]
+
+
+def test_fleet_manifest_recommends_smallest_compatible_vehicle(db: Session) -> None:
     campus, restaurant, student, _, _ = create_environment(db)
     campus.latitude = Decimal("12.971600")
     campus.longitude = Decimal("77.594600")
@@ -944,10 +1046,18 @@ def test_automatic_fleet_allocation_selects_smallest_fit(db: Session) -> None:
     db.commit()
 
     batch, _ = create_ready_batch(db, campus, restaurant, student)
-    bike = FleetVehicle(
-        code="TEST-BIKE",
-        name="Test Bike",
-        vehicle_type=VehicleType.BIKE,
+    db.add(
+        FleetClassConfig(
+            vehicle_type=VehicleType.TWO_WHEELER,
+            maximum_fleet_count=2,
+            minimum_vehicle_capacity=1,
+            maximum_vehicle_capacity=10,
+        )
+    )
+    small = FleetVehicle(
+        code="TEST-SMALL",
+        name="Test small vehicle",
+        vehicle_type=VehicleType.TWO_WHEELER,
         campus_id=campus.id,
         min_item_capacity=1,
         max_item_capacity=5,
@@ -957,12 +1067,12 @@ def test_automatic_fleet_allocation_selects_smallest_fit(db: Session) -> None:
         latitude=restaurant.latitude,
         longitude=restaurant.longitude,
     )
-    scooter = FleetVehicle(
-        code="TEST-SCOOTER",
-        name="Test Scooter",
-        vehicle_type=VehicleType.SCOOTER,
+    large = FleetVehicle(
+        code="TEST-LARGE",
+        name="Test large vehicle",
+        vehicle_type=VehicleType.TWO_WHEELER,
         campus_id=campus.id,
-        min_item_capacity=3,
+        min_item_capacity=2,
         max_item_capacity=10,
         is_active=True,
         is_operational=True,
@@ -970,128 +1080,126 @@ def test_automatic_fleet_allocation_selects_smallest_fit(db: Session) -> None:
         latitude=restaurant.latitude,
         longitude=restaurant.longitude,
     )
-    db.add_all([bike, scooter])
-    db.flush()
-    partner = DeliveryPartner(
-        name="Test Bike Partner",
-        phone="+910000001111",
-        campus_id=campus.id,
-        vehicle_id=bike.id,
-        is_active=True,
-        is_approved=True,
-        is_available=True,
-    )
-    db.add(partner)
+    db.add_all([small, large])
     db.commit()
 
-    tracking = allocate_ready_batch(db, batch.id)
-    assert tracking.allocation_status == FleetAllocationStatus.PENDING
-    assert tracking.vehicle_id == bike.id
-    assert tracking.partner_id == partner.id
-    assert tracking.item_count == 2
-    assert tracking.route_progress == 0
-    assert tracking.route_waypoints
-    assert tracking.destination_latitude == campus.latitude
-    assert tracking.destination_longitude == campus.longitude
+    manifest = get_fleet_manifest(db, batch.id)
+    assert manifest["used_capacity"] == 2
+    assert manifest["item_count"] == 2
+    assert manifest["recommended_vehicle_id"] == small.id
+    assert [vehicle["id"] for vehicle in manifest["available_vehicles"]] == [
+        small.id,
+        large.id,
+    ]
+    assert manifest["route_waypoints"]
 
     db.refresh(batch)
     assert batch.status == BatchStatus.READY
-    assignment = db.scalar(
+    assert db.scalar(
         select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
-    )
-    assert assignment is None
-
-    tracking = assign_proposed_fleet(db, batch.id)
-    assert tracking.allocation_status == FleetAllocationStatus.ALLOCATED
-    db.refresh(batch)
-    assert batch.status == BatchStatus.ASSIGNED
-    assignment = db.scalar(
-        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
-    )
-    assert assignment is not None
-    assert assignment.vehicle_id == bike.id
-    assert assignment.partner_id == partner.id
-    assert assignment.item_count == 2
+    ) is None
+    assert db.scalar(
+        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+    ) is None
 
 
-def test_automatic_fleet_allocation_is_idempotent(db: Session) -> None:
+def test_explicit_fleet_assignment_is_idempotent_and_reserves_vehicle(db: Session) -> None:
     campus, restaurant, student, _, _ = create_environment(db)
-    campus.latitude = Decimal("12.971600")
-    campus.longitude = Decimal("77.594600")
-    restaurant.latitude = Decimal("12.972000")
-    restaurant.longitude = Decimal("77.595000")
-    db.commit()
     batch, _ = create_ready_batch(db, campus, restaurant, student)
+    db.add(
+        FleetClassConfig(
+            vehicle_type=VehicleType.TWO_WHEELER,
+            maximum_fleet_count=1,
+            minimum_vehicle_capacity=1,
+            maximum_vehicle_capacity=10,
+        )
+    )
     vehicle = FleetVehicle(
-        code="TEST-BIKE-IDEMPOTENT",
-        name="Test Bike",
-        vehicle_type=VehicleType.BIKE,
+        code="TEST-TWO-WHEELER-IDEMPOTENT",
+        name="Test two-wheeler",
+        vehicle_type=VehicleType.TWO_WHEELER,
         campus_id=campus.id,
         min_item_capacity=1,
-        max_item_capacity=5,
+        max_item_capacity=10,
         is_active=True,
         is_operational=True,
         is_available=True,
     )
     db.add(vehicle)
-    db.flush()
-    partner = DeliveryPartner(
-        name="Test Partner",
-        phone="+910000001112",
-        campus_id=campus.id,
-        vehicle_id=vehicle.id,
-        is_active=True,
-        is_approved=True,
-        is_available=True,
-    )
-    db.add(partner)
     db.commit()
 
-    first = allocate_ready_batch(db, batch.id)
-    second = allocate_ready_batch(db, batch.id)
+    first = assign_fleet_vehicle(db, batch_id=batch.id, vehicle_id=vehicle.id)
+    second = assign_fleet_vehicle(db, batch_id=batch.id, vehicle_id=vehicle.id)
     assert first.id == second.id
+    assert second.vehicle_id == vehicle.id
+    assert db.get(FleetVehicle, vehicle.id).is_available is False
     assert db.scalar(
-        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
-    ).id == first.id
-    assert db.scalars(
         select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
-    ).all().__len__() == 0
-
-    assign_proposed_fleet(db, batch.id)
+    ).vehicle_id == vehicle.id
     assert db.scalars(
         select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
     ).all().__len__() == 1
 
 
-def test_automatic_fleet_allocation_failure_keeps_batch_ready(db: Session) -> None:
+def test_fleet_assignment_rejects_empty_or_unavailable_manifest(db: Session) -> None:
     campus, restaurant, student, _, _ = create_environment(db)
-    campus.latitude = Decimal("12.971600")
-    campus.longitude = Decimal("77.594600")
-    restaurant.latitude = Decimal("12.972000")
-    restaurant.longitude = Decimal("77.595000")
-    db.commit()
     batch, _ = create_ready_batch(db, campus, restaurant, student)
+    db.add(
+        FleetClassConfig(
+            vehicle_type=VehicleType.TWO_WHEELER,
+            maximum_fleet_count=1,
+            minimum_vehicle_capacity=1,
+            maximum_vehicle_capacity=10,
+        )
+    )
+    vehicle = FleetVehicle(
+        code="TEST-UNAVAILABLE",
+        name="Unavailable vehicle",
+        vehicle_type=VehicleType.TWO_WHEELER,
+        campus_id=campus.id,
+        min_item_capacity=1,
+        max_item_capacity=10,
+        is_active=True,
+        is_operational=True,
+        is_available=False,
+    )
+    db.add(vehicle)
+    db.commit()
 
-    tracking = allocate_ready_batch(db, batch.id)
-    assert tracking.allocation_status == FleetAllocationStatus.FAILED
-    assert tracking.status == DeliveryTrackingStatus.ALLOCATION_FAILED
-    assert tracking.allocation_reason
+    manifest = get_fleet_manifest(db, batch.id)
+    assert manifest["available_vehicles"] == []
+    assert manifest["recommendation_reason"] == "No compatible vehicle is currently available"
+    with pytest.raises(DomainError, match="unavailable or no longer fits"):
+        assign_fleet_vehicle(db, batch_id=batch.id, vehicle_id=vehicle.id)
     db.refresh(batch)
     assert batch.status == BatchStatus.READY
+    assert db.scalar(
+        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+    ) is None
 
 
-def test_backend_tracking_reaches_configured_destination(db: Session) -> None:
+def test_fleet_route_requires_restaurant_pickup_then_releases_at_campus(db: Session) -> None:
     campus, restaurant, student, _, _ = create_environment(db)
     campus.latitude = Decimal("12.971600")
     campus.longitude = Decimal("77.594600")
+    campus.operation_hub_latitude = Decimal("12.965000")
+    campus.operation_hub_longitude = Decimal("77.588000")
     restaurant.latitude = Decimal("12.972000")
     restaurant.longitude = Decimal("77.595000")
     db.commit()
     batch, _ = create_ready_batch(db, campus, restaurant, student)
+    db.add(
+        FleetClassConfig(
+            vehicle_type=VehicleType.TWO_WHEELER,
+            maximum_fleet_count=1,
+            minimum_vehicle_capacity=1,
+            maximum_vehicle_capacity=10,
+        )
+    )
     vehicle = FleetVehicle(
-        code="TEST-BIKE-TRACK",
-        name="Test Bike",
-        vehicle_type=VehicleType.BIKE,
+        code="TEST-ROUTE",
+        name="Route vehicle",
+        vehicle_type=VehicleType.TWO_WHEELER,
         campus_id=campus.id,
         min_item_capacity=1,
         max_item_capacity=5,
@@ -1100,30 +1208,25 @@ def test_backend_tracking_reaches_configured_destination(db: Session) -> None:
         is_available=True,
     )
     db.add(vehicle)
-    db.flush()
-    partner = DeliveryPartner(
-        name="Test Tracking Partner",
-        phone="+910000001113",
-        campus_id=campus.id,
-        vehicle_id=vehicle.id,
-        is_active=True,
-        is_approved=True,
-        is_available=True,
-    )
-    db.add(partner)
     db.commit()
 
-    tracking = allocate_ready_batch(db, batch.id)
-    tracking = assign_proposed_fleet(db, batch.id)
-    tracking.status = DeliveryTrackingStatus.IN_TRANSIT
-    db.commit()
+    tracking = assign_fleet_vehicle(db, batch_id=batch.id, vehicle_id=vehicle.id)
 
-    for _ in range(25):
+    for _ in range(10):
         tracking = advance_tracking(db, batch.id)
-        if tracking.status == DeliveryTrackingStatus.ARRIVED:
-            break
+    assert tracking.status == DeliveryTrackingStatus.AWAITING_PICKUP
+    assert tracking.route_milestone.value == "AT_RESTAURANT"
+
+    batch = db.get(DeliveryBatch, batch.id)
+    dispatch_batch(db, batch_id=batch.id)
+    update_assignment_status(
+        db, batch_id=batch.id, status=AssignmentStatus.IN_TRANSIT
+    )
+    for _ in range(10):
+        tracking = advance_tracking(db, batch.id)
 
     assert tracking.status == DeliveryTrackingStatus.ARRIVED
     assert tracking.route_progress == 100
     assert tracking.current_latitude == campus.latitude
     assert tracking.current_longitude == campus.longitude
+    assert db.get(FleetVehicle, vehicle.id).is_available is True

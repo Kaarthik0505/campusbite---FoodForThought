@@ -11,14 +11,19 @@ from app.core.exceptions import DomainError
 from app.core.security import create_access_token
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
+from app.models.delivery import DeliveryTracking, FleetVehicle
 from app.models.enums import (
     BatchStatus,
+    DeliveryTrackingStatus,
+    FleetAllocationStatus,
+    FleetRouteMilestone,
     OrderStatus,
     PaymentAttemptStatus,
     PaymentAttemptType,
     PaymentStatus,
     Role,
     SlotStatus,
+    VehicleType,
 )
 from app.models.order import Order, OrderItem
 from app.models.payment import PaymentAttempt
@@ -339,6 +344,60 @@ def test_batch_detail_aggregates_quantities(client, db: Session) -> None:
         }
     ]
     assert "password" not in response.text.lower()
+
+
+def test_batch_detail_includes_synchronized_fleet_capacity_and_route(
+    client, db: Session
+) -> None:
+    campus, restaurant, _, user, _, _, student = create_environment(db)
+    menu_item = create_menu_item(db, restaurant, "Fleet item", "10.00")
+    slot = create_slot(db, campus, restaurant, student)
+    create_order(db, slot, student, restaurant, [(menu_item, 2)])
+    batch = finalize(db, slot)
+    batch.status = BatchStatus.ASSIGNED
+    vehicle = FleetVehicle(
+        code=f"RESTAURANT-V-{uuid4().hex[:8]}",
+        name="Campus two-wheeler",
+        vehicle_type=VehicleType.TWO_WHEELER,
+        campus_id=campus.id,
+        min_item_capacity=1,
+        max_item_capacity=8,
+        is_active=True,
+        is_operational=True,
+        is_available=False,
+    )
+    db.add(vehicle)
+    db.flush()
+    db.add(
+        DeliveryTracking(
+            batch_id=batch.id,
+            vehicle_id=vehicle.id,
+            status=DeliveryTrackingStatus.PARTNER_ASSIGNED,
+            allocation_status=FleetAllocationStatus.ALLOCATED,
+            item_count=2,
+            order_count=1,
+            used_capacity=4,
+            remaining_capacity=4,
+            route_progress=25,
+            route_milestone=FleetRouteMilestone.HUB_TO_RESTAURANT,
+            route_is_schematic=True,
+        )
+    )
+    db.commit()
+
+    response = client.get(
+        f"/api/v1/restaurant/batches/{batch.id}", headers=auth_headers(user)
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["vehicle_name"] == "Campus two-wheeler"
+    assert body["vehicle_type"] == "TWO_WHEELER"
+    assert body["vehicle_capacity"] == "1-8"
+    assert body["used_capacity"] == 4
+    assert body["remaining_capacity"] == 4
+    assert body["route_progress"] == 25
+    assert body["route_milestone"] == "HUB_TO_RESTAURANT"
+    assert body["route_is_schematic"] is True
 
 
 def test_batch_detail_uses_permanent_membership_only(client, db: Session) -> None:

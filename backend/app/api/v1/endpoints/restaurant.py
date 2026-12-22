@@ -36,7 +36,6 @@ from app.services.restaurant_batch_service import (
     restaurant_overview,
 )
 from app.services.payment_service import item_refund_statuses
-from app.services.fleet_service import allocate_ready_batch
 from app.websocket.events import (
     batch_event_payload,
     publish_batch_event,
@@ -144,14 +143,24 @@ def _detail_response(db: Session, batch: DeliveryBatch) -> BatchDetailRead:
         ),
         vehicle_type=vehicle.vehicle_type.value if vehicle else None,
         vehicle_name=vehicle.name if vehicle else None,
+        vehicle_capacity=(
+            f"{vehicle.min_item_capacity}-{vehicle.max_item_capacity}"
+            if vehicle
+            else None
+        ),
         allocation_status=(
             tracking.allocation_status.value if tracking else None
         ),
         tracking_status=tracking.status.value if tracking else None,
+        item_count=tracking.item_count if tracking else None,
+        order_count=tracking.order_count if tracking else None,
+        used_capacity=tracking.used_capacity if tracking else None,
+        remaining_capacity=tracking.remaining_capacity if tracking else None,
         route_progress=tracking.route_progress if tracking else None,
         route_milestone=(
             tracking.route_milestone.value if tracking else None
         ),
+        route_is_schematic=tracking.route_is_schematic if tracking else None,
     )
 
 
@@ -262,19 +271,6 @@ async def ready(
     payload = batch_event_payload(batch)
     await publish_operations_event(batch, EventType.BATCH_READY, payload)
     await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
-    tracking = allocate_ready_batch(db, batch.id)
-    await publish_operations_event(
-        batch,
-        EventType.BATCH_UPDATED,
-        {
-            "batch_id": batch.id,
-            "status": batch.status.value,
-            "allocation_status": tracking.allocation_status.value,
-            "tracking_status": tracking.status.value,
-            "item_count": tracking.item_count,
-            "order_count": tracking.order_count,
-        },
-    )
     return _detail_after_action(db, batch.id, user)
 
 

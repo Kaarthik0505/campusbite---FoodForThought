@@ -356,6 +356,24 @@ export interface paths {
         /** Fleet Vehicles */
         get: operations["fleet_vehicles_api_v1_operations_fleet_vehicles_get"];
         put?: never;
+        /** Create Fleet Vehicle */
+        post: operations["create_fleet_vehicle_api_v1_operations_fleet_vehicles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/campuses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fleet Campuses */
+        get: operations["fleet_campuses_api_v1_operations_fleet_campuses_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -373,7 +391,8 @@ export interface paths {
         /** Fleet Classes */
         get: operations["fleet_classes_api_v1_operations_fleet_classes_get"];
         put?: never;
-        post?: never;
+        /** Create Fleet Class */
+        post: operations["create_fleet_class_api_v1_operations_fleet_classes_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -395,6 +414,23 @@ export interface paths {
         head?: never;
         /** Update Fleet Class */
         patch: operations["update_fleet_class_api_v1_operations_fleet_classes__vehicle_type__patch"];
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/menu-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fleet Menu Items */
+        get: operations["fleet_menu_items_api_v1_operations_fleet_menu_items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/operations/menu-items/{menu_item_id}/load": {
@@ -448,17 +484,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/operations/batches/{batch_id}/allocation": {
+    "/api/v1/operations/batches/{batch_id}/fleet-manifest": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Fleet Manifest */
+        get: operations["fleet_manifest_api_v1_operations_batches__batch_id__fleet_manifest_get"];
         put?: never;
-        /** Retry Allocation */
-        post: operations["retry_allocation_api_v1_operations_batches__batch_id__allocation_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -544,23 +580,6 @@ export interface paths {
         get: operations["batch_detail_api_v1_operations_batches__batch_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/operations/batches/{batch_id}/assignment": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Assignment */
-        post: operations["create_assignment_api_v1_operations_batches__batch_id__assignment_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -797,14 +816,26 @@ export interface components {
             vehicle_type?: string | null;
             /** Vehicle Name */
             vehicle_name?: string | null;
+            /** Vehicle Capacity */
+            vehicle_capacity?: string | null;
             /** Allocation Status */
             allocation_status?: string | null;
             /** Tracking Status */
             tracking_status?: string | null;
+            /** Item Count */
+            item_count?: number | null;
+            /** Order Count */
+            order_count?: number | null;
+            /** Used Capacity */
+            used_capacity?: number | null;
+            /** Remaining Capacity */
+            remaining_capacity?: number | null;
             /** Route Progress */
             route_progress?: number | null;
             /** Route Milestone */
             route_milestone?: string | null;
+            /** Route Is Schematic */
+            route_is_schematic?: boolean | null;
         };
         /** BatchFleetItemRead */
         BatchFleetItemRead: {
@@ -814,11 +845,30 @@ export interface components {
             name: string;
             /** Quantity */
             quantity: number;
+            /**
+             * Load Units
+             * @default 1
+             */
+            load_units: number;
+            /**
+             * Total Load
+             * @default 0
+             */
+            total_load: number;
+            /**
+             * Fulfillable
+             * @default true
+             */
+            fulfillable: boolean;
         };
         /** BatchFleetOrderRead */
         BatchFleetOrderRead: {
             /** Order Id */
             order_id: number;
+            /** @default CONFIRMED */
+            status: components["schemas"]["OrderStatus"];
+            /** @default PAID */
+            payment_status: components["schemas"]["PaymentStatus"];
             /** Item Count */
             item_count: number;
             /** Items */
@@ -979,13 +1029,6 @@ export interface components {
             /** Arrived At */
             arrived_at: string | null;
         };
-        /** DeliveryAssignmentUpdate */
-        DeliveryAssignmentUpdate: {
-            /** Partner Name */
-            partner_name: string;
-            /** Partner Phone */
-            partner_phone: string;
-        };
         /** DeliveryPartnerRead */
         DeliveryPartnerRead: {
             /** Id */
@@ -1075,6 +1118,8 @@ export interface components {
             remaining_capacity: number;
             /** Route Milestone */
             route_milestone: string;
+            /** Route Is Schematic */
+            route_is_schematic: boolean;
             /** Last Location Update At */
             last_location_update_at: string | null;
         };
@@ -1088,36 +1133,46 @@ export interface components {
             /** Detail */
             detail: string;
         };
-        /** FleetAllocationRead */
-        FleetAllocationRead: {
-            /** Batch Id */
-            batch_id: number;
-            /** Item Count */
-            item_count: number;
-            allocation_status: components["schemas"]["FleetAllocationStatus"];
-            tracking_status: components["schemas"]["DeliveryTrackingStatus"];
-            /** Allocation Reason */
-            allocation_reason: string | null;
-            /** Vehicle Id */
-            vehicle_id: number | null;
-            /** Partner Id */
-            partner_id: number | null;
-            /**
-             * Used Capacity
-             * @default 0
-             */
-            used_capacity: number;
-            /**
-             * Remaining Capacity
-             * @default 0
-             */
-            remaining_capacity: number;
+        /** FleetAggregateItemRead */
+        FleetAggregateItemRead: {
+            /** Menu Item Id */
+            menu_item_id: number;
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: number;
+            /** Load Units */
+            load_units: number;
+            /** Total Load */
+            total_load: number;
         };
         /**
          * FleetAllocationStatus
          * @enum {string}
          */
         FleetAllocationStatus: "PENDING" | "ALLOCATED" | "FAILED";
+        /** FleetAssignmentRequest */
+        FleetAssignmentRequest: {
+            /** Vehicle Id */
+            vehicle_id: number;
+        };
+        /** FleetCampusRead */
+        FleetCampusRead: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
+        /** FleetClassConfigCreate */
+        FleetClassConfigCreate: {
+            /** Maximum Fleet Count */
+            maximum_fleet_count: number;
+            /** Minimum Vehicle Capacity */
+            minimum_vehicle_capacity: number;
+            /** Maximum Vehicle Capacity */
+            maximum_vehicle_capacity: number;
+            vehicle_type: components["schemas"]["VehicleType"];
+        };
         /** FleetClassConfigRead */
         FleetClassConfigRead: {
             /** Id */
@@ -1139,6 +1194,10 @@ export interface components {
             minimum_vehicle_capacity: number;
             /** Maximum Vehicle Capacity */
             maximum_vehicle_capacity: number;
+            /** Active Vehicle Count */
+            active_vehicle_count: number;
+            /** Available Vehicle Count */
+            available_vehicle_count: number;
         };
         /** FleetClassConfigUpdate */
         FleetClassConfigUpdate: {
@@ -1148,6 +1207,91 @@ export interface components {
             minimum_vehicle_capacity: number;
             /** Maximum Vehicle Capacity */
             maximum_vehicle_capacity: number;
+        };
+        /** FleetManifestRead */
+        FleetManifestRead: {
+            /** Batch Id */
+            batch_id: number;
+            status: components["schemas"]["BatchStatus"];
+            /** Capacity Unit */
+            capacity_unit: string;
+            /** Order Count */
+            order_count: number;
+            /** Item Count */
+            item_count: number;
+            /** Used Capacity */
+            used_capacity: number;
+            /** Aggregate Items */
+            aggregate_items: components["schemas"]["FleetAggregateItemRead"][];
+            /** Orders */
+            orders: components["schemas"]["BatchFleetOrderRead"][];
+            /** Available Vehicles */
+            available_vehicles: components["schemas"]["FleetVehicleOptionRead"][];
+            /** Recommended Vehicle Id */
+            recommended_vehicle_id: number | null;
+            /** Recommendation Reason */
+            recommendation_reason: string | null;
+            /** Route Is Schematic */
+            route_is_schematic: boolean;
+            /** Hub Latitude */
+            hub_latitude: string;
+            /** Hub Longitude */
+            hub_longitude: string;
+            /** Pickup Latitude */
+            pickup_latitude: string;
+            /** Pickup Longitude */
+            pickup_longitude: string;
+            /** Destination Latitude */
+            destination_latitude: string;
+            /** Destination Longitude */
+            destination_longitude: string;
+            /** Route Waypoints */
+            route_waypoints: {
+                [key: string]: number;
+            }[];
+        };
+        /** FleetMenuItemRead */
+        FleetMenuItemRead: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Restaurant Name */
+            restaurant_name: string;
+            /** Load Units */
+            load_units: number;
+        };
+        /** FleetVehicleCreate */
+        FleetVehicleCreate: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            vehicle_type: components["schemas"]["VehicleType"];
+            /** Campus Id */
+            campus_id: number;
+            /** Min Item Capacity */
+            min_item_capacity: number;
+            /** Max Item Capacity */
+            max_item_capacity: number;
+        };
+        /** FleetVehicleOptionRead */
+        FleetVehicleOptionRead: {
+            /** Id */
+            id: number;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            vehicle_type: components["schemas"]["VehicleType"];
+            /** Min Item Capacity */
+            min_item_capacity: number;
+            /** Max Item Capacity */
+            max_item_capacity: number;
+            /** Used Capacity */
+            used_capacity: number;
+            /** Remaining Capacity */
+            remaining_capacity: number;
         };
         /** FleetVehicleRead */
         FleetVehicleRead: {
@@ -1195,8 +1339,6 @@ export interface components {
             is_active?: boolean | null;
             /** Is Operational */
             is_operational?: boolean | null;
-            /** Is Available */
-            is_available?: boolean | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1289,6 +1431,11 @@ export interface components {
             remaining_capacity?: number | null;
             /** Route Milestone */
             route_milestone?: string | null;
+            /**
+             * Route Is Schematic
+             * @default true
+             */
+            route_is_schematic: boolean;
             /** Current Latitude */
             current_latitude?: string | null;
             /** Current Longitude */
@@ -1478,6 +1625,8 @@ export interface components {
             route_milestone?: string | null;
             /** Route Progress */
             route_progress?: number | null;
+            /** Route Is Schematic */
+            route_is_schematic?: boolean | null;
         };
         /**
          * OrderStatus
@@ -2951,6 +3100,59 @@ export interface operations {
             };
         };
     };
+    create_fleet_vehicle_api_v1_operations_fleet_vehicles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FleetVehicleCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetVehicleRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fleet_campuses_api_v1_operations_fleet_campuses_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetCampusRead"][];
+                };
+            };
+        };
+    };
     fleet_classes_api_v1_operations_fleet_classes_get: {
         parameters: {
             query?: never;
@@ -2967,6 +3169,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FleetClassConfigRead"][];
+                };
+            };
+        };
+    };
+    create_fleet_class_api_v1_operations_fleet_classes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FleetClassConfigCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetClassConfigRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3002,6 +3237,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fleet_menu_items_api_v1_operations_fleet_menu_items_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetMenuItemRead"][];
                 };
             };
         };
@@ -3107,7 +3362,7 @@ export interface operations {
             };
         };
     };
-    retry_allocation_api_v1_operations_batches__batch_id__allocation_post: {
+    fleet_manifest_api_v1_operations_batches__batch_id__fleet_manifest_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -3124,7 +3379,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FleetAllocationRead"];
+                    "application/json": components["schemas"]["FleetManifestRead"];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operations role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Batch is not ready for fleet allocation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3147,7 +3438,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FleetAssignmentRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -3155,7 +3450,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FleetAllocationRead"];
+                    "application/json": components["schemas"]["DeliveryTrackingRead"];
                 };
             };
             /** @description Validation Error */
@@ -3322,77 +3617,6 @@ export interface operations {
             };
             /** @description Batch not found */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_assignment_api_v1_operations_batches__batch_id__assignment_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                batch_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DeliveryAssignmentUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DeliveryAssignmentRead"];
-                };
-            };
-            /** @description Missing, invalid, or expired bearer token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operations role is required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Batch not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Batch is not ready for assignment */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -99,6 +99,7 @@ def create_order(
                     menu_item_id=menu_item.id,
                     menu_item_name=menu_item.name,
                     quantity=quantity,
+                    load_units_snapshot=menu_item.load_units,
                     special_instructions=selection.special_instructions,
                     unit_price=menu_item.price,
                     line_total=line_total,

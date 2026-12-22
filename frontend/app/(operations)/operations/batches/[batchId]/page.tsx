@@ -13,7 +13,7 @@ import {
   operationsQueryKeys,
 } from '@/services/api/operations'
 import { WorkspaceShell } from '@/components/common/WorkspaceShell'
-import type { Role, OperationsBatchDetail } from '@/types/api'
+import type { Role, OperationsBatchDetail, FleetManifestRead } from '@/types/api'
 
 export default function OperationsBatchDetailPage() {
   const params = useParams<{ batchId: string }>()
@@ -31,33 +31,43 @@ export default function OperationsBatchDetailPage() {
   const trackingQuery = useQuery({
     queryKey: ['operations', 'tracking', batchId],
     queryFn: () => operationsApi.tracking(accessToken as string, batchId),
-    enabled: Boolean(accessToken) && Number.isSafeInteger(batchId) && batchId > 0,
+    enabled:
+      Boolean(accessToken) &&
+      Number.isSafeInteger(batchId) &&
+      batchId > 0 &&
+      Boolean(batchQuery.data && batchQuery.data.status !== 'READY'),
     retry: false,
     refetchInterval: (query) =>
-      query.state.data?.status === 'IN_TRANSIT' ? 5_000 : false,
+      query.state.data?.status === 'PARTNER_ASSIGNED' ||
+      query.state.data?.status === 'IN_TRANSIT'
+        ? 5_000
+        : false,
   })
 
-  const allocationMutation = useMutation({
-    mutationFn: () => operationsApi.allocateBatch(accessToken as string, batchId),
-    onSuccess: () => {
-      void batchQuery.refetch()
-      void trackingQuery.refetch()
-    },
+  const manifestQuery = useQuery({
+    queryKey: ['operations', 'fleet-manifest', batchId],
+    queryFn: () => operationsApi.fleetManifest(accessToken as string, batchId),
+    enabled: Boolean(accessToken) && batchQuery.data?.status === 'READY',
+    retry: false,
   })
 
   const assignAllocationMutation = useMutation({
-    mutationFn: () => operationsApi.assignAllocation(accessToken as string, batchId),
+    mutationFn: (vehicleId: number) =>
+      operationsApi.assignAllocation(accessToken as string, batchId, vehicleId),
     onSuccess: () => {
       void batchQuery.refetch()
       void trackingQuery.refetch()
+      void manifestQuery.refetch()
       void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batches('ALL', 1) })
       void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.overview })
     },
   })
+  const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(null)
 
   const dispatchMutation = useMutation({
     mutationFn: () => operationsApi.dispatch(accessToken as string, batchId),
     onSuccess: () => {
+      void trackingQuery.refetch()
       void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batch(batchId) })
       void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batches('ALL', 1) })
     },
@@ -66,6 +76,7 @@ export default function OperationsBatchDetailPage() {
   const arrivalMutation = useMutation({
     mutationFn: () => operationsApi.arrival(accessToken as string, batchId),
     onSuccess: () => {
+      void trackingQuery.refetch()
       void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batch(batchId) })
       void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batches('ALL', 1) })
     },
@@ -77,6 +88,7 @@ export default function OperationsBatchDetailPage() {
         status: 'IN_TRANSIT',
       }),
     onSuccess: () => {
+      void trackingQuery.refetch()
       void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batch(batchId) })
       void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batches('ALL', 1) })
     },
@@ -123,11 +135,23 @@ export default function OperationsBatchDetailPage() {
   const batch: OperationsBatchDetail = batchQuery.data
   const hasAssignment = batch.assignment_id != null
   const canDispatch =
-    batch.status === 'ASSIGNED' && hasAssignment && batch.assignment_status === 'ASSIGNED'
-  const canArrive = batch.status === 'DISPATCHED'
+    batch.status === 'ASSIGNED' &&
+    hasAssignment &&
+    batch.assignment_status === 'ASSIGNED' &&
+    trackingQuery.data?.status === 'AWAITING_PICKUP'
+  const canArrive =
+    batch.status === 'DISPATCHED' && trackingQuery.data?.status === 'ARRIVED'
   const canMarkInTransit = batch.status === 'DISPATCHED' &&
-    batch.assignment_status === 'PICKED_UP'
+    batch.assignment_status === 'PICKED_UP' &&
+    trackingQuery.data?.status === 'AWAITING_PICKUP'
   const tracking = trackingQuery.data
+  const manifest = manifestQuery.data as FleetManifestRead | undefined
+  const manifestVehicleIds = new Set((manifest?.available_vehicles ?? []).map((vehicle) => vehicle.id))
+  const activeVehicleId =
+    selectedVehicleId !== null && manifestVehicleIds.has(selectedVehicleId)
+      ? selectedVehicleId
+      : manifest?.recommended_vehicle_id ?? null
+  const displayOrders = manifest?.orders ?? batch.order_items ?? []
   const routeWaypoints = tracking?.route_waypoints ?? []
   const routeLatitudes = routeWaypoints.map((point) => point.latitude)
   const routeLongitudes = routeWaypoints.map((point) => point.longitude)
@@ -175,37 +199,87 @@ export default function OperationsBatchDetailPage() {
           <h2 className="text-lg font-semibold">Delivery assignment</h2>
           {hasAssignment ? (
             <div className="space-y-2">
-              <p className="text-sm">
-                Partner: {batch.partner_name} &bull; {batch.partner_phone}
+              <p className="text-sm font-semibold">
+                Vehicle: {batch.vehicle_name ?? `Vehicle #${batch.vehicle_id}`}
+                {batch.vehicle_type ? ` · ${batch.vehicle_type.replaceAll('_', ' ')}` : ''}
               </p>
               <p className="text-sm text-muted">
                 Status: {batch.assignment_status}
               </p>
             </div>
-          ) : batch.partner_name && batch.vehicle_name &&
-            batch.allocation_status === 'PENDING' ? (
+          ) : batch.status === 'READY' ? (
             <div className="mt-3 max-w-md rounded-xl border border-border bg-card p-4">
-              <p className="text-sm font-semibold">
-                Suggested partner: {batch.partner_name}
-              </p>
-              <p className="mt-1 text-sm text-muted">{batch.partner_phone}</p>
-              <p className="mt-2 text-sm text-muted">
-                Suggested vehicle: {batch.vehicle_name} ({batch.vehicle_type})
-              </p>
-              <button
-                type="button"
-                className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-                disabled={assignAllocationMutation.isPending}
-                onClick={() => assignAllocationMutation.mutate()}
-              >
-                {assignAllocationMutation.isPending ? 'Assigning…' : 'Assign partner'}
-              </button>
+              {manifestQuery.isLoading ? (
+                <p className="text-sm text-muted">Calculating the read-only batch recommendation…</p>
+              ) : manifestQuery.isError ? (
+                <p className="text-sm text-destructive" role="alert">
+                  Unable to load the batch manifest. Refresh to try again.
+                </p>
+              ) : manifest ? (
+                <>
+                  {manifest.recommendation_reason ? (
+                    <p className="text-sm text-muted" role="status">
+                      {manifest.recommendation_reason}
+                    </p>
+                  ) : (
+                    <fieldset className="space-y-2">
+                      <legend className="text-sm font-semibold">
+                        Select an available fitting vehicle
+                      </legend>
+                      {manifest.available_vehicles.map((vehicle) => (
+                        <label
+                          className="flex items-start gap-2 rounded-lg border border-border p-2 text-sm"
+                          key={vehicle.id}
+                        >
+                          <input
+                            checked={activeVehicleId === vehicle.id}
+                            name="fleet-vehicle"
+                            onChange={() => setSelectedVehicleId(vehicle.id)}
+                            type="radio"
+                          />
+                          <span>
+                            <span className="font-semibold">
+                              {vehicle.name} · {vehicle.vehicle_type.replaceAll('_', ' ')}
+                              {vehicle.id === manifest.recommended_vehicle_id ? ' · recommended' : ''}
+                            </span>
+                            <span className="block text-xs text-muted">
+                              Used {vehicle.used_capacity}/{vehicle.max_item_capacity} load units ·{' '}
+                              {vehicle.remaining_capacity} remaining
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                      <button
+                        type="button"
+                        className="mt-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                        disabled={assignAllocationMutation.isPending || activeVehicleId === null}
+                        onClick={() => {
+                          if (activeVehicleId !== null) {
+                            assignAllocationMutation.mutate(activeVehicleId)
+                          }
+                        }}
+                      >
+                        {assignAllocationMutation.isPending ? 'Assigning…' : 'Assign vehicle'}
+                      </button>
+                    </fieldset>
+                  )}
+                  {manifestQuery.isError ? null : (
+                    <button
+                      className="mt-2 rounded-lg border border-border px-3 py-1 text-xs"
+                      onClick={() => void manifestQuery.refetch()}
+                      type="button"
+                    >
+                      Refresh availability
+                    </button>
+                  )}
+                </>
+              ) : null}
               {assignAllocationMutation.error ? (
                 <p className="mt-3 text-sm text-destructive" role="alert">
                   {assignAllocationMutation.error instanceof ApiError &&
                   typeof assignAllocationMutation.error.detail === 'string'
                     ? assignAllocationMutation.error.detail
-                    : 'The partner or vehicle is no longer available.'}
+                    : 'The selected vehicle is no longer available. Refresh the recommendation.'}
                 </p>
               ) : null}
             </div>
@@ -228,7 +302,7 @@ export default function OperationsBatchDetailPage() {
               </div>
               <div>
                 <dt className="text-muted">Vehicle capacity</dt>
-                <dd className="font-semibold">{batch.vehicle_capacity} items</dd>
+                <dd className="font-semibold">{batch.vehicle_capacity} load units</dd>
               </div>
               <div>
                 <dt className="text-muted">Assigned items</dt>
@@ -249,33 +323,23 @@ export default function OperationsBatchDetailPage() {
             </dl>
           ) : (
             <p className="mt-3 text-sm text-muted">
-              No automatically allocated vehicle is associated with this batch.
+              No fleet vehicle is assigned to this batch.
             </p>
           )}
-
-          {(batch.tracking_status === 'ALLOCATION_FAILED' ||
-            batch.allocation_status === 'FAILED') ? (
-            <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-              <p className="text-sm font-semibold text-destructive">Allocation failed</p>
-              <p className="mt-1 text-sm text-muted">
-                {batch.allocation_reason ?? 'Fleet allocation could not be completed.'}
-              </p>
-              <button
-                type="button"
-                className="mt-3 rounded-lg border border-border bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
-                disabled={allocationMutation.isPending}
-                onClick={() => allocationMutation.mutate()}
-              >
-                {allocationMutation.isPending ? 'Retrying…' : 'Retry allocation'}
-              </button>
-            </div>
+          {trackingQuery.isError ? (
+            <p className="mt-3 text-sm text-destructive" role="alert">
+              Fleet tracking could not be loaded or refreshed.
+            </p>
+          ) : null}
+          {trackingQuery.isLoading && batch.status !== 'READY' ? (
+            <p className="mt-3 text-sm text-muted">Loading committed fleet tracking…</p>
           ) : null}
 
-          {batch.order_items && batch.order_items.length > 0 ? (
+          {displayOrders.length > 0 ? (
             <div className="mt-4">
               <h3 className="text-sm font-semibold">Orders and food items</h3>
               <div className="mt-2 space-y-2">
-                {batch.order_items.map((order) => (
+              {displayOrders.map((order) => (
                   <div
                     className="rounded-lg border border-border bg-card p-3"
                     key={order.order_id}
@@ -287,6 +351,7 @@ export default function OperationsBatchDetailPage() {
                       {order.items.map((item) => (
                         <li key={`${order.order_id}-${item.menu_item_id}`}>
                           {item.quantity} × {item.name}
+                          {'fulfillable' in item && !item.fulfillable ? ' · not carried' : ''}
                         </li>
                       ))}
                     </ul>
@@ -296,12 +361,30 @@ export default function OperationsBatchDetailPage() {
             </div>
           ) : null}
 
+          {manifest?.aggregate_items.length ? (
+            <div className="mt-4 rounded-lg border border-border bg-card p-3">
+              <h3 className="text-sm font-semibold">Aggregated fulfillable quantities</h3>
+              <ul className="mt-2 space-y-1 text-xs text-muted">
+                {manifest.aggregate_items.map((item) => (
+                  <li key={item.menu_item_id}>
+                    {item.quantity} × {item.name} · {item.total_load} load units
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           {tracking ? (
             <div className="mt-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="font-semibold">Status: {tracking.status}</span>
+                <span className="font-semibold">
+                  Route stage: {tracking.route_milestone.replaceAll('_', ' ')}
+                </span>
                 <span>Progress: {tracking.route_progress}%</span>
               </div>
+              <p className="text-xs text-muted">
+                Fleet status: {tracking.status.replaceAll('_', ' ')}
+              </p>
               <div className="h-2 overflow-hidden rounded-full bg-muted/30">
                 <div
                   className="h-full bg-primary transition-[width]"
@@ -309,8 +392,13 @@ export default function OperationsBatchDetailPage() {
                 />
               </div>
               {routePoints ? (
+                <>
+                <p className="text-xs font-semibold text-muted">
+                  Simulated route only · no live GPS or road routing
+                  {tracking.route_is_schematic ? ' · schematic locations' : ''}
+                </p>
                 <svg
-                  aria-label="Backend-generated vehicle route"
+                  aria-label="Simulated vehicle route"
                   className="h-40 w-full rounded-xl border border-border bg-card"
                   viewBox="0 0 320 160"
                 >
@@ -392,7 +480,12 @@ export default function OperationsBatchDetailPage() {
                     </>
                   ) : null}
                 </svg>
-              ) : null}
+                </>
+              ) : (
+                <p className="rounded-lg border border-border p-3 text-sm text-muted" role="status">
+                  Route locations are not available yet.
+                </p>
+              )}
               <dl className="grid gap-2 text-xs text-muted sm:grid-cols-2">
                 <div>
                   <dt>Current position</dt>
@@ -459,8 +552,32 @@ export default function OperationsBatchDetailPage() {
             ) : null}
             {!hasAssignment && batch.status === 'READY' ? (
               <span className="text-sm text-muted">
-                Assign a delivery partner before dispatching.
+                Assign a compatible fleet vehicle before dispatching.
               </span>
+            ) : null}
+            {dispatchMutation.error ? (
+              <p className="basis-full text-sm text-destructive" role="alert">
+                {dispatchMutation.error instanceof ApiError &&
+                typeof dispatchMutation.error.detail === 'string'
+                  ? dispatchMutation.error.detail
+                  : dispatchMutation.error.message}
+              </p>
+            ) : null}
+            {arrivalMutation.error ? (
+              <p className="basis-full text-sm text-destructive" role="alert">
+                {arrivalMutation.error instanceof ApiError &&
+                typeof arrivalMutation.error.detail === 'string'
+                  ? arrivalMutation.error.detail
+                  : arrivalMutation.error.message}
+              </p>
+            ) : null}
+            {inTransitMutation.error ? (
+              <p className="basis-full text-sm text-destructive" role="alert">
+                {inTransitMutation.error instanceof ApiError &&
+                typeof inTransitMutation.error.detail === 'string'
+                  ? inTransitMutation.error.detail
+                  : inTransitMutation.error.message}
+              </p>
             ) : null}
           </div>
         </section>

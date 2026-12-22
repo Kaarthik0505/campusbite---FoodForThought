@@ -70,10 +70,39 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
               </p>
             ) : null}
             {batch.vehicle_name ? (
-              <p className="mt-3 rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm">
-                {batch.vehicle_name} assigned · {batch.vehicle_type?.replaceAll('_', ' ')} ·{' '}
-                {batch.route_milestone?.replaceAll('_', ' ') ?? batch.tracking_status?.replaceAll('_', ' ')}
-              </p>
+              <div className="mt-3 space-y-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm">
+                <p>
+                  {batch.vehicle_name} assigned · {batch.vehicle_type?.replaceAll('_', ' ')} ·{' '}
+                  {batch.route_milestone?.replaceAll('_', ' ') ??
+                    batch.tracking_status?.replaceAll('_', ' ')}
+                </p>
+                <p className="text-xs text-muted">
+                  Capacity {batch.vehicle_capacity ?? 'not available'} load units ·{' '}
+                  {batch.used_capacity ?? 0} used · {batch.remaining_capacity ?? 0} remaining ·{' '}
+                  {batch.item_count ?? 0} items across {batch.order_count ?? 0} orders
+                </p>
+                {batch.route_progress != null ? (
+                  <>
+                    <div
+                      aria-label="Simulated fleet route progress"
+                      aria-valuemax={100}
+                      aria-valuemin={0}
+                      aria-valuenow={batch.route_progress}
+                      className="h-2 overflow-hidden rounded-full bg-muted/40"
+                      role="progressbar"
+                    >
+                      <div
+                        className="h-full bg-primary transition-[width]"
+                        style={{ width: `${batch.route_progress}%` }}
+                      />
+                    </div>
+                    <p className="text-xs text-muted">
+                      Simulated journey · {batch.route_progress}%
+                      {batch.route_is_schematic ? ' · schematic locations' : ''}
+                    </p>
+                  </>
+                ) : null}
+              </div>
             ) : null}
           </div>
           <BatchStatusBadge status={batch.status} />

@@ -183,7 +183,7 @@ def seed_data() -> None:
         class_defaults = (
             (VehicleType.TWO_WHEELER, 4, 1, 8),
             (VehicleType.MINI_TRUCK, 2, 9, 25),
-            (VehicleType.CARGO_VAN, 1, 26, 60),
+            (VehicleType.CARGO_VAN, 2, 26, 60),
         )
         for vehicle_type, maximum_count, minimum_capacity, maximum_capacity in class_defaults:
             config = db.scalar(

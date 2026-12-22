@@ -20,6 +20,7 @@ from app.models.enums import (
     FleetAllocationStatus,
     FleetRouteMilestone,
     OrderStatus,
+    PaymentStatus,
 )
 from app.models.order import Order
 from app.models.pickup import PickupRecord
@@ -212,13 +213,23 @@ def update_assignment_status(
 
     db.add(assignment)
     tracking = db.scalar(
-        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch_id)
+        select(DeliveryTracking)
+        .where(DeliveryTracking.batch_id == batch_id)
+        .with_for_update()
     )
-    if tracking is not None:
-        tracking.status = DeliveryTrackingStatus.IN_TRANSIT
-        tracking.route_milestone = FleetRouteMilestone.HUB_TO_RESTAURANT
-        tracking.last_location_update_at = now
-        db.add(tracking)
+    if tracking is None or tracking.status != DeliveryTrackingStatus.AWAITING_PICKUP:
+        raise DomainError(
+            "The fleet route must reach the restaurant before in-transit",
+            status_code=409,
+        )
+    tracking.status = DeliveryTrackingStatus.IN_TRANSIT
+    tracking.route_progress = max(tracking.route_progress, 50)
+    tracking.route_milestone = FleetRouteMilestone.RESTAURANT_TO_CAMPUS
+    if tracking.pickup_latitude is not None and tracking.pickup_longitude is not None:
+        tracking.current_latitude = tracking.pickup_latitude
+        tracking.current_longitude = tracking.pickup_longitude
+    tracking.last_location_update_at = now
+    db.add(tracking)
     db.commit()
     db.refresh(assignment)
     return assignment
@@ -243,6 +254,16 @@ def dispatch_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
     )
     if assignment is None or assignment.status != AssignmentStatus.ASSIGNED:
         raise DomainError("Batch must be assigned before dispatch", status_code=409)
+    tracking = db.scalar(
+        select(DeliveryTracking)
+        .where(DeliveryTracking.batch_id == batch_id)
+        .with_for_update()
+    )
+    if tracking is None or tracking.status != DeliveryTrackingStatus.AWAITING_PICKUP:
+        raise DomainError(
+            "The assigned vehicle must reach the restaurant before dispatch",
+            status_code=409,
+        )
 
     now = datetime.now(UTC)
     assignment.status = AssignmentStatus.PICKED_UP
@@ -255,14 +276,14 @@ def dispatch_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
 
     db.add(batch)
     db.add(assignment)
-    tracking = db.scalar(
-        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
-    )
-    if tracking is not None:
-        tracking.status = DeliveryTrackingStatus.AWAITING_PICKUP
-        tracking.route_milestone = FleetRouteMilestone.AT_RESTAURANT
-        tracking.last_location_update_at = now
-        db.add(tracking)
+    tracking.status = DeliveryTrackingStatus.AWAITING_PICKUP
+    tracking.route_milestone = FleetRouteMilestone.AT_RESTAURANT
+    tracking.route_progress = max(tracking.route_progress, 50)
+    if tracking.pickup_latitude is not None and tracking.pickup_longitude is not None:
+        tracking.current_latitude = tracking.pickup_latitude
+        tracking.current_longitude = tracking.pickup_longitude
+    tracking.last_location_update_at = now
+    db.add(tracking)
     db.commit()
     db.refresh(batch)
     db.refresh(assignment)
@@ -292,6 +313,17 @@ def arrival_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
     ):
         raise DomainError("Batch must be in transit before arrival", status_code=409)
 
+    tracking = db.scalar(
+        select(DeliveryTracking)
+        .where(DeliveryTracking.batch_id == batch.id)
+        .with_for_update()
+    )
+    if tracking is None or tracking.status != DeliveryTrackingStatus.ARRIVED:
+        raise DomainError(
+            "The assigned vehicle must reach the campus before batch arrival",
+            status_code=409,
+        )
+
     now = datetime.now(UTC)
     assignment.status = AssignmentStatus.ARRIVED
     assignment.arrived_at = now
@@ -304,17 +336,30 @@ def arrival_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
 
     db.add(batch)
     db.add(assignment)
-    tracking = db.scalar(
-        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
-    )
-    if tracking is not None:
-        tracking.status = DeliveryTrackingStatus.ARRIVED
-        tracking.route_progress = 100
-        tracking.route_milestone = FleetRouteMilestone.AT_CAMPUS
-        tracking.current_latitude = tracking.destination_latitude
-        tracking.current_longitude = tracking.destination_longitude
-        tracking.last_location_update_at = now
-        db.add(tracking)
+    tracking.route_progress = 100
+    tracking.route_milestone = FleetRouteMilestone.AT_CAMPUS
+    tracking.current_latitude = tracking.destination_latitude
+    tracking.current_longitude = tracking.destination_longitude
+    tracking.last_location_update_at = now
+    db.add(tracking)
+    if tracking.vehicle_id is not None:
+        vehicle = db.scalar(
+            select(FleetVehicle)
+            .where(FleetVehicle.id == tracking.vehicle_id)
+            .with_for_update()
+        )
+        if vehicle is not None:
+            vehicle.is_available = True
+            vehicle.latitude = tracking.destination_latitude
+            vehicle.longitude = tracking.destination_longitude
+    if tracking.partner_id is not None:
+        partner = db.scalar(
+            select(DeliveryPartner)
+            .where(DeliveryPartner.id == tracking.partner_id)
+            .with_for_update()
+        )
+        if partner is not None:
+            partner.is_available = True
     db.commit()
     db.refresh(batch)
     db.refresh(assignment)
@@ -419,6 +464,8 @@ def _batch_detail_read(batch: DeliveryBatch) -> OperationsBatchDetailRead:
             [
                 {
                     "order_id": order["order_id"],
+                    "status": order.get("status", OrderStatus.CONFIRMED.value),
+                    "payment_status": order.get("payment_status", PaymentStatus.PAID.value),
                     "item_count": order["item_count"],
                     "items": order["items"],
                 }
@@ -442,5 +489,6 @@ def _batch_detail_read(batch: DeliveryBatch) -> OperationsBatchDetailRead:
         hub_longitude=tracking.hub_longitude if tracking else None,
         route_waypoints=tracking.route_waypoints if tracking else None,
         last_location_update_at=tracking.last_location_update_at if tracking else None,
+        route_is_schematic=tracking.route_is_schematic if tracking else True,
         pickup_point_name=batch.campus.pickup_point_name if batch.campus else None,
     )

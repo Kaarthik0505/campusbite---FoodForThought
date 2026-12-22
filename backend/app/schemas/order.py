@@ -53,3 +53,4 @@ class OrderRead(TimestampedRead):
     fleet_status: str | None = None
     route_milestone: str | None = None
     route_progress: int | None = None
+    route_is_schematic: bool | None = None

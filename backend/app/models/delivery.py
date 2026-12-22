@@ -190,17 +190,7 @@ class DeliveryTracking(TimestampMixin, Base):
     route_progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     used_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     remaining_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    route_milestone: Mapped[FleetRouteMilestone] = mapped_column(
-        SqlEnum(
-            FleetRouteMilestone,
-            name="fleet_route_milestone",
-            values_callable=lambda item: [x.value for x in item],
-        ),
-        nullable=False,
-        default=FleetRouteMilestone.AT_HUB,
-    )
-    used_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    remaining_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    route_is_schematic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     route_milestone: Mapped[FleetRouteMilestone] = mapped_column(
         SqlEnum(
             FleetRouteMilestone,

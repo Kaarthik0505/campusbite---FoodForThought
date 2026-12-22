@@ -140,6 +140,7 @@ def get_my_order(
             "fleet_status": tracking.status.value if tracking else None,
             "route_milestone": tracking.route_milestone.value if tracking else None,
             "route_progress": tracking.route_progress if tracking else None,
+            "route_is_schematic": tracking.route_is_schematic if tracking else None,
         }
     )
 
