@@ -21,6 +21,8 @@ def upgrade() -> None:
     with op.batch_alter_table("campuses") as batch:
         batch.add_column(sa.Column("latitude", sa.Numeric(9, 6), nullable=True))
         batch.add_column(sa.Column("longitude", sa.Numeric(9, 6), nullable=True))
+        batch.add_column(sa.Column("operation_hub_latitude", sa.Numeric(9, 6), nullable=True))
+        batch.add_column(sa.Column("operation_hub_longitude", sa.Numeric(9, 6), nullable=True))
 
     with op.batch_alter_table("restaurants") as batch:
         batch.add_column(sa.Column("latitude", sa.Numeric(9, 6), nullable=True))
@@ -38,6 +40,9 @@ def upgrade() -> None:
                 "SCOOTER",
                 "ELECTRIC_VEHICLE",
                 "VAN",
+                "TWO_WHEELER",
+                "MINI_TRUCK",
+                "CARGO_VAN",
                 name="vehicle_type",
             ),
             nullable=False,
@@ -127,6 +132,10 @@ def upgrade() -> None:
         ),
         sa.Column("allocation_reason", sa.String(500), nullable=True),
         sa.Column("item_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("order_count", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("order_items", sa.JSON(), nullable=True),
+        sa.Column("hub_latitude", sa.Numeric(9, 6), nullable=True),
+        sa.Column("hub_longitude", sa.Numeric(9, 6), nullable=True),
         sa.Column("pickup_latitude", sa.Numeric(9, 6), nullable=True),
         sa.Column("pickup_longitude", sa.Numeric(9, 6), nullable=True),
         sa.Column("destination_latitude", sa.Numeric(9, 6), nullable=True),
@@ -183,3 +192,5 @@ def downgrade() -> None:
     with op.batch_alter_table("campuses") as batch:
         batch.drop_column("longitude")
         batch.drop_column("latitude")
+        batch.drop_column("operation_hub_longitude")
+        batch.drop_column("operation_hub_latitude")

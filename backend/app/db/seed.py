@@ -85,6 +85,8 @@ def seed_data() -> None:
                 pickup_point_name="North Campus Main Gate",
                 latitude=Decimal("12.971600"),
                 longitude=Decimal("77.594600"),
+                operation_hub_latitude=Decimal("12.965000"),
+                operation_hub_longitude=Decimal("77.588000"),
                 is_active=True,
             )
             db.add(north)
@@ -92,6 +94,8 @@ def seed_data() -> None:
         elif north.latitude is None:
             north.latitude = Decimal("12.971600")
             north.longitude = Decimal("77.594600")
+            north.operation_hub_latitude = Decimal("12.965000")
+            north.operation_hub_longitude = Decimal("77.588000")
 
         south = db.scalar(select(Campus).where(Campus.code == "SOUTH"))
         if south is None:
@@ -101,6 +105,8 @@ def seed_data() -> None:
                 pickup_point_name="South Campus Library Entrance",
                 latitude=Decimal("12.935200"),
                 longitude=Decimal("77.624500"),
+                operation_hub_latitude=Decimal("12.928500"),
+                operation_hub_longitude=Decimal("77.618000"),
                 is_active=True,
             )
             db.add(south)
@@ -108,6 +114,8 @@ def seed_data() -> None:
         elif south.latitude is None:
             south.latitude = Decimal("12.935200")
             south.longitude = Decimal("77.624500")
+            south.operation_hub_latitude = Decimal("12.928500")
+            south.operation_hub_longitude = Decimal("77.618000")
 
         restaurants: list[Restaurant] = []
         for campus, name, cuisine in (
@@ -173,10 +181,9 @@ def seed_data() -> None:
         db.flush()
 
         vehicle_defaults = (
-            ("BIKE-1", "Campus Bike 1", VehicleType.BIKE, 1, 5),
-            ("SCOOTER-1", "Campus Scooter 1", VehicleType.SCOOTER, 3, 10),
-            ("EV-1", "Campus Electric Vehicle 1", VehicleType.ELECTRIC_VEHICLE, 5, 20),
-            ("VAN-1", "Campus Delivery Van 1", VehicleType.VAN, 10, 40),
+            ("TWO-WHEELER-1", "Two-wheeler 1", VehicleType.TWO_WHEELER, 1, 8),
+            ("MINI-TRUCK-1", "Mini truck 1", VehicleType.MINI_TRUCK, 9, 25),
+            ("CARGO-VAN-1", "Cargo van 1", VehicleType.CARGO_VAN, 26, 60),
         )
         for campus in (north, south):
             vehicles: dict[VehicleType, FleetVehicle] = {}
@@ -196,16 +203,17 @@ def seed_data() -> None:
                         is_active=True,
                         is_operational=True,
                         is_available=True,
-                        latitude=campus.latitude,
-                        longitude=campus.longitude,
+                        latitude=campus.operation_hub_latitude or campus.latitude,
+                        longitude=campus.operation_hub_longitude or campus.longitude,
                     )
                     db.add(vehicle)
                     db.flush()
                 vehicles[vehicle_type] = vehicle
 
             partner_defaults = (
-                (f"{campus.code.lower()}-bike-partner@campusbite.local", "Bike Partner", "+910000000001", VehicleType.BIKE),
-                (f"{campus.code.lower()}-van-partner@campusbite.local", "Van Partner", "+910000000002", VehicleType.VAN),
+                ("two-wheeler-partner@campusbite.local", "Two-wheeler Partner", "+910000000001", VehicleType.TWO_WHEELER),
+                ("mini-truck-partner@campusbite.local", "Mini-truck Partner", "+910000000002", VehicleType.MINI_TRUCK),
+                ("cargo-partner@campusbite.local", "Cargo Partner", "+910000000003", VehicleType.CARGO_VAN),
             )
             for email, name, phone, vehicle_type in partner_defaults:
                 partner = db.scalar(

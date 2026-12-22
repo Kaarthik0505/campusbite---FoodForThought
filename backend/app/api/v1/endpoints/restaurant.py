@@ -246,7 +246,19 @@ async def ready(
     payload = batch_event_payload(batch)
     await publish_operations_event(batch, EventType.BATCH_READY, payload)
     await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
-    allocate_ready_batch(db, batch.id)
+    tracking = allocate_ready_batch(db, batch.id)
+    await publish_operations_event(
+        batch,
+        EventType.BATCH_UPDATED,
+        {
+            "batch_id": batch.id,
+            "status": batch.status.value,
+            "allocation_status": tracking.allocation_status.value,
+            "tracking_status": tracking.status.value,
+            "item_count": tracking.item_count,
+            "order_count": tracking.order_count,
+        },
+    )
     return _detail_after_action(db, batch.id, user)
 
 

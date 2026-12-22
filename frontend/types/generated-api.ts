@@ -363,6 +363,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/fleet/vehicles/{vehicle_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Fleet Vehicle */
+        patch: operations["update_fleet_vehicle_api_v1_operations_fleet_vehicles__vehicle_id__patch"];
+        trace?: never;
+    };
     "/api/v1/operations/fleet/partners": {
         parameters: {
             query?: never;
@@ -726,6 +743,24 @@ export interface components {
             /** Preparation Items */
             preparation_items: components["schemas"]["PreparationItemRead"][];
         };
+        /** BatchFleetItemRead */
+        BatchFleetItemRead: {
+            /** Menu Item Id */
+            menu_item_id: number;
+            /** Name */
+            name: string;
+            /** Quantity */
+            quantity: number;
+        };
+        /** BatchFleetOrderRead */
+        BatchFleetOrderRead: {
+            /** Order Id */
+            order_id: number;
+            /** Item Count */
+            item_count: number;
+            /** Items */
+            items: components["schemas"]["BatchFleetItemRead"][];
+        };
         /** BatchOrderItemRead */
         BatchOrderItemRead: {
             /** Id */
@@ -943,6 +978,16 @@ export interface components {
             allocation_reason: string | null;
             /** Item Count */
             item_count: number;
+            /** Order Count */
+            order_count: number;
+            /** Order Items */
+            order_items: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Hub Latitude */
+            hub_latitude: string | null;
+            /** Hub Longitude */
+            hub_longitude: string | null;
             /** Pickup Latitude */
             pickup_latitude: string | null;
             /** Pickup Longitude */
@@ -1030,6 +1075,19 @@ export interface components {
             /** Longitude */
             longitude: string | null;
         };
+        /** FleetVehicleUpdate */
+        FleetVehicleUpdate: {
+            /** Min Item Capacity */
+            min_item_capacity?: number | null;
+            /** Max Item Capacity */
+            max_item_capacity?: number | null;
+            /** Is Active */
+            is_active?: boolean | null;
+            /** Is Operational */
+            is_operational?: boolean | null;
+            /** Is Available */
+            is_available?: boolean | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1098,6 +1156,10 @@ export interface components {
             vehicle_capacity?: string | null;
             /** Item Count */
             item_count?: number | null;
+            /** Order Count */
+            order_count?: number | null;
+            /** Order Items */
+            order_items?: components["schemas"]["BatchFleetOrderRead"][] | null;
             tracking_status?: components["schemas"]["DeliveryTrackingStatus"] | null;
             allocation_status?: components["schemas"]["FleetAllocationStatus"] | null;
             /** Allocation Reason */
@@ -1112,6 +1174,10 @@ export interface components {
             destination_latitude?: string | null;
             /** Destination Longitude */
             destination_longitude?: string | null;
+            /** Hub Latitude */
+            hub_latitude?: string | null;
+            /** Hub Longitude */
+            hub_longitude?: string | null;
             /** Route Waypoints */
             route_waypoints?: {
                 [key: string]: number;
@@ -1563,7 +1629,7 @@ export interface components {
          * VehicleType
          * @enum {string}
          */
-        VehicleType: "BIKE" | "SCOOTER" | "ELECTRIC_VEHICLE" | "VAN";
+        VehicleType: "BIKE" | "SCOOTER" | "ELECTRIC_VEHICLE" | "VAN" | "TWO_WHEELER" | "MINI_TRUCK" | "CARGO_VAN";
         /** WebSocketTicketResponse */
         WebSocketTicketResponse: {
             /** Ticket */
@@ -2743,6 +2809,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FleetVehicleRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_fleet_vehicle_api_v1_operations_fleet_vehicles__vehicle_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vehicle_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FleetVehicleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetVehicleRead"];
                 };
             };
             /** @description Validation Error */

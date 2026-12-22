@@ -23,6 +23,7 @@ from app.schemas.operations import (
     DeliveryTrackingRead,
     FleetAllocationRead,
     FleetVehicleRead,
+    FleetVehicleUpdate,
     OperationsBatchDetailRead,
     OperationsBatchRead,
     OperationsOverviewRead,
@@ -109,6 +110,38 @@ def fleet_vehicles(
 ) -> list[FleetVehicleRead]:
     vehicles = list_fleet_vehicles(db, campus_id=campus_id)
     return [FleetVehicleRead.model_validate(vehicle) for vehicle in vehicles]
+
+
+@router.patch(
+    "/fleet/vehicles/{vehicle_id}",
+    response_model=FleetVehicleRead,
+)
+def update_fleet_vehicle(
+    vehicle_id: int,
+    body: FleetVehicleUpdate,
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> FleetVehicleRead:
+    vehicle = db.scalar(
+        select(FleetVehicle).where(FleetVehicle.id == vehicle_id).with_for_update()
+    )
+    if vehicle is None:
+        raise DomainError("Fleet vehicle not found", status_code=404)
+    minimum = body.min_item_capacity if body.min_item_capacity is not None else vehicle.min_item_capacity
+    maximum = body.max_item_capacity if body.max_item_capacity is not None else vehicle.max_item_capacity
+    if minimum < 1 or maximum < minimum:
+        raise DomainError("Invalid fleet capacity range", status_code=422)
+    vehicle.min_item_capacity = minimum
+    vehicle.max_item_capacity = maximum
+    if body.is_active is not None:
+        vehicle.is_active = body.is_active
+    if body.is_operational is not None:
+        vehicle.is_operational = body.is_operational
+    if body.is_available is not None:
+        vehicle.is_available = body.is_available
+    db.commit()
+    db.refresh(vehicle)
+    return FleetVehicleRead.model_validate(vehicle)
 
 
 @router.get(

@@ -22,6 +22,18 @@ class OperationsOverviewRead(BaseModel):
     order_status_counts: dict[str, int]
 
 
+class BatchFleetItemRead(BaseModel):
+    menu_item_id: int
+    name: str
+    quantity: int
+
+
+class BatchFleetOrderRead(BaseModel):
+    order_id: int
+    item_count: int
+    items: list[BatchFleetItemRead]
+
+
 class OperationsBatchRead(TimestampedRead):
     id: int
     slot_id: int
@@ -49,6 +61,8 @@ class OperationsBatchDetailRead(TimestampedRead):
     vehicle_type: VehicleType | None = None
     vehicle_capacity: str | None = None
     item_count: int | None = None
+    order_count: int | None = None
+    order_items: list[BatchFleetOrderRead] | None = None
     tracking_status: DeliveryTrackingStatus | None = None
     allocation_status: FleetAllocationStatus | None = None
     allocation_reason: str | None = None
@@ -57,6 +71,8 @@ class OperationsBatchDetailRead(TimestampedRead):
     current_longitude: Decimal | None = None
     destination_latitude: Decimal | None = None
     destination_longitude: Decimal | None = None
+    hub_latitude: Decimal | None = None
+    hub_longitude: Decimal | None = None
     route_waypoints: list[dict[str, float]] | None = None
     last_location_update_at: datetime | None = None
     pickup_point_name: str | None = None
@@ -86,6 +102,14 @@ class DeliveryPartnerRead(TimestampedRead):
     is_available: bool
 
 
+class FleetVehicleUpdate(BaseModel):
+    min_item_capacity: int | None = None
+    max_item_capacity: int | None = None
+    is_active: bool | None = None
+    is_operational: bool | None = None
+    is_available: bool | None = None
+
+
 class FleetAllocationRead(BaseModel):
     batch_id: int
     item_count: int
@@ -104,6 +128,10 @@ class DeliveryTrackingRead(TimestampedRead):
     allocation_status: FleetAllocationStatus
     allocation_reason: str | None
     item_count: int
+    order_count: int
+    order_items: list[dict[str, object]] | None
+    hub_latitude: Decimal | None
+    hub_longitude: Decimal | None
     pickup_latitude: Decimal | None
     pickup_longitude: Decimal | None
     destination_latitude: Decimal | None

@@ -42,27 +42,82 @@ def _count_fulfillable_items(db: Session, batch: DeliveryBatch) -> int:
     return sum(int(row[0]) for row in rows)
 
 
+def _batch_breakdown(db: Session, batch: DeliveryBatch) -> tuple[int, int, list[dict[str, object]]]:
+    orders = list(
+        db.scalars(
+            select(Order)
+            .where(
+                Order.batch_id == batch.id,
+                Order.status != OrderStatus.CANCELLED,
+                Order.payment_status == PaymentStatus.PAID,
+            )
+            .order_by(Order.id)
+        )
+    )
+    order_summaries: list[dict[str, object]] = []
+    total_item_count = 0
+    for order in orders:
+        items = list(
+            db.scalars(
+                select(OrderItem)
+                .where(
+                    OrderItem.order_id == order.id,
+                    OrderItem.rejected_at.is_(None),
+                )
+                .order_by(OrderItem.id)
+            )
+        )
+        item_summaries = [
+            {
+                "menu_item_id": item.menu_item_id,
+                "name": item.menu_item_name,
+                "quantity": item.quantity,
+            }
+            for item in items
+        ]
+        order_item_count = sum(item.quantity for item in items)
+        total_item_count += order_item_count
+        order_summaries.append(
+            {
+                "order_id": order.id,
+                "item_count": order_item_count,
+                "items": item_summaries,
+            }
+        )
+    return len(orders), total_item_count, order_summaries
+
+
 def _route_waypoints(
+    hub_latitude: Decimal,
+    hub_longitude: Decimal,
     pickup_latitude: Decimal,
     pickup_longitude: Decimal,
     destination_latitude: Decimal,
     destination_longitude: Decimal,
 ) -> list[dict[str, float]]:
-    steps = 20
+    steps_per_leg = 10
     waypoints: list[dict[str, float]] = []
-    for step in range(steps + 1):
-        ratio = step / steps
-        latitude = float(pickup_latitude) + (
-            float(destination_latitude) - float(pickup_latitude)
-        ) * ratio
-        longitude = float(pickup_longitude) + (
-            float(destination_longitude) - float(pickup_longitude)
-        ) * ratio
-        waypoints.append({"latitude": latitude, "longitude": longitude})
+    legs = (
+        (hub_latitude, hub_longitude, pickup_latitude, pickup_longitude),
+        (pickup_latitude, pickup_longitude, destination_latitude, destination_longitude),
+    )
+    for leg_index, (start_latitude, start_longitude, end_latitude, end_longitude) in enumerate(legs):
+        for step in range(steps_per_leg + 1):
+            ratio = step / steps_per_leg
+            waypoints.append(
+                {
+                    "latitude": float(start_latitude)
+                    + (float(end_latitude) - float(start_latitude)) * ratio,
+                    "longitude": float(start_longitude)
+                    + (float(end_longitude) - float(start_longitude)) * ratio,
+                }
+            )
     return waypoints
 
 
-def _valid_coordinates(batch: DeliveryBatch) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+def _valid_coordinates(
+    batch: DeliveryBatch,
+) -> tuple[Decimal, Decimal, Decimal, Decimal, Decimal, Decimal]:
     restaurant = batch.restaurant
     campus = batch.campus
     if (
@@ -78,6 +133,8 @@ def _valid_coordinates(batch: DeliveryBatch) -> tuple[Decimal, Decimal, Decimal,
             status_code=409,
         )
     return (
+        campus.operation_hub_latitude or campus.latitude,
+        campus.operation_hub_longitude or campus.longitude,
         restaurant.latitude,
         restaurant.longitude,
         campus.latitude,
@@ -148,7 +205,7 @@ def allocate_ready_batch(db: Session, batch_id: int) -> DeliveryTracking:
                 status_code=409,
             )
 
-        item_count = _count_fulfillable_items(db, batch)
+        order_count, item_count, order_items = _batch_breakdown(db, batch)
         if item_count <= 0:
             return allocation_failure(
                 db,
@@ -158,9 +215,14 @@ def allocate_ready_batch(db: Session, batch_id: int) -> DeliveryTracking:
             )
 
         try:
-            pickup_latitude, pickup_longitude, destination_latitude, destination_longitude = (
-                _valid_coordinates(batch)
-            )
+            (
+                hub_latitude,
+                hub_longitude,
+                pickup_latitude,
+                pickup_longitude,
+                destination_latitude,
+                destination_longitude,
+            ) = _valid_coordinates(batch)
         except DomainError as error:
             return allocation_failure(
                 db,
@@ -224,6 +286,8 @@ def allocate_ready_batch(db: Session, batch_id: int) -> DeliveryTracking:
             )
 
         waypoints = _route_waypoints(
+            hub_latitude,
+            hub_longitude,
             pickup_latitude,
             pickup_longitude,
             destination_latitude,
@@ -239,12 +303,16 @@ def allocate_ready_batch(db: Session, batch_id: int) -> DeliveryTracking:
                 allocation_status=FleetAllocationStatus.PENDING,
                 allocation_reason=None,
                 item_count=item_count,
+                order_count=order_count,
+                order_items=order_items,
+                hub_latitude=hub_latitude,
+                hub_longitude=hub_longitude,
                 pickup_latitude=pickup_latitude,
                 pickup_longitude=pickup_longitude,
                 destination_latitude=destination_latitude,
                 destination_longitude=destination_longitude,
-                current_latitude=pickup_latitude,
-                current_longitude=pickup_longitude,
+                current_latitude=hub_latitude,
+                current_longitude=hub_longitude,
                 route_waypoints=waypoints,
                 route_progress=0,
                 last_location_update_at=datetime.now(UTC),
@@ -257,12 +325,16 @@ def allocate_ready_batch(db: Session, batch_id: int) -> DeliveryTracking:
             tracking.allocation_status = FleetAllocationStatus.PENDING
             tracking.allocation_reason = None
             tracking.item_count = item_count
+            tracking.order_count = order_count
+            tracking.order_items = order_items
+            tracking.hub_latitude = hub_latitude
+            tracking.hub_longitude = hub_longitude
             tracking.pickup_latitude = pickup_latitude
             tracking.pickup_longitude = pickup_longitude
             tracking.destination_latitude = destination_latitude
             tracking.destination_longitude = destination_longitude
-            tracking.current_latitude = pickup_latitude
-            tracking.current_longitude = pickup_longitude
+            tracking.current_latitude = hub_latitude
+            tracking.current_longitude = hub_longitude
             tracking.route_waypoints = waypoints
             tracking.route_progress = 0
             tracking.last_location_update_at = datetime.now(UTC)
@@ -373,6 +445,9 @@ def assign_proposed_fleet(db: Session, batch_id: int) -> DeliveryTracking:
 
         vehicle.is_available = False
         partner.is_available = False
+        if tracking.hub_latitude is not None and tracking.hub_longitude is not None:
+            vehicle.latitude = tracking.hub_latitude
+            vehicle.longitude = tracking.hub_longitude
         tracking.allocation_status = FleetAllocationStatus.ALLOCATED
         tracking.status = DeliveryTrackingStatus.PARTNER_ASSIGNED
         tracking.last_location_update_at = datetime.now(UTC)

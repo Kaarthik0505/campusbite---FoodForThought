@@ -1662,6 +1662,63 @@
         }
       }
     },
+    "/api/v1/operations/fleet/vehicles/{vehicle_id}": {
+      "patch": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Update Fleet Vehicle",
+        "operationId": "update_fleet_vehicle_api_v1_operations_fleet_vehicles__vehicle_id__patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "vehicle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Vehicle Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FleetVehicleUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetVehicleRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/operations/fleet/partners": {
       "get": {
         "tags": [
@@ -3039,6 +3096,55 @@
         ],
         "title": "BatchDetailRead"
       },
+      "BatchFleetItemRead": {
+        "properties": {
+          "menu_item_id": {
+            "type": "integer",
+            "title": "Menu Item Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "menu_item_id",
+          "name",
+          "quantity"
+        ],
+        "title": "BatchFleetItemRead"
+      },
+      "BatchFleetOrderRead": {
+        "properties": {
+          "order_id": {
+            "type": "integer",
+            "title": "Order Id"
+          },
+          "item_count": {
+            "type": "integer",
+            "title": "Item Count"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchFleetItemRead"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order_id",
+          "item_count",
+          "items"
+        ],
+        "title": "BatchFleetOrderRead"
+      },
       "BatchOrderItemRead": {
         "properties": {
           "id": {
@@ -3671,6 +3777,47 @@
             "type": "integer",
             "title": "Item Count"
           },
+          "order_count": {
+            "type": "integer",
+            "title": "Order Count"
+          },
+          "order_items": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Items"
+          },
+          "hub_latitude": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Latitude"
+          },
+          "hub_longitude": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Longitude"
+          },
           "pickup_latitude": {
             "anyOf": [
               {
@@ -3783,6 +3930,10 @@
           "allocation_status",
           "allocation_reason",
           "item_count",
+          "order_count",
+          "order_items",
+          "hub_latitude",
+          "hub_longitude",
           "pickup_latitude",
           "pickup_longitude",
           "destination_latitude",
@@ -3984,6 +4135,67 @@
           "longitude"
         ],
         "title": "FleetVehicleRead"
+      },
+      "FleetVehicleUpdate": {
+        "properties": {
+          "min_item_capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Item Capacity"
+          },
+          "max_item_capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Item Capacity"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "is_operational": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Operational"
+          },
+          "is_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Available"
+          }
+        },
+        "type": "object",
+        "title": "FleetVehicleUpdate"
       },
       "HTTPValidationError": {
         "properties": {
@@ -4216,6 +4428,31 @@
             ],
             "title": "Item Count"
           },
+          "order_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Count"
+          },
+          "order_items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BatchFleetOrderRead"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Items"
+          },
           "tracking_status": {
             "anyOf": [
               {
@@ -4301,6 +4538,28 @@
               }
             ],
             "title": "Destination Longitude"
+          },
+          "hub_latitude": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Latitude"
+          },
+          "hub_longitude": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hub Longitude"
           },
           "route_waypoints": {
             "anyOf": [
@@ -5512,7 +5771,10 @@
           "BIKE",
           "SCOOTER",
           "ELECTRIC_VEHICLE",
-          "VAN"
+          "VAN",
+          "TWO_WHEELER",
+          "MINI_TRUCK",
+          "CARGO_VAN"
         ],
         "title": "VehicleType"
       },

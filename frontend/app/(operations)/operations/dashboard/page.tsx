@@ -96,6 +96,16 @@ export default function OperationsDashboardPage() {
     queryFn: () => operationsApi.overview(accessToken as string),
     enabled: Boolean(accessToken),
   })
+  const fleetVehiclesQuery = useQuery({
+    queryKey: ['operations', 'fleet', 'vehicles'],
+    queryFn: () => operationsApi.fleetVehicles(accessToken as string),
+    enabled: Boolean(accessToken),
+  })
+  const fleetPartnersQuery = useQuery({
+    queryKey: ['operations', 'fleet', 'partners'],
+    queryFn: () => operationsApi.fleetPartners(accessToken as string),
+    enabled: Boolean(accessToken),
+  })
 
   const errorMessage =
     query.error instanceof ApiError && typeof query.error.detail === 'string'
@@ -171,6 +181,73 @@ export default function OperationsDashboardPage() {
           emptyMessage="No delivery assignments have been made yet."
           title="Assignment status"
         />
+      </section>
+
+      <section aria-label="Fleet capacity" className="rounded-2xl border border-swiggy-border bg-white p-5 sm:p-6">
+        <h2 className="text-lg font-bold tracking-tight text-swiggy-ink">Fleet capacity</h2>
+        {fleetVehiclesQuery.isLoading ? (
+          <p className="mt-4 text-sm text-swiggy-muted">Loading fleet capacity…</p>
+        ) : fleetVehiclesQuery.isError ? (
+          <p className="mt-4 text-sm text-red-700">Fleet capacity could not be loaded.</p>
+        ) : (
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {(fleetVehiclesQuery.data ?? []).map((vehicle) => (
+              <article
+                className="rounded-xl border border-swiggy-border bg-swiggy-canvas p-4"
+                key={vehicle.id}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-swiggy-ink">{vehicle.name}</p>
+                    <p className="mt-1 text-xs text-swiggy-muted">{vehicle.vehicle_type}</p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-1 text-[10px] font-bold ${
+                      vehicle.is_available
+                        ? 'bg-swiggy-green-soft text-swiggy-green-dark'
+                        : 'bg-red-50 text-red-700'
+                    }`}
+                  >
+                    {vehicle.is_available ? 'Available' : 'Assigned'}
+                  </span>
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <dt className="text-swiggy-muted">Min items</dt>
+                    <dd className="font-bold">{vehicle.min_item_capacity}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-swiggy-muted">Max items</dt>
+                    <dd className="font-bold">{vehicle.max_item_capacity}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-swiggy-muted">Operational</dt>
+                    <dd className="font-bold">{vehicle.is_operational ? 'Yes' : 'No'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-swiggy-muted">Active</dt>
+                    <dd className="font-bold">{vehicle.is_active ? 'Yes' : 'No'}</dd>
+                  </div>
+                </dl>
+              </article>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-5 flex flex-wrap gap-3 text-sm">
+          <span className="rounded-full bg-swiggy-canvas px-3 py-1">
+            Available partners:{' '}
+            <strong>
+              {(fleetPartnersQuery.data ?? []).filter((partner) => partner.is_available).length}
+            </strong>
+          </span>
+          <span className="rounded-full bg-swiggy-canvas px-3 py-1">
+            Available vehicles:{' '}
+            <strong>
+              {(fleetVehiclesQuery.data ?? []).filter((vehicle) => vehicle.is_available).length}
+            </strong>
+          </span>
+        </div>
       </section>
     </div>
   )

@@ -234,6 +234,10 @@ export default function OperationsBatchDetailPage() {
                 <dt className="text-muted">Assigned items</dt>
                 <dd className="font-semibold">{batch.item_count}</dd>
               </div>
+              <div>
+                <dt className="text-muted">Assigned orders</dt>
+                <dd className="font-semibold">{batch.order_count ?? 0}</dd>
+              </div>
             </dl>
           ) : (
             <p className="mt-3 text-sm text-muted">
@@ -256,6 +260,31 @@ export default function OperationsBatchDetailPage() {
               >
                 {allocationMutation.isPending ? 'Retrying…' : 'Retry allocation'}
               </button>
+            </div>
+          ) : null}
+
+          {batch.order_items && batch.order_items.length > 0 ? (
+            <div className="mt-4">
+              <h3 className="text-sm font-semibold">Orders and food items</h3>
+              <div className="mt-2 space-y-2">
+                {batch.order_items.map((order) => (
+                  <div
+                    className="rounded-lg border border-border bg-card p-3"
+                    key={order.order_id}
+                  >
+                    <p className="text-sm font-semibold">
+                      Order #{order.order_id} · {order.item_count} items
+                    </p>
+                    <ul className="mt-1 text-xs text-muted">
+                      {order.items.map((item) => (
+                        <li key={`${order.order_id}-${item.menu_item_id}`}>
+                          {item.quantity} × {item.name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
             </div>
           ) : null}
 
@@ -293,7 +322,29 @@ export default function OperationsBatchDetailPage() {
                         Number(tracking.pickup_longitude),
                       )
                       return (
-                        <circle cx={pickup.x} cy={pickup.y} fill="#16a34a" r="6" />
+                        <>
+                          <circle cx={pickup.x} cy={pickup.y} fill="#16a34a" r="6" />
+                          <text x={pickup.x + 8} y={pickup.y + 4} fill="currentColor" fontSize="8">
+                            Restaurant
+                          </text>
+                        </>
+                      )
+                    })()
+                  ) : null}
+                  {tracking.hub_latitude != null &&
+                  tracking.hub_longitude != null ? (
+                    (() => {
+                      const hub = mapPoint(
+                        Number(tracking.hub_latitude),
+                        Number(tracking.hub_longitude),
+                      )
+                      return (
+                        <>
+                          <circle cx={hub.x} cy={hub.y} fill="#f97316" r="7" />
+                          <text x={hub.x + 9} y={hub.y + 4} fill="currentColor" fontSize="8">
+                            Operations hub
+                          </text>
+                        </>
                       )
                     })()
                   ) : null}
@@ -305,17 +356,32 @@ export default function OperationsBatchDetailPage() {
                         Number(tracking.destination_longitude),
                       )
                       return (
-                        <circle cx={destination.x} cy={destination.y} fill="#dc2626" r="7" />
+                        <>
+                          <circle cx={destination.x} cy={destination.y} fill="#dc2626" r="7" />
+                          <text x={destination.x + 9} y={destination.y + 4} fill="currentColor" fontSize="8">
+                            Campus pickup
+                          </text>
+                        </>
                       )
                     })()
                   ) : null}
                   {currentLocation ? (
-                    <circle
-                      cx={currentLocation.x}
-                      cy={currentLocation.y}
-                      fill="#2563eb"
-                      r="5"
-                    />
+                    <>
+                      <circle
+                        cx={currentLocation.x}
+                        cy={currentLocation.y}
+                        fill="#2563eb"
+                        r="6"
+                      />
+                      <text
+                        x={currentLocation.x + 8}
+                        y={currentLocation.y - 8}
+                        fill="currentColor"
+                        fontSize="8"
+                      >
+                        {batch.vehicle_type ?? 'Vehicle'}
+                      </text>
+                    </>
                   ) : null}
                 </svg>
               ) : null}

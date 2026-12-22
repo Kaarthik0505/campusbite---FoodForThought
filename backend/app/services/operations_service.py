@@ -101,7 +101,12 @@ def get_operations_batch_detail(db: Session, batch_id: int) -> DeliveryBatch:
                 DeliveryAssignment.vehicle
             ),
             selectinload(DeliveryBatch.campus),
-            selectinload(DeliveryBatch.tracking),
+            selectinload(DeliveryBatch.tracking).selectinload(
+                DeliveryTracking.vehicle
+            ),
+            selectinload(DeliveryBatch.tracking).selectinload(
+                DeliveryTracking.partner
+            ),
         )
     )
     if batch is None:
@@ -405,6 +410,19 @@ def _batch_detail_read(batch: DeliveryBatch) -> OperationsBatchDetailRead:
             if assignment
             else tracking.item_count if tracking else None
         ),
+        order_count=tracking.order_count if tracking else None,
+        order_items=(
+            [
+                {
+                    "order_id": order["order_id"],
+                    "item_count": order["item_count"],
+                    "items": order["items"],
+                }
+                for order in (tracking.order_items or [])
+            ]
+            if tracking
+            else None
+        ),
         tracking_status=tracking.status if tracking else None,
         allocation_status=tracking.allocation_status if tracking else None,
         allocation_reason=tracking.allocation_reason if tracking else None,
@@ -413,6 +431,8 @@ def _batch_detail_read(batch: DeliveryBatch) -> OperationsBatchDetailRead:
         current_longitude=tracking.current_longitude if tracking else None,
         destination_latitude=tracking.destination_latitude if tracking else None,
         destination_longitude=tracking.destination_longitude if tracking else None,
+        hub_latitude=tracking.hub_latitude if tracking else None,
+        hub_longitude=tracking.hub_longitude if tracking else None,
         route_waypoints=tracking.route_waypoints if tracking else None,
         last_location_update_at=tracking.last_location_update_at if tracking else None,
         pickup_point_name=batch.campus.pickup_point_name if batch.campus else None,

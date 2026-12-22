@@ -72,6 +72,8 @@ vi.mock('@/services/api/operations', async (importOriginal) => {
       tracking: vi.fn(),
       allocateBatch: vi.fn(),
       assignAllocation: vi.fn(),
+      fleetVehicles: vi.fn(),
+      fleetPartners: vi.fn(),
     },
   }
 })
@@ -127,6 +129,10 @@ describe('operations UI', () => {
     vi.mocked(operationsApi.tracking).mockReset()
     vi.mocked(operationsApi.allocateBatch).mockReset()
     vi.mocked(operationsApi.assignAllocation).mockReset()
+    vi.mocked(operationsApi.fleetVehicles).mockReset()
+    vi.mocked(operationsApi.fleetPartners).mockReset()
+    vi.mocked(operationsApi.fleetVehicles).mockResolvedValue([])
+    vi.mocked(operationsApi.fleetPartners).mockResolvedValue([])
     vi.mocked(operationsApi.tracking).mockResolvedValue({
       id: 22,
       created_at: '2025-01-01T00:00:00Z',
@@ -138,6 +144,10 @@ describe('operations UI', () => {
       allocation_status: 'ALLOCATED',
       allocation_reason: null,
       item_count: 2,
+      order_count: 1,
+      order_items: [],
+      hub_latitude: null,
+      hub_longitude: null,
       pickup_latitude: null,
       pickup_longitude: null,
       destination_latitude: null,
@@ -220,6 +230,10 @@ describe('operations UI', () => {
       allocation_status: 'FAILED',
       allocation_reason: 'No available vehicle can carry the required item count',
       item_count: 35,
+      order_count: 1,
+      order_items: [],
+      hub_latitude: null,
+      hub_longitude: null,
     })
     vi.mocked(operationsApi.tracking).mockResolvedValue({
       id: 22,
@@ -232,6 +246,10 @@ describe('operations UI', () => {
       allocation_status: 'FAILED',
       allocation_reason: 'No available vehicle can carry the required item count',
       item_count: 35,
+      order_count: 1,
+      order_items: [],
+      hub_latitude: null,
+      hub_longitude: null,
       pickup_latitude: null,
       pickup_longitude: null,
       destination_latitude: null,

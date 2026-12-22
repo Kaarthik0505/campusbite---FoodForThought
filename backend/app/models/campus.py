@@ -16,6 +16,8 @@ class Campus(TimestampMixin, Base):
     pickup_point_name: Mapped[str] = mapped_column(String(160), nullable=False)
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    operation_hub_latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
+    operation_hub_longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     restaurants: Mapped[list["Restaurant"]] = relationship(back_populates="campus")

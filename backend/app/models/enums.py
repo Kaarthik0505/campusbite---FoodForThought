@@ -76,6 +76,9 @@ class VehicleType(str, Enum):
     SCOOTER = "SCOOTER"
     ELECTRIC_VEHICLE = "ELECTRIC_VEHICLE"
     VAN = "VAN"
+    TWO_WHEELER = "TWO_WHEELER"
+    MINI_TRUCK = "MINI_TRUCK"
+    CARGO_VAN = "CARGO_VAN"
 
 
 class FleetAllocationStatus(str, Enum):
