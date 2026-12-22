@@ -60,7 +60,7 @@ export function WorkspaceShell({
   const user = useAuthStore((state) => state.user)
   const clearSession = useAuthStore((state) => state.clearSession)
   const clearCart = useCartStore((state) => state.clearCart)
-  const info = workspaceInfo[role]
+  const info = workspaceInfo[role] ?? workspaceInfo.STUDENT
 
   return (
     <RoleGuard role={role}>
