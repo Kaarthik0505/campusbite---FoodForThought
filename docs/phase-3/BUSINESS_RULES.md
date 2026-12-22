@@ -360,8 +360,12 @@ At this stage:
 - The restaurant marks the batch READY.
 - Member 2 publishes the agreed `batch.ready` event after the state transaction commits; Member 3's
   operations dashboard consumes it.
-- Member 3 can assign a delivery partner.
-- Delivery partner assignment and collection are simulated; no real third-party integration is implied.
+- Member 3 configures supported fleet classes, per-campus vehicles, and abstract menu-item load
+  units. The dashboard recommends a compatible vehicle, but an operations user must explicitly
+  select and assign it.
+- Vehicle assignment and movement are simulated; no real third-party, live-GPS, weight, or volume
+  integration is implied. Dispatch is blocked until the vehicle reaches the restaurant, and campus
+  arrival is blocked until the simulated route reaches the pickup point.
 
 **Important distinction:** READY does not mean the food has reached the campus pickup point. Arrival is a separate operations status.
 
@@ -369,9 +373,10 @@ At this stage:
 
 After READY, Member 3 owns the delivery workflow:
 
-- ASSIGNED – Delivery partner assigned.
-- DISPATCHED – Delivery partner has collected the food and started delivery.
-- ARRIVED – Delivery partner has reached the central campus pickup point.
+- ASSIGNED – Compatible fleet vehicle explicitly assigned by operations.
+- DISPATCHED – Vehicle has reached the restaurant and operations marks it as departed with the food.
+- ARRIVED – Simulated vehicle route has reached the central campus pickup point and operations
+  records arrival.
 - COMPLETED – Pickup verification has successfully finished the batch, which is then closed. The
   exact technical condition for determining batch-wide pickup completion must be coordinated
   without changing this lifecycle meaning.

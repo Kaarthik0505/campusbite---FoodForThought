@@ -8,10 +8,13 @@ from app.core.exceptions import DomainError
 from app.core.security import create_access_token
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
-from app.models.delivery import DeliveryAssignment
+from app.models.delivery import DeliveryAssignment, DeliveryTracking
 from app.models.enums import (
     AssignmentStatus,
     BatchStatus,
+    DeliveryTrackingStatus,
+    FleetAllocationStatus,
+    FleetRouteMilestone,
     OrderStatus,
     PaymentStatus,
     Role,
@@ -87,6 +90,24 @@ def create_operations_entities(db):
     return campus, restaurant, student, operations, slot, batch
 
 
+def create_tracking(db, batch, status=DeliveryTrackingStatus.AWAITING_PICKUP):
+    tracking = DeliveryTracking(
+        batch_id=batch.id,
+        status=status,
+        allocation_status=FleetAllocationStatus.ALLOCATED,
+        route_milestone=FleetRouteMilestone.AT_RESTAURANT,
+        route_progress=50,
+        route_waypoints=[
+            {"latitude": 0.0, "longitude": 0.0},
+            {"latitude": 0.5, "longitude": 0.5},
+            {"latitude": 1.0, "longitude": 1.0},
+        ],
+    )
+    db.add(tracking)
+    db.commit()
+    return tracking
+
+
 def test_operations_routes_require_operations_role(client, db) -> None:
     _, _, _, _, _, _ = create_operations_entities(db)
     student = db.scalar(select(User).where(User.role == Role.STUDENT))
@@ -101,10 +122,7 @@ def test_operations_routes_require_operations_role(client, db) -> None:
 @pytest.mark.parametrize(
     ("path", "payload"),
     [
-        ("/api/v1/operations/batches/1/assignment", {
-            "partner_name": "Campus Driver",
-            "partner_phone": "+10000000000",
-        }),
+        ("/api/v1/operations/batches/1/allocation/assign", {"vehicle_id": 1}),
         ("/api/v1/operations/batches/1/dispatch", None),
         ("/api/v1/operations/batches/1/arrival", None),
         ("/api/v1/operations/orders/1/pickup/verify", {"otp_code": "123456"}),
@@ -142,6 +160,7 @@ def test_assignment_dispatch_and_arrival_are_transactional(db) -> None:
     assert assignment.status == AssignmentStatus.ASSIGNED
     db.refresh(batch)
     assert batch.status == BatchStatus.ASSIGNED
+    tracking = create_tracking(db, batch)
 
     batch = dispatch_batch(db, batch_id=batch.id)
     assignment = db.scalar(
@@ -152,6 +171,8 @@ def test_assignment_dispatch_and_arrival_are_transactional(db) -> None:
     db.refresh(batch)
     assert batch.status == BatchStatus.DISPATCHED
 
+    tracking.status = DeliveryTrackingStatus.ARRIVED
+    db.commit()
     batch = arrival_batch(db, batch_id=batch.id)
     assignment = db.scalar(
         select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
@@ -196,6 +217,7 @@ def test_delivery_progress_moves_from_picked_up_to_in_transit(db) -> None:
         partner_name="Campus Driver",
         partner_phone="+10000000000",
     )
+    create_tracking(db, batch)
     dispatch_batch(db, batch_id=batch.id)
 
     assignment = update_assignment_status(
@@ -267,6 +289,7 @@ def test_in_transit_route_publishes_committed_status_and_exposes_it_in_queue(
         partner_name="Campus Driver",
         partner_phone="+10000000000",
     )
+    create_tracking(db, batch)
     dispatch_batch(db, batch_id=batch.id)
     events: list[dict[str, object]] = []
 

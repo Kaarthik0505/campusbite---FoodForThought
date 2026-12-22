@@ -157,4 +157,32 @@ describe('empty restaurant batches', () => {
     expect(screen.getByText(/Shared charge/)).toHaveTextContent('Shared charge ₹0.00')
     expect(screen.getByText(/Platform fee/)).toHaveTextContent('Platform fee ₹0.00')
   })
+
+  it('shows synchronized assigned vehicle capacity and route progress', () => {
+    renderWithClient(
+      <BatchDetail
+        batch={{
+          ...emptyBatchDetail,
+          vehicle_name: 'North campus two-wheeler',
+          vehicle_type: 'TWO_WHEELER',
+          vehicle_capacity: '1-8',
+          item_count: 4,
+          order_count: 2,
+          used_capacity: 6,
+          remaining_capacity: 2,
+          tracking_status: 'PARTNER_ASSIGNED',
+          route_progress: 50,
+          route_milestone: 'HUB_TO_RESTAURANT',
+          route_is_schematic: true,
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/North campus two-wheeler assigned/)).toBeInTheDocument()
+    expect(screen.getByText(/Capacity 1-8 load units · 6 used · 2 remaining · 4 items across 2 orders/))
+      .toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Simulated fleet route progress' }))
+      .toHaveAttribute('aria-valuenow', '50')
+    expect(screen.getByText(/schematic locations/)).toBeInTheDocument()
+  })
 })

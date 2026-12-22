@@ -7,7 +7,8 @@ from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.campus import Campus
-from app.models.enums import Role, SlotStatus
+from app.models.delivery import DeliveryPartner, FleetClassConfig, FleetVehicle
+from app.models.enums import Role, SlotStatus, VehicleType
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
 from app.models.user import User
@@ -82,10 +83,19 @@ def seed_data() -> None:
                 name="North Campus",
                 code="NORTH",
                 pickup_point_name="North Campus Main Gate",
+                latitude=Decimal("12.971600"),
+                longitude=Decimal("77.594600"),
+                operation_hub_latitude=Decimal("12.965000"),
+                operation_hub_longitude=Decimal("77.588000"),
                 is_active=True,
             )
             db.add(north)
             db.flush()
+        elif north.latitude is None:
+            north.latitude = Decimal("12.971600")
+            north.longitude = Decimal("77.594600")
+            north.operation_hub_latitude = Decimal("12.965000")
+            north.operation_hub_longitude = Decimal("77.588000")
 
         south = db.scalar(select(Campus).where(Campus.code == "SOUTH"))
         if south is None:
@@ -93,10 +103,19 @@ def seed_data() -> None:
                 name="South Campus",
                 code="SOUTH",
                 pickup_point_name="South Campus Library Entrance",
+                latitude=Decimal("12.935200"),
+                longitude=Decimal("77.624500"),
+                operation_hub_latitude=Decimal("12.928500"),
+                operation_hub_longitude=Decimal("77.618000"),
                 is_active=True,
             )
             db.add(south)
             db.flush()
+        elif south.latitude is None:
+            south.latitude = Decimal("12.935200")
+            south.longitude = Decimal("77.624500")
+            south.operation_hub_latitude = Decimal("12.928500")
+            south.operation_hub_longitude = Decimal("77.618000")
 
         restaurants: list[Restaurant] = []
         for campus, name, cuisine in (
@@ -115,10 +134,15 @@ def seed_data() -> None:
                     name=name,
                     cuisine_type=cuisine,
                     base_delivery_fee=Decimal("50.00"),
+                    latitude=north.latitude if campus.id == north.id else south.latitude,
+                    longitude=north.longitude if campus.id == north.id else south.longitude,
                     is_active=True,
                 )
                 db.add(restaurant)
                 db.flush()
+            elif restaurant.latitude is None:
+                restaurant.latitude = campus.latitude
+                restaurant.longitude = campus.longitude
             restaurants.append(restaurant)
 
         password_hash = hash_password(DEMO_PASSWORD)
@@ -156,6 +180,78 @@ def seed_data() -> None:
                 )
         db.flush()
 
+        class_defaults = (
+            (VehicleType.TWO_WHEELER, 4, 1, 8),
+            (VehicleType.MINI_TRUCK, 2, 9, 25),
+            (VehicleType.CARGO_VAN, 2, 26, 60),
+        )
+        for vehicle_type, maximum_count, minimum_capacity, maximum_capacity in class_defaults:
+            config = db.scalar(
+                select(FleetClassConfig).where(
+                    FleetClassConfig.vehicle_type == vehicle_type
+                )
+            )
+            if config is None:
+                db.add(
+                    FleetClassConfig(
+                        vehicle_type=vehicle_type,
+                        maximum_fleet_count=maximum_count,
+                        minimum_vehicle_capacity=minimum_capacity,
+                        maximum_vehicle_capacity=maximum_capacity,
+                    )
+                )
+
+        vehicle_defaults = (
+            ("TWO-WHEELER-1", "Two-wheeler 1", VehicleType.TWO_WHEELER, 1, 8),
+            ("MINI-TRUCK-1", "Mini truck 1", VehicleType.MINI_TRUCK, 9, 25),
+            ("CARGO-VAN-1", "Cargo van 1", VehicleType.CARGO_VAN, 26, 60),
+        )
+        for campus in (north, south):
+            vehicles: dict[VehicleType, FleetVehicle] = {}
+            for code_suffix, name_suffix, vehicle_type, minimum, maximum in vehicle_defaults:
+                code = f"{campus.code}-{code_suffix}"
+                vehicle = db.scalar(
+                    select(FleetVehicle).where(FleetVehicle.code == code)
+                )
+                if vehicle is None:
+                    vehicle = FleetVehicle(
+                        code=code,
+                        name=f"{campus.name} {name_suffix}",
+                        vehicle_type=vehicle_type,
+                        campus_id=campus.id,
+                        min_item_capacity=minimum,
+                        max_item_capacity=maximum,
+                        is_active=True,
+                        is_operational=True,
+                        is_available=True,
+                        latitude=campus.operation_hub_latitude or campus.latitude,
+                        longitude=campus.operation_hub_longitude or campus.longitude,
+                    )
+                    db.add(vehicle)
+                    db.flush()
+                vehicles[vehicle_type] = vehicle
+
+            partner_defaults = (
+                ("two-wheeler-partner@campusbite.local", "Two-wheeler Partner", "+910000000001", VehicleType.TWO_WHEELER),
+                ("mini-truck-partner@campusbite.local", "Mini-truck Partner", "+910000000002", VehicleType.MINI_TRUCK),
+                ("cargo-partner@campusbite.local", "Cargo Partner", "+910000000003", VehicleType.CARGO_VAN),
+            )
+            for email, name, phone, vehicle_type in partner_defaults:
+                partner = db.scalar(
+                    select(DeliveryPartner).where(DeliveryPartner.phone == phone)
+                )
+                if partner is None:
+                    partner = DeliveryPartner(
+                        name=name,
+                        phone=phone,
+                        campus_id=campus.id,
+                        vehicle_id=vehicles[vehicle_type].id,
+                        is_active=True,
+                        is_approved=True,
+                        is_available=True,
+                    )
+                    db.add(partner)
+
         for restaurant in restaurants:
             item_data = RESTAURANT_MENUS[restaurant.name]
             for name, description, price in item_data:
@@ -173,6 +269,7 @@ def seed_data() -> None:
                             description=description,
                             price=Decimal(price),
                             is_available=True,
+                            load_units=1,
                         )
                     )
 

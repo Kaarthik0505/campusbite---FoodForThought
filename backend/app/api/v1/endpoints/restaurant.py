@@ -1,6 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_role
@@ -8,6 +9,7 @@ from app.core.exceptions import DomainError
 from app.db.session import get_db
 from app.models.batch import DeliveryBatch
 from app.models.enums import BatchStatus, Role
+from app.models.delivery import DeliveryTracking
 from app.models.user import User
 from app.schemas.restaurant import (
     BatchDetailRead,
@@ -67,6 +69,10 @@ def _queue_item(
 
 def _detail_response(db: Session, batch: DeliveryBatch) -> BatchDetailRead:
     orders = load_batch_orders(db, batch)
+    tracking = db.scalar(
+        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+    )
+    vehicle = tracking.vehicle if tracking is not None else None
     refund_statuses = item_refund_statuses(db, [order.id for order in orders])
     preparation: dict[int, PreparationItemRead] = {}
     order_reads: list[BatchOrderRead] = []
@@ -135,6 +141,26 @@ def _detail_response(db: Session, batch: DeliveryBatch) -> BatchDetailRead:
         preparation_items=sorted(
             preparation.values(), key=lambda item: item.name.lower()
         ),
+        vehicle_type=vehicle.vehicle_type.value if vehicle else None,
+        vehicle_name=vehicle.name if vehicle else None,
+        vehicle_capacity=(
+            f"{vehicle.min_item_capacity}-{vehicle.max_item_capacity}"
+            if vehicle
+            else None
+        ),
+        allocation_status=(
+            tracking.allocation_status.value if tracking else None
+        ),
+        tracking_status=tracking.status.value if tracking else None,
+        item_count=tracking.item_count if tracking else None,
+        order_count=tracking.order_count if tracking else None,
+        used_capacity=tracking.used_capacity if tracking else None,
+        remaining_capacity=tracking.remaining_capacity if tracking else None,
+        route_progress=tracking.route_progress if tracking else None,
+        route_milestone=(
+            tracking.route_milestone.value if tracking else None
+        ),
+        route_is_schematic=tracking.route_is_schematic if tracking else None,
     )
 
 

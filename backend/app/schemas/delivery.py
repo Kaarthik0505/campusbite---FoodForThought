@@ -11,6 +11,9 @@ class DeliveryAssignmentRead(TimestampedRead):
     batch_id: int
     partner_name: str | None
     partner_phone: str | None
+    partner_id: int | None = None
+    vehicle_id: int | None = None
+    item_count: int | None = None
     status: AssignmentStatus
     assigned_at: datetime | None
     dispatched_at: datetime | None

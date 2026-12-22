@@ -107,6 +107,8 @@ operations dashboard.
 | `delivery.arrived` | batch | arrival timestamp and pickup point id/name | Member 3 | Members 1, 2 |
 | `pickup.available` | order | order id and availability timestamp; credential fetched via authorized REST route | Member 3/shared pickup workflow | Member 1 |
 | `pickup.completed` | order | order id, collected timestamp, current order status | Member 3 | Members 1, 2, 3 |
+| `fleet.allocated` | batch | batch id, vehicle type, used/remaining capacity, route milestone | Member 3 after allocation transaction commits | Member 2 and authorized batch/campus operations consumers; student receives only route milestone/progress via existing order/batch refetch |
+| `fleet.progress` | batch | batch id, route milestone, route progress, tracking status | Member 3 after progress commit | Members 1, 2, 3 through authorized rooms; no coordinates, credentials, partner contact or student contents |
 | `order.item_rejected` | order | `order_id`, `batch_id`, `restaurant_id`, `campus_id`, `rejected_item_ids`, `order_status`, `payment_status`, `refund_kind`, `refund_status` | Member 2 after the rejection/refund transaction commits | Member 1 student order view; no broad batch, restaurant, campus, or operations broadcast |
 
 The payload table is a versioned contract proposal. For remaining event publishers, owners must

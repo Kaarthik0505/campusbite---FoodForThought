@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.dependencies import require_role
 from app.db.session import get_db
 from app.models.batch import DeliveryBatch
+from app.models.delivery import DeliveryTracking
 from app.models.enums import OrderStatus, Role
 from app.models.order import Order
 from app.models.user import User
@@ -123,6 +124,11 @@ def get_my_order(
         raise HTTPException(status_code=404, detail="Order not found")
     order_read = OrderRead.model_validate(order)
     refund_status_by_item = item_refund_statuses(db, [order.id])
+    tracking = None
+    if order.batch_id is not None:
+        tracking = db.scalar(
+            select(DeliveryTracking).where(DeliveryTracking.batch_id == order.batch_id)
+        )
     return order_read.model_copy(
         update={
             "items": [
@@ -130,7 +136,11 @@ def get_my_order(
                     update={"refund_status": refund_status_by_item.get(item.id)}
                 )
                 for item in order_read.items
-            ]
+            ],
+            "fleet_status": tracking.status.value if tracking else None,
+            "route_milestone": tracking.route_milestone.value if tracking else None,
+            "route_progress": tracking.route_progress if tracking else None,
+            "route_is_schematic": tracking.route_is_schematic if tracking else None,
         }
     )
 

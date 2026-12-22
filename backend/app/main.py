@@ -12,6 +12,7 @@ from app.core.exceptions import DomainError
 from app.core.logging import configure_logging
 from app.db.session import SessionLocal
 from app.services.slot_event_outbox import run_slot_scheduler
+from app.services.fleet_service import run_fleet_tracking_scheduler
 
 configure_logging()
 
@@ -21,6 +22,7 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     scheduler_task: asyncio.Task[None] | None = None
+    fleet_tracker_task: asyncio.Task[None] | None = None
     if not getattr(application.state, "disable_slot_scheduler", False):
         scheduler_task = asyncio.create_task(
             run_slot_scheduler(
@@ -29,7 +31,12 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             ),
             name="campusbite-slot-event-scheduler",
         )
+        fleet_tracker_task = asyncio.create_task(
+            run_fleet_tracking_scheduler(SessionLocal, interval_seconds=5.0),
+            name="campusbite-fleet-tracking-scheduler",
+        )
         application.state.slot_scheduler_task = scheduler_task
+        application.state.fleet_tracker_task = fleet_tracker_task
     try:
         yield
     finally:
@@ -39,7 +46,14 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
                 await scheduler_task
             except asyncio.CancelledError:
                 pass
+        if fleet_tracker_task is not None:
+            fleet_tracker_task.cancel()
+            try:
+                await fleet_tracker_task
+            except asyncio.CancelledError:
+                pass
         application.state.slot_scheduler_task = None
+        application.state.fleet_tracker_task = None
 
 
 fastapi_app = FastAPI(title="CampusBite API", version="0.1.0", lifespan=lifespan)

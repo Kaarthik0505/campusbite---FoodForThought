@@ -13,6 +13,8 @@ const INVALIDATING_EVENTS = new Set([
   'restaurant.preparation_updated',
   'batch.ready',
   'order.item_rejected',
+  'fleet.allocated',
+  'fleet.progress',
 ])
 
 export function useRestaurantEvents(batchId?: number, orderIds: number[] = []) {
