@@ -143,6 +143,10 @@ return 404. Batch membership and preparation quantities are read only from the p
 Notes: `CREATED` batches are an internal pre-submission state and are hidden from the restaurant
 queue; `finalize_batch` promotes the batch to `SUBMITTED` and writes permanent `orders.batch_id`
 membership. Restaurants cannot reject finalized batches (no reject endpoint exists). Restaurant-side
+batch detail may return `null` for a legacy per-order fee or charge field. Clients must distinguish
+`null`/missing from zero: zero is a valid persisted value, while null means the historical snapshot
+cannot verify that charge. The aggregate `total_delivery_charge` must never be used as an individual
+order delivery fee or divided across batch members.
 events published after commit: `restaurant.batch_accepted`, `restaurant.preparation_updated`,
 `batch.ready` (plus `batch.updated` for each transition), delivered to the `batch`, `restaurant`, and
 `campus` rooms.

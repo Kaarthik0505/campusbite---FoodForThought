@@ -9,6 +9,11 @@ const currency = new Intl.NumberFormat('en-IN', {
   currency: 'INR',
 })
 
+function formatOptionalCurrency(value: string | null | undefined): string {
+  if (value == null) return 'Not available'
+  return currency.format(Number(value))
+}
+
 function itemStatusLabel(item: BatchOrderItem): string | null {
   if (item.rejected_at == null) return null
   if (item.refund_status === 'REFUNDED') return 'Rejected · refunded'
@@ -31,8 +36,7 @@ function hasMissingPerOrderFeeSnapshots(batch: BatchDetail): boolean {
 }
 
 export function BatchDetail({ batch }: { batch: BatchDetail }) {
-  const showLegacyFeeWarning =
-    batch.total_delivery_charge == null && hasMissingPerOrderFeeSnapshots(batch)
+  const showLegacyFeeWarning = hasMissingPerOrderFeeSnapshots(batch)
 
   return (
     <div className="space-y-6">
@@ -88,10 +92,10 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
                       </p>
                       <p className="mt-1 text-xs">
                         Items {currency.format(Number(order.items_subtotal))} · Item tax{' '}
-                        {currency.format(Number(order.direct_item_tax_total))} · Shared charge{' '}
-                        {currency.format(Number(order.shared_item_charge_amount))} · Delivery fee{' '}
-                        {currency.format(Number(order.delivery_fee))} · Platform fee{' '}
-                        {currency.format(Number(order.platform_fee))}
+                        {formatOptionalCurrency(order.direct_item_tax_total)} · Shared charge{' '}
+                        {formatOptionalCurrency(order.shared_item_charge_amount)} · Delivery fee{' '}
+                        {formatOptionalCurrency(order.delivery_fee)} · Platform fee{' '}
+                        {formatOptionalCurrency(order.platform_fee)}
                       </p>
                     </div>
                   </div>
