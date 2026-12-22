@@ -86,7 +86,7 @@ export function SpecialInstructionsSheet({
       >
         <button
           aria-label="Close item details"
-          className="absolute -top-12 right-5 grid size-10 place-items-center rounded-full bg-white text-swiggy-ink shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-green"
+          className="absolute -top-12 right-5 grid size-10 place-items-center rounded-full bg-white text-swiggy-ink shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
           onClick={onClose}
           ref={closeButtonRef}
           type="button"
@@ -108,10 +108,10 @@ export function SpecialInstructionsSheet({
 
           <div className="mt-5 flex items-center justify-between">
             <span className="text-sm font-semibold text-swiggy-ink">Quantity</span>
-            <div className="inline-flex items-center gap-3 rounded-full border border-swiggy-green bg-swiggy-green-soft px-2 py-1 text-swiggy-green-dark">
+            <div className="inline-flex items-center gap-3 rounded-full border border-swiggy-orange bg-swiggy-orange-soft px-2 py-1 text-swiggy-orange">
               <button
                 aria-label={`Decrease ${item.name} quantity`}
-                className="grid size-8 place-items-center rounded-full text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-green"
+                className="grid size-8 place-items-center rounded-full text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
                 disabled={quantity <= 1}
                 onClick={() => setQuantity((current) => Math.max(1, current - 1))}
                 type="button"
@@ -123,7 +123,7 @@ export function SpecialInstructionsSheet({
               </span>
               <button
                 aria-label={`Increase ${item.name} quantity`}
-                className="grid size-8 place-items-center rounded-full text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-green"
+                className="grid size-8 place-items-center rounded-full text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
                 onClick={() => setQuantity((current) => current + 1)}
                 type="button"
               >
@@ -137,7 +137,7 @@ export function SpecialInstructionsSheet({
               Special instructions <span className="font-normal text-swiggy-muted">· optional</span>
             </span>
             <textarea
-              className="mt-2 min-h-24 w-full resize-y rounded-xl border border-swiggy-border bg-white p-3 text-sm text-swiggy-ink outline-none placeholder:text-swiggy-muted focus:border-swiggy-green focus:ring-2 focus:ring-swiggy-green/15"
+              className="mt-2 min-h-24 w-full resize-y rounded-xl border border-swiggy-border bg-white p-3 text-sm text-swiggy-ink outline-none placeholder:text-swiggy-muted focus:border-swiggy-orange focus:ring-2 focus:ring-swiggy-orange/15"
               onChange={(event) => setSpecialInstructions(event.target.value)}
               placeholder="Any preferences for this item?"
               value={specialInstructions}
@@ -146,7 +146,7 @@ export function SpecialInstructionsSheet({
 
           <div className="sticky bottom-0 -mx-5 mt-5 border-t border-swiggy-border bg-white px-5 pb-2 pt-4">
             <button
-              className="w-full rounded-xl bg-swiggy-green px-4 py-3.5 text-sm font-extrabold text-white transition hover:bg-swiggy-green-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-green"
+              className="w-full rounded-xl bg-swiggy-orange px-4 py-3.5 text-sm font-extrabold text-white transition hover:bg-[#e64a00] active:bg-[#cc4200] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
               onClick={() => onAdd(quantity, specialInstructions)}
               type="button"
             >

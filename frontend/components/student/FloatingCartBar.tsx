@@ -72,7 +72,7 @@ export function FloatingCartBar({
           </p>
         </div>
         <Link
-          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-swiggy-green px-4 py-3 text-sm font-extrabold text-white transition hover:bg-swiggy-green-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-green"
+          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-swiggy-orange px-4 py-3 text-sm font-extrabold text-white transition hover:bg-[#e64a00] active:bg-[#cc4200] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
           href={href}
         >
           View cart

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import { useParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Clock3, Users } from 'lucide-react'
 import { ErrorState } from '@/components/common/ErrorState'
@@ -10,10 +10,12 @@ import { LoadingState } from '@/components/common/LoadingState'
 import { slotQueryKeys, slotsApi } from '@/services/api/client'
 import { useCampusBiteWebSocket } from '@/services/websocket/client'
 import { useAuthStore } from '@/store/useAuthStore'
+import { getCampusOutletHref } from '@/components/student/campusOutletNavigation'
 import type { CampusBiteEvent } from '@/types/websocket'
 
 export default function SlotDetailPage() {
   const params = useParams<{ slotId: string }>()
+  const router = useRouter()
   const slotId = Number(params.slotId)
   const accessToken = useAuthStore((state) => state.accessToken)
   const user = useAuthStore((state) => state.user)
@@ -64,11 +66,20 @@ export default function SlotDetailPage() {
     ),
     refetchInterval: 15_000,
   })
+  const shouldOpenOutlet =
+    slotQuery.data?.status === 'OPEN' && slotQuery.data.is_joined
+  useEffect(() => {
+    const slot = slotQuery.data
+    if (shouldOpenOutlet && slot) {
+      router.replace(getCampusOutletHref(slot.id, slot.restaurant_id))
+    }
+  }, [router, shouldOpenOutlet, slotQuery.data])
 
   const joinMutation = useMutation({
     mutationFn: () => slotsApi.join(accessToken ?? '', slotId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
+    onSuccess: async (slot) => {
+      await queryClient.invalidateQueries({ queryKey: slotQueryKeys.all })
+      router.push(getCampusOutletHref(slot.id, slot.restaurant_id))
     },
   })
   const leaveMutation = useMutation({
@@ -85,7 +96,7 @@ export default function SlotDetailPage() {
   if (slotQuery.isError || !slotQuery.data) {
     return (
       <div className="space-y-5">
-        <Link className="inline-flex items-center gap-2 text-sm font-semibold text-primary" href="/student/slots">
+        <Link className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-orange" href="/student/slots">
           <ArrowLeft aria-hidden="true" className="size-4" />
           Back to slots
         </Link>
@@ -96,6 +107,8 @@ export default function SlotDetailPage() {
 
   const slot = slotQuery.data
   const canMutate = slot.status === 'OPEN'
+  if (shouldOpenOutlet) return <LoadingState label="Opening your campus outlet..." />
+
   const remainingMs = Math.max(0, new Date(slot.expires_at).getTime() - now)
   const remaining =
     now === 0
@@ -106,7 +119,7 @@ export default function SlotDetailPage() {
 
   return (
     <div className="space-y-6">
-      <Link className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-green-dark" href="/student/slots">
+      <Link className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-orange" href="/student/slots">
         <ArrowLeft aria-hidden="true" className="size-4" />
         All campus slots
       </Link>
@@ -125,7 +138,7 @@ export default function SlotDetailPage() {
           </div>
           <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${
             canMutate
-              ? 'bg-swiggy-green-soft text-swiggy-green-dark'
+              ? 'bg-swiggy-orange-soft text-swiggy-orange'
               : 'bg-swiggy-canvas text-swiggy-muted'
           }`}>
             {slot.status}
@@ -154,7 +167,7 @@ export default function SlotDetailPage() {
         {slot.is_joined && canMutate ? (
           <Link
             className="mt-5 flex min-h-12 w-full items-center justify-center rounded-xl bg-swiggy-orange px-4 py-3 text-sm font-extrabold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
-            href={`/student/slots/${slotId}/order`}
+            href={getCampusOutletHref(slot.id, slot.restaurant_id)}
           >
             Order Now
           </Link>

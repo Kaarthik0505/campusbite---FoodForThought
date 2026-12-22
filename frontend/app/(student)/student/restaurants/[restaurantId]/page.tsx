@@ -9,8 +9,10 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { ErrorState } from '@/components/common/ErrorState'
 import { LoadingState } from '@/components/common/LoadingState'
 import { AddToCartButton } from '@/components/student/AddToCartButton'
+import { DietFilterChips } from '@/components/student/DietFilterChips'
 import { DishSearchInput } from '@/components/student/DishSearchInput'
 import { FloatingCartBar } from '@/components/student/FloatingCartBar'
+import { getCampusOutletHref } from '@/components/student/campusOutletNavigation'
 import { RestaurantSummaryCard } from '@/components/student/RestaurantSummaryCard'
 import { SpecialInstructionsSheet } from '@/components/student/SpecialInstructionsSheet'
 import {
@@ -171,7 +173,7 @@ export default function RestaurantDetailPage() {
     return (
       <div className="space-y-5">
         <Link
-          className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-green-dark"
+          className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-orange"
           href="/student/home"
         >
           <ArrowLeft aria-hidden="true" className="size-4" />
@@ -187,7 +189,7 @@ export default function RestaurantDetailPage() {
   return (
     <div className="space-y-6">
       <Link
-        className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-green-dark"
+        className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-orange"
         href="/student/home"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
@@ -226,7 +228,11 @@ export default function RestaurantDetailPage() {
         </p>
       ) : null}
 
-      <section aria-labelledby="restaurant-menu-heading" className="space-y-4">
+      <section
+        aria-labelledby="restaurant-menu-heading"
+        className="space-y-4"
+        id="menu-items"
+      >
         <div>
           <h2
             className="text-xl font-extrabold text-swiggy-ink"
@@ -240,6 +246,7 @@ export default function RestaurantDetailPage() {
         </div>
 
         <DishSearchInput onChange={setDishSearch} value={dishSearch} />
+        <DietFilterChips context="Restaurant menu" />
 
         {menuQuery.isLoading ? (
           <LoadingState label="Loading menu items..." />
@@ -303,13 +310,23 @@ export default function RestaurantDetailPage() {
 
       {activeSlot && userId !== null && menuQuery.data ? (
         <FloatingCartBar
-          href={`/student/slots/${activeSlot.id}/order`}
+          href={getCampusOutletHref(activeSlot.id, activeSlot.restaurant_id)}
           menuItems={menuQuery.data}
           restaurantId={restaurantId}
           restaurantName={restaurant.name}
           slotId={activeSlot.id}
           userId={userId}
         />
+      ) : null}
+      {menuQuery.data?.length ? (
+        <a
+          className="fixed bottom-[calc(156px+env(safe-area-inset-bottom))] z-30 grid size-14 place-items-center rounded-full bg-swiggy-orange text-[10px] font-extrabold text-white shadow-fab focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+          href="#menu-items"
+          style={{ right: 'max(16px, calc(50vw - 199px))' }}
+        >
+          ITEMS
+          <span className="sr-only">{menuQuery.data.length} menu items</span>
+        </a>
       ) : null}
       {selectedItem ? (
         <SpecialInstructionsSheet

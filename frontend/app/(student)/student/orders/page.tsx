@@ -143,7 +143,7 @@ export default function StudentOrdersPage() {
                         className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
                           order.status === 'CANCELLED'
                             ? 'bg-swiggy-canvas text-swiggy-muted'
-                            : 'bg-swiggy-green-soft text-swiggy-green-dark'
+                            : 'bg-swiggy-orange-soft text-swiggy-orange'
                         }`}
                       >
                         {order.status.replaceAll('_', ' ')}
