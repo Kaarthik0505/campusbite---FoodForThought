@@ -132,4 +132,29 @@ describe('empty restaurant batches', () => {
       screen.getByText(/Legacy order snapshots are missing per-order fee or charge details/),
     ).toBeInTheDocument()
   })
+
+  it('shows missing and zero per-order pricing fields distinctly', () => {
+    const legacyBatch = {
+      ...batchWithPerOrderFeeSnapshots,
+      total_delivery_charge: '12.00',
+      orders: [
+        {
+          ...batchWithPerOrderFeeSnapshots.orders[0],
+          direct_item_tax_total: null,
+          shared_item_charge_amount: '0.00',
+          delivery_fee: null,
+          platform_fee: '0.00',
+        },
+      ],
+    } as unknown as BatchDetailData
+    renderWithClient(<BatchDetail batch={legacyBatch} />)
+
+    expect(
+      screen.getByText(/Legacy order snapshots are missing per-order fee or charge details/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Delivery fee/)).toHaveTextContent('Delivery fee Not available')
+    expect(screen.getByText(/Item tax/)).toHaveTextContent('Item tax Not available')
+    expect(screen.getByText(/Shared charge/)).toHaveTextContent('Shared charge ₹0.00')
+    expect(screen.getByText(/Platform fee/)).toHaveTextContent('Platform fee ₹0.00')
+  })
 })

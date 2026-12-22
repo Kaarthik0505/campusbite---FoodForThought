@@ -2833,19 +2833,47 @@
             "title": "Items Subtotal"
           },
           "direct_item_tax_total": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Direct Item Tax Total"
           },
           "shared_item_charge_amount": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Shared Item Charge Amount"
           },
           "delivery_fee": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Delivery Fee"
           },
           "platform_fee": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Platform Fee"
           },
           "total_amount": {

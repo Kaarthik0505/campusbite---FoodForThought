@@ -656,13 +656,13 @@ export interface components {
             /** Items Subtotal */
             items_subtotal: string;
             /** Direct Item Tax Total */
-            direct_item_tax_total: string;
+            direct_item_tax_total: string | null;
             /** Shared Item Charge Amount */
-            shared_item_charge_amount: string;
+            shared_item_charge_amount: string | null;
             /** Delivery Fee */
-            delivery_fee: string;
+            delivery_fee: string | null;
             /** Platform Fee */
-            platform_fee: string;
+            platform_fee: string | null;
             /** Total Amount */
             total_amount: string;
             /**
