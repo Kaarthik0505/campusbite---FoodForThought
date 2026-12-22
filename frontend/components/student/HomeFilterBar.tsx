@@ -1,89 +1,108 @@
 'use client'
 
+import {
+  ArrowUpDown,
+  Filter,
+  Leaf,
+  Star,
+  Zap,
+} from 'lucide-react'
+
 type HomeFilterBarProps = Readonly<{
-  cuisines: string[]
-  selectedCuisine: string
   openSlotsOnly: boolean
   lowFeeFirst: boolean
-  onSelectAll: () => void
-  onToggleOpenSlots: () => void
-  onToggleLowFee: () => void
-  onSelectCuisine: (cuisine: string) => void
+  fastDeliveryOnly: boolean
+  vegetarianOnly: boolean
+  ratingsOnly: boolean
+  onToggleFilter: () => void
+  onToggleSort: () => void
+  onToggleFastDelivery: () => void
+  onToggleVegetarian: () => void
+  onToggleRatings: () => void
 }>
 
 const basePillClass =
-  'shrink-0 rounded-full border border-swiggy-border bg-white px-3.5 py-1.5 text-xs font-semibold transition'
+  'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-[#D1D5DB] bg-white px-3 text-xs font-semibold text-[#02060C] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5200]'
 
 export function HomeFilterBar({
-  cuisines,
-  selectedCuisine,
   openSlotsOnly,
   lowFeeFirst,
-  onSelectAll,
-  onToggleOpenSlots,
-  onToggleLowFee,
-  onSelectCuisine,
+  fastDeliveryOnly,
+  vegetarianOnly,
+  ratingsOnly,
+  onToggleFilter,
+  onToggleSort,
+  onToggleFastDelivery,
+  onToggleVegetarian,
+  onToggleRatings,
 }: HomeFilterBarProps) {
-  const allSelected =
-    selectedCuisine === 'All' && !openSlotsOnly && !lowFeeFirst
+  const activeClass = 'border-[#FF5200] bg-[#FFEFE8] text-[#FF5200]'
 
   return (
-    <div className="sticky top-[60px] z-20 -mx-4 overflow-x-auto border-y border-swiggy-border bg-white/95 px-4 py-2 backdrop-blur no-scrollbar">
-      <div aria-label="Filter restaurants" className="flex w-max gap-2" role="group">
+    <div className="-mx-4 overflow-x-auto bg-white px-4 py-1 no-scrollbar">
+      <div aria-label="Restaurant filters" className="flex w-max gap-2" role="group">
         <button
-          aria-pressed={allSelected}
-          className={`${basePillClass} ${
-            allSelected
-              ? 'border-swiggy-orange bg-swiggy-orange-soft text-swiggy-orange'
-              : 'text-swiggy-ink'
-          }`}
-          onClick={onSelectAll}
-          type="button"
-        >
-          All
-        </button>
-        <button
+          aria-label="Filter demo restaurants with open slots"
           aria-pressed={openSlotsOnly}
-          className={`${basePillClass} ${
-            openSlotsOnly
-              ? 'border-swiggy-orange bg-swiggy-orange-soft text-swiggy-orange'
-              : 'text-swiggy-ink'
-          }`}
-          onClick={onToggleOpenSlots}
+          className={`${basePillClass} ${openSlotsOnly ? activeClass : ''}`}
+          onClick={onToggleFilter}
+          style={{ fontSize: '12px', fontWeight: 600 }}
           type="button"
         >
-          Open Slots
+          <Filter aria-hidden="true" className="size-3.5" />
+          Filter
         </button>
         <button
+          aria-label="Sort demo restaurants by lowest delivery fee"
           aria-pressed={lowFeeFirst}
-          className={`${basePillClass} ${
-            lowFeeFirst
-              ? 'border-swiggy-orange bg-swiggy-orange-soft text-swiggy-orange'
-              : 'text-swiggy-ink'
-          }`}
-          onClick={onToggleLowFee}
+          className={`${basePillClass} ${lowFeeFirst ? activeClass : ''}`}
+          onClick={onToggleSort}
+          style={{ fontSize: '12px', fontWeight: 600 }}
           type="button"
         >
-          Low Fee
+          <ArrowUpDown aria-hidden="true" className="size-3.5" />
+          Sort by
         </button>
-        {cuisines.map((cuisine) => {
-          const selected = selectedCuisine === cuisine
-          return (
-            <button
-              aria-pressed={selected}
-              className={`${basePillClass} ${
-                selected
-                  ? 'border-swiggy-orange bg-swiggy-orange-soft text-swiggy-orange'
-                  : 'text-swiggy-ink'
-              }`}
-              key={cuisine}
-              onClick={() => onSelectCuisine(cuisine)}
-              type="button"
-            >
-              {cuisine}
-            </button>
-          )
-        })}
+        <button
+          aria-pressed={fastDeliveryOnly}
+          className={`${basePillClass} ${fastDeliveryOnly ? activeClass : ''}`}
+          onClick={onToggleFastDelivery}
+          style={{ fontSize: '12px', fontWeight: 600 }}
+          type="button"
+        >
+          <Zap aria-hidden="true" className="size-3.5" />
+          Fast Delivery
+        </button>
+        <button
+          aria-pressed={vegetarianOnly}
+          className={`${basePillClass} ${vegetarianOnly ? activeClass : ''}`}
+          onClick={onToggleVegetarian}
+          style={{ fontSize: '12px', fontWeight: 600 }}
+          type="button"
+        >
+          <Leaf aria-hidden="true" className="size-3.5 text-[#1BA672]" />
+          Pure Veg
+        </button>
+        <button
+          aria-label="Offers are unavailable because CampusBite has no promotional discounts"
+          className={`${basePillClass} cursor-not-allowed text-[#9CA3AF]`}
+          disabled
+          title="CampusBite does not offer promotional discounts."
+          style={{ fontSize: '12px', fontWeight: 600 }}
+          type="button"
+        >
+          Offers
+        </button>
+        <button
+          aria-pressed={ratingsOnly}
+          className={`${basePillClass} ${ratingsOnly ? activeClass : ''}`}
+          onClick={onToggleRatings}
+          style={{ fontSize: '12px', fontWeight: 600 }}
+          type="button"
+        >
+          <Star aria-hidden="true" className="size-3.5" />
+          Ratings 4.0+
+        </button>
       </div>
     </div>
   )

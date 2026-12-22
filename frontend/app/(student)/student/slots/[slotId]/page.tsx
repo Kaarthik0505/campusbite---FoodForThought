@@ -85,7 +85,7 @@ export default function SlotDetailPage() {
   if (slotQuery.isError || !slotQuery.data) {
     return (
       <div className="space-y-5">
-        <Link className="inline-flex items-center gap-2 text-sm font-semibold text-primary" href="/student/slots">
+        <Link className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-orange" href="/student/slots">
           <ArrowLeft aria-hidden="true" className="size-4" />
           Back to slots
         </Link>
@@ -106,7 +106,7 @@ export default function SlotDetailPage() {
 
   return (
     <div className="space-y-6">
-      <Link className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-green-dark" href="/student/slots">
+      <Link className="inline-flex items-center gap-2 text-sm font-semibold text-swiggy-orange" href="/student/slots">
         <ArrowLeft aria-hidden="true" className="size-4" />
         All campus slots
       </Link>
@@ -125,7 +125,7 @@ export default function SlotDetailPage() {
           </div>
           <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${
             canMutate
-              ? 'bg-swiggy-green-soft text-swiggy-green-dark'
+              ? 'bg-swiggy-orange-soft text-swiggy-orange'
               : 'bg-swiggy-canvas text-swiggy-muted'
           }`}>
             {slot.status}

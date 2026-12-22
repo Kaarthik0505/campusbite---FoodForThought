@@ -1,22 +1,26 @@
 'use client'
 
-import Image from 'next/image'
-import { UtensilsCrossed } from 'lucide-react'
-import { restaurantImageForCuisine } from '@/components/student/RestaurantCard'
-
 type CuisineRailProps = Readonly<{
-  cuisines: string[]
-  selectedCuisine: string
-  onSelectCuisine: (cuisine: string) => void
+  selectedCategory: string
+  onSelectCategory: (category: string) => void
 }>
 
-export function CuisineRail({
-  cuisines,
-  selectedCuisine,
-  onSelectCuisine,
-}: CuisineRailProps) {
-  const options = ['All', ...cuisines]
+const categories = [
+  { label: 'Idli', filter: 'South Indian', emoji: '🥣' },
+  { label: 'Fried Rice', filter: 'Rice bowls', emoji: '🍚' },
+  { label: 'Burger', filter: 'Burgers', emoji: '🍔' },
+  { label: 'Biryani', filter: 'Indian', emoji: '🍛' },
+  { label: 'Dosa', filter: 'Dosa', emoji: '🫓' },
+  { label: 'Noodles', filter: 'Noodles', emoji: '🍜' },
+  { label: 'Samosa', filter: 'Indian', emoji: '🥟' },
+  { label: 'Coffee', filter: 'Coffee', emoji: '☕' },
+  { label: 'Pizza', filter: 'Pizza', emoji: '🍕' },
+]
 
+export function CuisineRail({
+  selectedCategory,
+  onSelectCategory,
+}: CuisineRailProps) {
   return (
     <section aria-labelledby="student-cuisine-heading" className="space-y-3">
       <h2
@@ -26,43 +30,32 @@ export function CuisineRail({
         What&apos;s on your mind?
       </h2>
       <div className="-mx-4 overflow-x-auto px-4 pb-1 no-scrollbar">
-        <div aria-label="Browse by cuisine" className="flex w-max gap-4" role="group">
-          {options.map((cuisine) => {
-            const selected = selectedCuisine === cuisine
+        <div aria-label="Browse food categories" className="flex w-max gap-3.5" role="group">
+          {categories.map((category) => {
+            const selected = selectedCategory === category.filter
             return (
               <button
                 aria-pressed={selected}
-                className="flex w-[68px] shrink-0 flex-col items-center gap-2 text-center"
-                key={cuisine}
-                onClick={() => onSelectCuisine(cuisine)}
+                className="flex w-[62px] shrink-0 flex-col items-center gap-1.5 text-center"
+                key={category.label}
+                onClick={() => onSelectCategory(category.filter)}
                 type="button"
               >
                 <span
-                  className={`relative grid size-[62px] place-items-center overflow-hidden rounded-full bg-swiggy-store-bg transition ${
-                    selected ? 'ring-2 ring-swiggy-orange ring-offset-2' : ''
+                  className={`grid size-[60px] place-items-center rounded-full border border-[#E5E7EB] bg-white text-[31px] shadow-[0_2px_8px_rgba(2,6,12,0.12)] transition ${
+                    selected ? 'ring-2 ring-[#FF5200] ring-offset-2' : ''
                   }`}
                 >
-                  {cuisine === 'All' ? (
-                    <UtensilsCrossed
-                      aria-hidden="true"
-                      className="size-6 text-swiggy-orange"
-                    />
-                  ) : (
-                    <Image
-                      alt=""
-                      className="object-cover"
-                      fill
-                      sizes="62px"
-                      src={restaurantImageForCuisine(cuisine)}
-                    />
-                  )}
+                  <span aria-hidden="true">{category.emoji}</span>
                 </span>
                 <span
-                  className={`max-w-full truncate text-xs ${
-                    selected ? 'font-bold text-swiggy-orange' : 'font-medium text-swiggy-ink'
+                  className={`max-w-full truncate text-[11px] ${
+                    selected
+                      ? 'font-bold text-[#FF5200]'
+                      : 'font-medium text-[#02060C]'
                   }`}
                 >
-                  {cuisine}
+                  {category.label}
                 </span>
               </button>
             )

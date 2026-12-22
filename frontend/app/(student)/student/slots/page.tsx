@@ -133,11 +133,11 @@ export default function StudentSlotsPage() {
           <Plus aria-hidden="true" className="size-4 text-swiggy-orange" />
           <h2 className="font-extrabold text-swiggy-ink">Create a slot</h2>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_180px_auto]">
-          <label className="text-sm">
+        <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 overflow-x-hidden">
+          <label className="min-w-0 text-sm">
             <span className="mb-2 block font-semibold text-swiggy-ink">Restaurant</span>
             <select
-              className="w-full rounded-lg border border-swiggy-border bg-white px-3 py-2 text-swiggy-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+              className="w-full min-w-0 max-w-full rounded-lg border border-swiggy-border bg-white px-3 py-2 text-swiggy-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
               onChange={(event) => setRestaurantId(event.target.value ? Number(event.target.value) : '')}
               value={restaurantId}
             >
@@ -149,10 +149,10 @@ export default function StudentSlotsPage() {
               ))}
             </select>
           </label>
-          <label className="text-sm">
+          <label className="min-w-0 text-sm">
             <span className="mb-2 block font-semibold text-swiggy-ink">Duration</span>
             <input
-              className="w-full rounded-lg border border-swiggy-border bg-white px-3 py-2 text-swiggy-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+              className="w-full min-w-0 max-w-full rounded-lg border border-swiggy-border bg-white px-3 py-2 text-swiggy-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
               max={60}
               min={30}
               onChange={(event) => setDuration(Number(event.target.value))}
@@ -161,7 +161,7 @@ export default function StudentSlotsPage() {
             />
           </label>
           <button
-            className="self-end rounded-lg bg-swiggy-orange px-4 py-2.5 text-sm font-bold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-full rounded-lg bg-swiggy-orange px-4 py-2.5 text-sm font-bold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-50"
             disabled={restaurantId === '' || duration < 30 || duration > 60 || createMutation.isPending}
             onClick={() => createMutation.mutate()}
             type="button"
@@ -234,7 +234,7 @@ export default function StudentSlotsPage() {
                             </div>
                             <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${
                               slot.status === 'OPEN'
-                                ? 'bg-swiggy-green-soft text-swiggy-green-dark'
+                                ? 'bg-swiggy-orange-soft text-swiggy-orange'
                                 : 'bg-swiggy-canvas text-swiggy-muted'
                             }`}>
                               {slot.status}
@@ -252,7 +252,7 @@ export default function StudentSlotsPage() {
                             <span>{slot.duration_minutes} min duration</span>
                           </div>
                           {slot.is_joined ? (
-                            <p className="mt-3 text-xs font-semibold text-swiggy-green-dark">You joined this slot</p>
+                            <p className="mt-3 text-xs font-semibold text-swiggy-orange">You joined this slot</p>
                           ) : null}
                           {slot.status === 'OPEN' && slot.is_joined ? (
                             <Link

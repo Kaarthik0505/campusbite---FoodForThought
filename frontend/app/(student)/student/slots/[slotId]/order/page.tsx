@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/common/ErrorState'
 import { EmptyState } from '@/components/common/EmptyState'
 import { LoadingState } from '@/components/common/LoadingState'
 import { AddToCartButton } from '@/components/student/AddToCartButton'
+import { DietFilterChips } from '@/components/student/DietFilterChips'
 import { DishSearchInput } from '@/components/student/DishSearchInput'
 import { FloatingCartBar } from '@/components/student/FloatingCartBar'
 import { RestaurantSummaryCard } from '@/components/student/RestaurantSummaryCard'
@@ -131,6 +132,13 @@ export default function SlotOrderPage() {
       `${item.name} ${item.description ?? ''}`.toLocaleLowerCase().includes(normalizedSearch),
     )
   }, [dishSearch, menuQuery.data])
+  const suggestedItems = (menuQuery.data ?? [])
+    .filter(
+      (item) =>
+        item.is_available &&
+        !selectedItems.some((selected) => selected.itemId === item.id),
+    )
+    .slice(0, 3)
   const canSubmit =
     slotQuery.data?.status === 'OPEN' &&
     slotQuery.data.is_joined &&
@@ -219,7 +227,7 @@ export default function SlotOrderPage() {
   if (slotQuery.isError || !slotQuery.data) {
     return (
       <div className="space-y-5">
-        <Link className="text-sm font-semibold text-swiggy-green-dark" href="/student/slots">
+        <Link className="text-sm font-semibold text-swiggy-orange" href="/student/slots">
           Back to campus slots
         </Link>
         <ErrorState message="We couldn't find this slot on your campus." />
@@ -233,7 +241,7 @@ export default function SlotOrderPage() {
   return (
     <div className="space-y-6">
       <Link
-        className="text-sm font-semibold text-swiggy-green-dark"
+        className="text-sm font-semibold text-swiggy-orange"
         href={`/student/slots/${slotId}`}
       >
         Back to {slot.restaurant_name} slot
@@ -280,6 +288,24 @@ export default function SlotOrderPage() {
         </p>
       ) : null}
 
+      {slotQuery.data && restaurantQuery.data ? (
+        <section className="rounded-2xl border border-swiggy-border bg-white p-4">
+          <p className="text-xs font-bold uppercase tracking-[0.1em] text-swiggy-orange">
+            Pickup preference
+          </p>
+          <p className="mt-2 text-sm font-extrabold text-swiggy-ink">
+            {restaurantQuery.data.pickup_point_name}
+          </p>
+          <p className="mt-1 text-xs text-swiggy-muted">
+            Slot starts {new Date(slotQuery.data.starts_at).toLocaleString()} ·{' '}
+            {slotQuery.data.duration_minutes} minutes
+          </p>
+          <p className="mt-2 text-xs leading-5 text-swiggy-muted">
+            Delivery is coordinated to this campus pickup point for everyone in the slot.
+          </p>
+        </section>
+      ) : null}
+
       {menuQuery.isLoading ? (
         <LoadingState label="Loading the restaurant menu..." />
       ) : menuQuery.isError ? (
@@ -296,7 +322,8 @@ export default function SlotOrderPage() {
       ) : menuQuery.data?.length ? (
         <>
           <DishSearchInput onChange={setDishSearch} value={dishSearch} />
-          <div className="space-y-3">
+          <DietFilterChips context="Slot menu" />
+          <div className="space-y-3" id="menu-items">
             {visibleMenuItems.length ? (
               visibleMenuItems.map((item) => {
                 const quantity = cartMatchesContext
@@ -343,6 +370,55 @@ export default function SlotOrderPage() {
           description="Please check back later."
         />
       )}
+
+      {canAddItems && suggestedItems.length ? (
+        <section aria-labelledby="menu-pairings-heading" className="space-y-3">
+          <div>
+            <h2
+              className="text-lg font-extrabold text-swiggy-ink"
+              id="menu-pairings-heading"
+            >
+              Try with your order
+            </h2>
+            <p className="mt-1 text-xs text-swiggy-muted">
+              More available items from this restaurant menu.
+            </p>
+          </div>
+          <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-2 no-scrollbar">
+            {suggestedItems.map((item) => {
+              const quantity = cartMatchesContext
+                ? quantities[String(item.id)] ?? 0
+                : 0
+              return (
+                <article
+                  className="w-[230px] shrink-0 rounded-2xl border border-swiggy-border bg-white p-3"
+                  key={item.id}
+                >
+                  <h3 className="truncate text-sm font-bold text-swiggy-ink">{item.name}</h3>
+                  <p className="mt-1 line-clamp-2 min-h-8 text-xs text-swiggy-muted">
+                    {item.description || 'Description not provided.'}
+                  </p>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-swiggy-ink">
+                      {currency.format(Number(item.price))}
+                    </span>
+                    <AddToCartButton
+                      canAdd={canAddItems}
+                      disabledDescriptionId="slot-add-disabled-reason"
+                      isAvailable={item.is_available}
+                      itemName={item.name}
+                      onAdd={() => setSelectedItem(item)}
+                      onDecrement={() => decrementItem(item, quantity)}
+                      onIncrement={() => increment(item.id)}
+                      quantity={quantity}
+                    />
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </section>
+      ) : null}
 
       <aside
         className="h-fit rounded-2xl border border-swiggy-border bg-white p-5"
@@ -394,7 +470,7 @@ export default function SlotOrderPage() {
           </p>
         ) : null}
         <button
-          className="mt-5 w-full rounded-xl bg-swiggy-green px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-5 w-full rounded-xl bg-swiggy-orange px-4 py-3 text-sm font-bold text-white transition hover:bg-[#e64a00] active:bg-[#cc4200] disabled:cursor-not-allowed disabled:opacity-50"
           disabled={!canSubmit || createOrderMutation.isPending}
           onClick={() => createOrderMutation.mutate()}
           type="button"
@@ -412,6 +488,16 @@ export default function SlotOrderPage() {
           slotId={slot.id}
           userId={userId}
         />
+      ) : null}
+      {menuQuery.data?.length ? (
+        <a
+          className="fixed bottom-[calc(156px+env(safe-area-inset-bottom))] z-30 grid size-14 place-items-center rounded-full bg-swiggy-orange text-[10px] font-extrabold text-white shadow-fab focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+          href="#menu-items"
+          style={{ right: 'max(16px, calc(50vw - 199px))' }}
+        >
+          ITEMS
+          <span className="sr-only">{menuQuery.data.length} menu items</span>
+        </a>
       ) : null}
       {selectedItem ? (
         <SpecialInstructionsSheet

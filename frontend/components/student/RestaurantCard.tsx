@@ -55,7 +55,7 @@ export function RestaurantCard({
           ) : null}
         </div>
 
-        <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-swiggy-green-dark">
+        <p className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-swiggy-muted">
           <Utensils aria-hidden="true" className="size-3.5" />
           {restaurant.available_menu_item_count} menu items
         </p>
