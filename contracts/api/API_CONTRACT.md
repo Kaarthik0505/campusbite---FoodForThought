@@ -161,13 +161,13 @@ scope, so filters are never access controls. Order propagation and completion us
 |---|---|---|
 | `GET /operations/overview` | Operations | Global persisted totals and status counts for campuses, batches, assignments, and orders |
 | `GET /operations/batches` | Operations | Optional `status`, `page` (default 1), and `page_size` (default 20, max 100) -> an array of batch summaries; no total-count envelope |
-| `GET /operations/batches/{batch_id}` | Operations | Batch fields, assignment details (including partner contact), and pickup-point context; 404 for an unknown batch |
+| `GET /operations/batches/{batch_id}` | Operations | Batch fields, vehicle assignment/capacity/route details, and pickup-point context; legacy partner fields remain nullable and are not populated by fleet allocation; 404 for an unknown batch |
 | `PATCH /operations/batches/{batch_id}/assignment/status` | Operations | `{status: "IN_TRANSIT"}` -> updated assignment; requires dispatch/pickup first; invalid lifecycle transitions return 409 |
 | `POST /operations/batches/{batch_id}/dispatch` | Operations | No body -> batch detail; requires an `ASSIGNED` batch, moves it to `DISPATCHED`, assignment to `PICKED_UP`, and member orders to `DISPATCHED` |
 | `POST /operations/batches/{batch_id}/arrival` | Operations | No body -> batch detail; requires a `DISPATCHED` batch, moves it and its assignment to `ARRIVED`, advances member orders, and creates pickup records |
 | `POST /operations/orders/{order_id}/pickup/verify` | Operations | Exactly one `otp_code` or `qr_token` -> pickup record; order ID is in the path; verifies and collects that order after arrival; completes the batch in the same transaction when every member is collected; invalid credentials return 403 |
 | `GET /operations/fleet/vehicles` | Operations | Optional `campus_id`; all persisted fleet vehicles with capacity, activity, operational state and availability |
-| `GET /operations/fleet/partners` | Operations | Optional `campus_id`; persisted delivery partners with activity, approval, availability and vehicle association |
+| `GET /operations/fleet/partners` | Operations | Optional `campus_id`; legacy partner directory retained for compatibility, not used or required by capacity-aware vehicle allocation |
 | `GET /operations/fleet/campuses` | Operations | Campus options for fleet inventory configuration |
 | `GET /operations/fleet/classes` | Operations | Persisted per-class active/available counts, global fleet-count limit, and permitted load-unit capacity range |
 | `POST /operations/fleet/classes` / `PATCH /operations/fleet/classes/{vehicle_type}` | Operations | Configure or update supported vehicle classes; active inventory and vehicle capacity ranges are validated transactionally |
@@ -181,7 +181,9 @@ scope, so filters are never access controls. Order propagation and completion us
 Notes: Vehicle capacity uses abstract load units, not asserted physical weight or volume. The
 operator must explicitly choose and assign a vehicle; a recommendation is read-only. Fleet count
 limits are global by vehicle class, while an assignment uses a compatible vehicle at the batch's
-campus. `READY` is a restaurant state, not campus arrival. The simulated vehicle first travels from
+campus. Fleet allocation is vehicle-only: it does not select, reserve, or expose a delivery partner.
+The nullable partner fields in legacy assignment responses are retained for compatibility and remain
+empty for fleet allocations. `READY` is a restaurant state, not campus arrival. The simulated vehicle first travels from
 the operations hub to the restaurant; dispatch is rejected until it reaches the restaurant.
 Operations then marks it in transit, and the simulator advances the second leg to campus. The
 dashboard labels schematic fallback coordinates; no live GPS or external mapping provider is used.

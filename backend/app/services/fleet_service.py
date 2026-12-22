@@ -372,18 +372,6 @@ def assign_fleet_vehicle(
                 status_code=409,
             )
 
-        partner = db.scalar(
-            select(DeliveryPartner)
-            .where(
-                DeliveryPartner.campus_id == batch.campus_id,
-                DeliveryPartner.vehicle_id == vehicle.id,
-                DeliveryPartner.is_active.is_(True),
-                DeliveryPartner.is_approved.is_(True),
-                DeliveryPartner.is_available.is_(True),
-            )
-            .order_by(DeliveryPartner.id)
-            .with_for_update()
-        )
         coordinates, route_is_schematic = _route_coordinates(batch)
         waypoints = _route_waypoints(coordinates)
         if tracking is None:
@@ -391,7 +379,7 @@ def assign_fleet_vehicle(
             db.add(tracking)
 
         tracking.vehicle_id = vehicle.id
-        tracking.partner_id = partner.id if partner is not None else None
+        tracking.partner_id = None
         tracking.status = DeliveryTrackingStatus.PARTNER_ASSIGNED
         tracking.allocation_status = FleetAllocationStatus.ALLOCATED
         tracking.allocation_reason = None
@@ -426,7 +414,7 @@ def assign_fleet_vehicle(
             db.add(assignment)
         if assignment.status == AssignmentStatus.COMPLETED:
             raise DomainError("Cannot reassign a completed delivery", status_code=409)
-        assignment.partner_id = partner.id if partner is not None else None
+        assignment.partner_id = None
         assignment.vehicle_id = vehicle.id
         assignment.partner_name = None
         assignment.partner_phone = None
@@ -435,8 +423,6 @@ def assign_fleet_vehicle(
         assignment.assigned_at = assignment.assigned_at or datetime.now(UTC)
 
         vehicle.is_available = False
-        if partner is not None:
-            partner.is_available = False
         vehicle.latitude = coordinates[0]
         vehicle.longitude = coordinates[1]
         batch.status = BatchStatus.ASSIGNED

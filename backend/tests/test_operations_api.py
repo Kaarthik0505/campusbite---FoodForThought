@@ -12,6 +12,7 @@ from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
 from app.models.delivery import DeliveryAssignment
 from app.models.delivery import (
+    DeliveryPartner,
     DeliveryTracking,
     FleetClassConfig,
     FleetVehicle,
@@ -917,6 +918,67 @@ def test_invalid_assignment_does_not_publish_event(client, db: Session, monkeypa
     assert published == []
 
 
+def test_fleet_progress_event_is_published_after_tracking_commit(
+    client, db: Session, monkeypatch
+) -> None:
+    campus, restaurant, student, ops, _ = create_environment(db)
+    batch, _ = create_ready_batch(db, campus, restaurant, student)
+    db.add(
+        FleetClassConfig(
+            vehicle_type=VehicleType.TWO_WHEELER,
+            maximum_fleet_count=1,
+            minimum_vehicle_capacity=1,
+            maximum_vehicle_capacity=10,
+        )
+    )
+    vehicle = FleetVehicle(
+        code="TEST-PROGRESS-EVENT",
+        name="Progress vehicle",
+        vehicle_type=VehicleType.TWO_WHEELER,
+        campus_id=campus.id,
+        min_item_capacity=1,
+        max_item_capacity=10,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+    )
+    db.add(vehicle)
+    db.commit()
+    assign_fleet_vehicle(db, batch_id=batch.id, vehicle_id=vehicle.id)
+
+    published = []
+    persisted_states = []
+
+    async def fake_broadcast(rooms, message):
+        published.append((rooms, message))
+        db.expire_all()
+        persisted = db.scalar(
+            select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+        )
+        persisted_states.append(
+            (message["event_type"], persisted.route_milestone.value, persisted.route_progress)
+        )
+
+    monkeypatch.setattr(websocket_manager.manager, "broadcast_rooms", fake_broadcast)
+    response = client.post(
+        f"/api/v1/operations/batches/{batch.id}/tracking/advance",
+        headers=auth_headers(ops),
+    )
+
+    assert response.status_code == 200, response.text
+    progress_event = next(
+        message for _, message in published if message["event_type"] == "fleet.progress"
+    )
+    assert progress_event["payload"]["route_milestone"] == response.json()["route_milestone"]
+    assert progress_event["payload"]["route_progress"] == response.json()["route_progress"]
+    assert persisted_states
+    assert all(
+        milestone == response.json()["route_milestone"]
+        and progress == response.json()["route_progress"]
+        for _, milestone, progress in persisted_states
+    )
+
+
 def test_arrival_notifies_only_order_owner_without_pickup_credentials(
     client, db: Session, monkeypatch
 ) -> None:
@@ -1060,7 +1122,7 @@ def test_fleet_manifest_recommends_smallest_compatible_vehicle(db: Session) -> N
         vehicle_type=VehicleType.TWO_WHEELER,
         campus_id=campus.id,
         min_item_capacity=1,
-        max_item_capacity=5,
+        max_item_capacity=2,
         is_active=True,
         is_operational=True,
         is_available=True,
@@ -1080,13 +1142,25 @@ def test_fleet_manifest_recommends_smallest_compatible_vehicle(db: Session) -> N
         latitude=restaurant.latitude,
         longitude=restaurant.longitude,
     )
-    db.add_all([small, large])
+    too_small = FleetVehicle(
+        code="TEST-TOO-SMALL",
+        name="Test too-small vehicle",
+        vehicle_type=VehicleType.TWO_WHEELER,
+        campus_id=campus.id,
+        min_item_capacity=1,
+        max_item_capacity=1,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+    )
+    db.add_all([small, large, too_small])
     db.commit()
 
     manifest = get_fleet_manifest(db, batch.id)
     assert manifest["used_capacity"] == 2
     assert manifest["item_count"] == 2
     assert manifest["recommended_vehicle_id"] == small.id
+    assert manifest["available_vehicles"][0]["remaining_capacity"] == 0
     assert [vehicle["id"] for vehicle in manifest["available_vehicles"]] == [
         small.id,
         large.id,
@@ -1101,6 +1175,246 @@ def test_fleet_manifest_recommends_smallest_compatible_vehicle(db: Session) -> N
     assert db.scalar(
         select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
     ) is None
+
+
+def test_fleet_configuration_api_persists_limits_load_and_inventory(
+    client, db: Session
+) -> None:
+    campus, restaurant, _, ops, _ = create_environment(db)
+    class_response = client.post(
+        "/api/v1/operations/fleet/classes",
+        json={
+            "vehicle_type": "TWO_WHEELER",
+            "maximum_fleet_count": 1,
+            "minimum_vehicle_capacity": 1,
+            "maximum_vehicle_capacity": 8,
+        },
+        headers=auth_headers(ops),
+    )
+    assert class_response.status_code == 201, class_response.text
+
+    vehicle_response = client.post(
+        "/api/v1/operations/fleet/vehicles",
+        json={
+            "code": "CONFIGURED-VEHICLE",
+            "name": "Configured vehicle",
+            "vehicle_type": "TWO_WHEELER",
+            "campus_id": campus.id,
+            "min_item_capacity": 1,
+            "max_item_capacity": 8,
+        },
+        headers=auth_headers(ops),
+    )
+    assert vehicle_response.status_code == 201, vehicle_response.text
+
+    menu_item = create_menu_item(db, restaurant, "Configured item", "8.00")
+    load_response = client.patch(
+        f"/api/v1/operations/menu-items/{menu_item.id}/load",
+        json={"load_units": 4},
+        headers=auth_headers(ops),
+    )
+    assert load_response.status_code == 200, load_response.text
+
+    db.expire_all()
+    persisted_vehicle = db.get(FleetVehicle, vehicle_response.json()["id"])
+    persisted_item = db.get(MenuItem, menu_item.id)
+    assert persisted_vehicle is not None
+    assert persisted_vehicle.max_item_capacity == 8
+    assert persisted_item is not None
+    assert persisted_item.load_units == 4
+    class_rows = client.get(
+        "/api/v1/operations/fleet/classes",
+        headers=auth_headers(ops),
+    )
+    assert class_rows.status_code == 200, class_rows.text
+    assert class_rows.json()[0]["maximum_fleet_count"] == 1
+    assert class_rows.json()[0]["active_vehicle_count"] == 1
+    assert class_rows.json()[0]["available_vehicle_count"] == 1
+
+    over_limit_response = client.post(
+        "/api/v1/operations/fleet/vehicles",
+        json={
+            "code": "OVER-LIMIT-VEHICLE",
+            "name": "Over limit vehicle",
+            "vehicle_type": "TWO_WHEELER",
+            "campus_id": campus.id,
+            "min_item_capacity": 1,
+            "max_item_capacity": 8,
+        },
+        headers=auth_headers(ops),
+    )
+    assert over_limit_response.status_code == 409
+
+
+def test_fleet_configuration_rejects_invalid_values_and_non_operations_users(
+    client, db: Session
+) -> None:
+    _, _, student, ops, _ = create_environment(db)
+    invalid_count = client.post(
+        "/api/v1/operations/fleet/classes",
+        json={
+            "vehicle_type": "TWO_WHEELER",
+            "maximum_fleet_count": -1,
+            "minimum_vehicle_capacity": 1,
+            "maximum_vehicle_capacity": 8,
+        },
+        headers=auth_headers(ops),
+    )
+    invalid_range = client.post(
+        "/api/v1/operations/fleet/classes",
+        json={
+            "vehicle_type": "MINI_TRUCK",
+            "maximum_fleet_count": 2,
+            "minimum_vehicle_capacity": 9,
+            "maximum_vehicle_capacity": 8,
+        },
+        headers=auth_headers(ops),
+    )
+    unauthorized = client.get(
+        "/api/v1/operations/fleet/classes",
+        headers=auth_headers(student),
+    )
+    assert invalid_count.status_code == 422
+    assert invalid_range.status_code == 422
+    assert unauthorized.status_code == 403
+
+
+def test_fleet_manifest_excludes_unbatched_orders_and_private_data(
+    client, db: Session
+) -> None:
+    campus, restaurant, student, ops, _ = create_environment(db)
+    batch, order = create_ready_batch(db, campus, restaurant, student)
+    menu_item = db.scalar(
+        select(MenuItem).where(MenuItem.restaurant_id == restaurant.id)
+    )
+    other_student = User(
+        email="other-student@test.local",
+        full_name="Other Student",
+        hashed_password="not-used",
+        role=Role.STUDENT,
+        campus_id=campus.id,
+    )
+    db.add(other_student)
+    db.commit()
+    create_order(
+        db,
+        db.get(Slot, order.slot_id),
+        other_student,
+        restaurant,
+        [(menu_item, 5)],
+    )
+    db.add(
+        PickupRecord(
+            order_id=order.id,
+            otp_code="SECRETOTP",
+            qr_token="SECRETQR",
+            is_collected=False,
+        )
+    )
+    db.commit()
+
+    response = client.get(
+        f"/api/v1/operations/batches/{batch.id}/fleet-manifest",
+        headers=auth_headers(ops),
+    )
+    assert response.status_code == 200, response.text
+    manifest = response.json()
+    assert manifest["order_count"] == 1
+    assert manifest["item_count"] == 2
+    assert [row["order_id"] for row in manifest["orders"]] == [order.id]
+    serialized = response.text
+    assert "other-student@test.local" not in serialized
+    assert "SECRETOTP" not in serialized
+    assert "SECRETQR" not in serialized
+    assert "partner_phone" not in serialized
+
+
+def test_fleet_manifest_reports_over_capacity_without_mutating_batch(db: Session) -> None:
+    campus, restaurant, student, _, _ = create_environment(db)
+    batch, _ = create_ready_batch(db, campus, restaurant, student)
+    db.add(
+        FleetClassConfig(
+            vehicle_type=VehicleType.TWO_WHEELER,
+            maximum_fleet_count=1,
+            minimum_vehicle_capacity=1,
+            maximum_vehicle_capacity=1,
+        )
+    )
+    db.add(
+        FleetVehicle(
+            code="TEST-OVER-CAPACITY",
+            name="Too-small vehicle",
+            vehicle_type=VehicleType.TWO_WHEELER,
+            campus_id=campus.id,
+            min_item_capacity=1,
+            max_item_capacity=1,
+            is_active=True,
+            is_operational=True,
+            is_available=True,
+        )
+    )
+    db.commit()
+
+    manifest = get_fleet_manifest(db, batch.id)
+    assert manifest["used_capacity"] == 2
+    assert manifest["available_vehicles"] == []
+    assert manifest["recommendation_reason"] == (
+        "No configured vehicle can carry this batch's required load"
+    )
+    db.refresh(batch)
+    assert batch.status == BatchStatus.READY
+    assert db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    ) is None
+    assert db.scalar(
+        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+    ) is None
+
+
+def test_fleet_assignment_does_not_assign_a_delivery_partner(db: Session) -> None:
+    campus, restaurant, student, _, _ = create_environment(db)
+    batch, _ = create_ready_batch(db, campus, restaurant, student)
+    db.add(
+        FleetClassConfig(
+            vehicle_type=VehicleType.TWO_WHEELER,
+            maximum_fleet_count=1,
+            minimum_vehicle_capacity=1,
+            maximum_vehicle_capacity=10,
+        )
+    )
+    vehicle = FleetVehicle(
+        code="TEST-VEHICLE-ONLY",
+        name="Vehicle-only allocation",
+        vehicle_type=VehicleType.TWO_WHEELER,
+        campus_id=campus.id,
+        min_item_capacity=1,
+        max_item_capacity=10,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+    )
+    db.add(vehicle)
+    db.flush()
+    partner = DeliveryPartner(
+        name="Legacy partner",
+        phone="+10000000000",
+        campus_id=campus.id,
+        vehicle_id=vehicle.id,
+        is_active=True,
+        is_approved=True,
+        is_available=True,
+    )
+    db.add(partner)
+    db.commit()
+
+    tracking = assign_fleet_vehicle(db, batch_id=batch.id, vehicle_id=vehicle.id)
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    )
+    assert assignment is not None
+    assert tracking.partner_id is None
+    assert assignment.partner_id is None
+    assert partner.is_available is True
 
 
 def test_explicit_fleet_assignment_is_idempotent_and_reserves_vehicle(db: Session) -> None:
@@ -1230,3 +1544,91 @@ def test_fleet_route_requires_restaurant_pickup_then_releases_at_campus(db: Sess
     assert tracking.current_latitude == campus.latitude
     assert tracking.current_longitude == campus.longitude
     assert db.get(FleetVehicle, vehicle.id).is_available is True
+
+
+def test_fleet_journey_stays_consistent_across_operations_restaurant_and_student_apis(
+    client, db: Session
+) -> None:
+    campus, restaurant, student, ops, restaurant_user = create_environment(db)
+    batch, order = create_ready_batch(db, campus, restaurant, student)
+
+    assignment_response, _ = assign_test_vehicle(client, db, batch, ops)
+    assert assignment_response.json()["partner_id"] is None
+
+    operations_detail = client.get(
+        f"/api/v1/operations/batches/{batch.id}",
+        headers=auth_headers(ops),
+    )
+    restaurant_detail = client.get(
+        f"/api/v1/restaurant/batches/{batch.id}",
+        headers=auth_headers(restaurant_user),
+    )
+    student_order = client.get(
+        f"/api/v1/orders/{order.id}",
+        headers=auth_headers(student),
+    )
+    assert operations_detail.status_code == 200, operations_detail.text
+    assert restaurant_detail.status_code == 200, restaurant_detail.text
+    assert student_order.status_code == 200, student_order.text
+    assert operations_detail.json()["route_milestone"] == "AT_RESTAURANT"
+    assert restaurant_detail.json()["route_milestone"] == "AT_RESTAURANT"
+    assert student_order.json()["route_milestone"] == "AT_RESTAURANT"
+    assert operations_detail.json()["vehicle_name"] == restaurant_detail.json()["vehicle_name"]
+
+    dispatch = client.post(
+        f"/api/v1/operations/batches/{batch.id}/dispatch",
+        headers=auth_headers(ops),
+    )
+    assert dispatch.status_code == 200, dispatch.text
+    in_transit = client.patch(
+        f"/api/v1/operations/batches/{batch.id}/assignment/status",
+        json={"status": "IN_TRANSIT"},
+        headers=auth_headers(ops),
+    )
+    assert in_transit.status_code == 200, in_transit.text
+    for _ in range(10):
+        tracking = advance_tracking(db, batch.id)
+    assert tracking.status == DeliveryTrackingStatus.ARRIVED
+    arrival = client.post(
+        f"/api/v1/operations/batches/{batch.id}/arrival",
+        headers=auth_headers(ops),
+    )
+    assert arrival.status_code == 200, arrival.text
+
+    operations_arrival = client.get(
+        f"/api/v1/operations/batches/{batch.id}",
+        headers=auth_headers(ops),
+    ).json()
+    restaurant_arrival = client.get(
+        f"/api/v1/restaurant/batches/{batch.id}",
+        headers=auth_headers(restaurant_user),
+    ).json()
+    student_arrival = client.get(
+        f"/api/v1/orders/{order.id}",
+        headers=auth_headers(student),
+    ).json()
+    assert operations_arrival["route_milestone"] == "AT_CAMPUS"
+    assert restaurant_arrival["route_milestone"] == "AT_CAMPUS"
+    assert student_arrival["route_milestone"] == "AT_CAMPUS"
+    assert operations_arrival["tracking_status"] == "ARRIVED"
+    assert restaurant_arrival["tracking_status"] == "ARRIVED"
+    assert student_arrival["fleet_status"] == "ARRIVED"
+
+    pickup = client.get(
+        f"/api/v1/orders/{order.id}/pickup",
+        headers=auth_headers(student),
+    )
+    assert pickup.status_code == 200, pickup.text
+    verification = client.post(
+        f"/api/v1/operations/orders/{order.id}/pickup/verify",
+        json={"otp_code": pickup.json()["otp_code"]},
+        headers=auth_headers(ops),
+    )
+    assert verification.status_code == 200, verification.text
+    assert verification.json()["is_collected"] is True
+    db.expire_all()
+    assert db.get(DeliveryBatch, batch.id).status == BatchStatus.COMPLETED
+    assert client.get(
+        f"/api/v1/orders/{order.id}",
+        headers=auth_headers(student),
+    ).json()["status"] == OrderStatus.COLLECTED

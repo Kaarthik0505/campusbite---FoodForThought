@@ -87,6 +87,10 @@ restaurant, campus, and operations rooms. `pickup.available` is private to the o
 `pickup.completed` is sent to the order room. Event payloads must not include OTPs, QR tokens, or
 partner contact details.
 
+Fleet allocation is vehicle-only: selecting a vehicle does not assign or reserve a named delivery
+partner. Nullable partner fields and the partner directory remain only for compatibility with the
+legacy assignment model and are not used by the capacity-aware allocation flow.
+
 Member 1 owns student order display, payment, and the owner-only pickup credential retrieval API.
 Member 2 owns restaurant acknowledgement, preparation, and readiness. Coordinate changes to shared
 schemas, lifecycle rules, membership, migrations, and WebSocket authorization with their owners;
