@@ -6,6 +6,18 @@ CampusBite is a campus-based group food ordering and batch delivery coordination
 
 ---
 
+## Student Survey & Validation (324 Responses)
+
+A campus survey of **324 students** validated strong demand for scheduled group ordering:
+- **Group / Batch Ordering:** 269 (83%)
+- **Reduced Delivery Charges / Batch Incentives:** 221 (68.2%)
+- **Scheduled Food Delivery Slots:** 218 (67.3%)
+- **Likelihood to use scheduled group ordering:** **4.64 / 5** average rating (97.5% rated 4 or 5)
+
+![CampusBite Student Survey Results](docs/assets/student-survey-results.jpg)
+
+---
+
 ## Tech Stack
 
 - **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, PostgreSQL 16, WebSockets
