@@ -1,7 +1,9 @@
 'use client'
 
 import Image from 'next/image'
+import { useState } from 'react'
 import { Search, Star, Utensils } from 'lucide-react'
+import { getMenuItemImageUrl } from '@/components/student/foodImageCatalog'
 import type { MenuItemRead } from '@/types/api'
 
 export type CampusMenuFilter = 'ALL' | 'VEG' | 'NON_VEG' | 'BESTSELLERS'
@@ -96,14 +98,30 @@ export function filterCampusMenuItems(
   })
 }
 
-function getMenuItemImage(item: MenuItemRead): string | undefined {
-  const metadata = getMenuMetadata(item)
-  return [
-    metadata.imageUrl,
-    metadata.image_url,
-    metadata.photoUrl,
-    metadata.photo_url,
-  ].find((url) => typeof url === 'string' && url.trim().length > 0)?.trim()
+function getMenuItemImage(item: MenuItemRead): string {
+  return getMenuItemImageUrl(getMenuMetadata(item))
+}
+
+const fallbackMenuImage = '/food-images/menu/idli-sambar.png'
+
+function MenuItemPhoto({
+  imageUrl,
+  itemName,
+}: Readonly<{ imageUrl: string; itemName: string }>) {
+  const [failed, setFailed] = useState(false)
+
+  return (
+    <Image
+      alt={`${itemName} dish photo`}
+      className="object-cover"
+      data-testid="menu-item-photo"
+      fill
+      onError={() => setFailed(true)}
+      quality={90}
+      sizes="76px"
+      src={failed ? fallbackMenuImage : imageUrl}
+    />
+  )
 }
 
 function MenuItemRow({
@@ -162,25 +180,8 @@ function MenuItemRow({
         </p>
       </div>
 
-      <div className="relative size-[76px] shrink-0 overflow-hidden rounded-xl border border-[#F1D4C8] bg-[#FFF7F2]">
-        {imageUrl ? (
-          <Image
-            alt={`${item.name} dish photo`}
-            className="object-cover"
-            fill
-            sizes="76px"
-            src={imageUrl}
-            unoptimized
-          />
-        ) : (
-          <div
-            aria-label={`${item.name} image unavailable`}
-            className="grid size-full place-items-center text-[#A88779]"
-            role="img"
-          >
-            <Utensils aria-hidden="true" className="size-7" />
-          </div>
-        )}
+      <div className="relative aspect-square size-[76px] shrink-0 overflow-hidden rounded-xl border border-[#F1D4C8] bg-[#FFF7F2]">
+        <MenuItemPhoto imageUrl={imageUrl} itemName={item.name} />
       </div>
 
       {!item.is_available ? (
@@ -269,7 +270,11 @@ export function CampusOutletMenu({
         />
       </label>
 
-      <div aria-label="Menu item filters" className="flex min-w-0 gap-2 overflow-x-auto pb-1 scrollbar-none" role="group">
+      <div
+        aria-label="Menu item filters"
+        className="-mx-1 flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain px-1 pb-2 scroll-px-3 scrollbar-none"
+        role="group"
+      >
         {filterOptions.map(({ label, value, marker }) => (
           <button
             aria-pressed={filter === value}

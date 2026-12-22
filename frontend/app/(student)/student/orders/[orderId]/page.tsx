@@ -181,7 +181,7 @@ export default function StudentOrderDetailPage() {
   if (orderQuery.isError || !orderQuery.data) {
     return (
       <div className="space-y-5">
-        <Link className="text-sm font-semibold text-swiggy-orange" href="/student/orders">
+        <Link className="text-sm font-semibold text-[#FE5300]" href="/student/orders">
           Back to my orders
         </Link>
         <ErrorState message="We couldn't find this order in your account." />
@@ -207,16 +207,16 @@ export default function StudentOrderDetailPage() {
     order.payment_status === 'PENDING' && order.status === 'PENDING_PAYMENT'
 
   return (
-    <div className="space-y-5 pb-40">
-      <Link className="text-sm font-semibold text-swiggy-orange" href="/student/orders">
+    <div className="space-y-4 pb-[calc(210px+env(safe-area-inset-bottom))]">
+      <Link className="text-sm font-semibold text-[#FE5300]" href="/student/orders">
         Back to my orders
       </Link>
       <section
         aria-live="polite"
         className={`rounded-2xl p-4 ${
           isCancelled
-            ? 'bg-swiggy-canvas text-swiggy-muted'
-            : 'bg-swiggy-orange-soft text-swiggy-orange'
+            ? 'bg-[#F3F0ED] text-[#635B56]'
+            : 'bg-[#FFF1E9] text-[#FE5300]'
         }`}
       >
         <p className="text-xs font-bold uppercase tracking-wide">Order status</p>
@@ -232,15 +232,15 @@ export default function StudentOrderDetailPage() {
         </p>
       </section>
 
-      <section className="rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]" aria-live="polite">
-        <h2 className="text-lg font-extrabold text-swiggy-ink">Order tracking</h2>
+      <section className="rounded-2xl border border-[#F2D1C4] bg-white p-4 shadow-[0_3px_12px_rgba(80,48,38,0.05)]" aria-live="polite">
+        <h2 className="text-lg font-extrabold text-[#110500]">Order tracking</h2>
         <dl className="mt-3 space-y-2 text-sm">
           <div className="flex justify-between gap-4">
-            <dt className="text-muted">Order status</dt>
+            <dt className="text-[#635B56]">Order status</dt>
             <dd className="font-semibold">{order.status.replaceAll('_', ' ')}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-muted">Slot status</dt>
+            <dt className="text-[#635B56]">Slot status</dt>
             <dd className="font-semibold">
               {slotQuery.isError ? 'Unavailable' : slotQuery.data?.status ?? 'Checking status'}
             </dd>
@@ -248,17 +248,17 @@ export default function StudentOrderDetailPage() {
           {order.batch_id !== null ? (
             <>
               <div className="flex justify-between gap-4">
-                <dt className="text-muted">Batch</dt>
+                <dt className="text-[#635B56]">Batch</dt>
                 <dd className="font-semibold">#{order.batch_id}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-muted">Batch status</dt>
+                <dt className="text-[#635B56]">Batch status</dt>
                 <dd className="font-semibold">
                   {order.batch_status?.replaceAll('_', ' ') ?? 'Not available'}
                 </dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-muted">Delivery status</dt>
+                <dt className="text-[#635B56]">Delivery status</dt>
                 <dd className="font-semibold">
                   {order.delivery_status?.replaceAll('_', ' ') ?? 'Not assigned'}
                 </dd>
@@ -266,7 +266,7 @@ export default function StudentOrderDetailPage() {
               {order.fleet_status ? (
                 <>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-muted">Fleet journey</dt>
+                    <dt className="text-[#635B56]">Fleet journey</dt>
                     <dd className="font-semibold">
                       {order.route_milestone?.replaceAll('_', ' ') ??
                         order.fleet_status.replaceAll('_', ' ')}
@@ -279,15 +279,15 @@ export default function StudentOrderDetailPage() {
                         aria-valuemax={100}
                         aria-valuemin={0}
                         aria-valuenow={order.route_progress}
-                        className="h-2 overflow-hidden rounded-full bg-swiggy-canvas"
+                        className="h-2 overflow-hidden rounded-full bg-[#F3F0ED]"
                         role="progressbar"
                       >
                         <div
-                          className="h-full bg-swiggy-orange transition-[width]"
+                          className="h-full bg-[#FE5300] transition-[width]"
                           style={{ width: `${order.route_progress}%` }}
                         />
                       </div>
-                      <p className="text-right text-xs text-muted">
+                      <p className="text-right text-xs text-[#635B56]">
                         Simulated route · {order.route_progress}%
                         {order.route_is_schematic ? ' · schematic locations' : ''}
                       </p>
@@ -296,14 +296,14 @@ export default function StudentOrderDetailPage() {
                 </>
               ) : null}
               <div className="flex justify-between gap-4">
-                <dt className="text-muted">Campus pickup point</dt>
+                <dt className="text-[#635B56]">Campus pickup point</dt>
                 <dd className="font-semibold">{order.pickup_point_name}</dd>
               </div>
             </>
           ) : (
             <div>
               <dt className="sr-only">Batch assignment</dt>
-              <dd className="text-muted">
+              <dd className="text-[#635B56]">
                 {order.payment_status === 'PAID'
                   ? 'Waiting for slot finalization and batch assignment.'
                   : 'A delivery batch has not been assigned.'}
@@ -315,25 +315,25 @@ export default function StudentOrderDetailPage() {
 
       {order.status === 'ARRIVED' && order.batch_status === 'ARRIVED' ? (
         <section
-          className="rounded-2xl border border-border bg-card p-5"
+          className="rounded-2xl border border-[#F2D1C4] bg-gradient-to-br from-[#FFF7F2] to-white p-5 shadow-[0_3px_12px_rgba(80,48,38,0.05)]"
           aria-labelledby="pickup-credential-heading"
         >
-          <h2 id="pickup-credential-heading" className="text-lg font-bold">
+          <h2 id="pickup-credential-heading" className="text-lg font-extrabold text-[#110500]">
             Pickup credential
           </h2>
-          <p className="mt-2 text-sm text-muted">
+          <p className="mt-2 text-sm text-[#635B56]">
             Show either credential to operations staff at {order.pickup_point_name}. These
             credentials are private to this order.
           </p>
           {pickupCredentialQuery.isLoading ? (
-            <p className="mt-4 text-sm text-muted">Loading your pickup credential…</p>
+            <p className="mt-4 text-sm text-[#635B56]">Loading your pickup credential…</p>
           ) : pickupCredentialQuery.isError ? (
             <p className="mt-4 text-sm text-red-700" role="alert">
               Your pickup credential could not be loaded. Refresh and try again.
             </p>
           ) : pickupCredentialQuery.data ? (
             <div className="mt-4 space-y-4">
-              <div className="inline-flex flex-col items-center rounded-xl border border-border bg-white p-4">
+              <div className="inline-flex flex-col items-center rounded-xl border border-[#F2D1C4] bg-white p-4">
                 <QRCodeSVG
                   size={180}
                   value={JSON.stringify({
@@ -341,20 +341,20 @@ export default function StudentOrderDetailPage() {
                     qr_token: pickupCredentialQuery.data.qr_token,
                   })}
                 />
-                <span className="mt-2 text-xs font-medium text-neutral-600">
+                <span className="mt-2 text-xs font-medium text-[#635B56]">
                   Scan at pickup point (Order #{order.id})
                 </span>
               </div>
               <dl className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <dt className="text-sm font-semibold text-muted">OTP</dt>
-                  <dd className="mt-1 break-all rounded-lg bg-muted/30 p-3 font-mono text-lg font-bold">
+                  <dt className="text-sm font-semibold text-[#635B56]">OTP</dt>
+                  <dd className="mt-1 break-all rounded-lg bg-[#FFF7F2] p-3 font-mono text-lg font-bold">
                     {pickupCredentialQuery.data.otp_code}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-sm font-semibold text-muted">QR token</dt>
-                  <dd className="mt-1 break-all rounded-lg bg-muted/30 p-3 font-mono text-sm">
+                  <dt className="text-sm font-semibold text-[#635B56]">QR token</dt>
+                  <dd className="mt-1 break-all rounded-lg bg-[#FFF7F2] p-3 font-mono text-sm">
                     {pickupCredentialQuery.data.qr_token}
                   </dd>
                 </div>
@@ -363,37 +363,37 @@ export default function StudentOrderDetailPage() {
           ) : null}
         </section>
       ) : order.status === 'COLLECTED' ? (
-        <section className="rounded-2xl border border-border bg-card p-5" role="status">
-          <h2 className="text-lg font-bold">Pickup complete</h2>
-          <p className="mt-2 text-sm text-muted">
+        <section className="rounded-2xl border border-[#F2D1C4] bg-white p-5" role="status">
+          <h2 className="text-lg font-extrabold text-[#110500]">Pickup complete</h2>
+          <p className="mt-2 text-sm text-[#635B56]">
             This order has been collected. Its pickup credential is no longer available.
           </p>
         </section>
       ) : order.batch_id !== null ? (
-        <section className="rounded-2xl border border-border bg-card p-5">
-          <h2 className="text-lg font-bold">Pickup credential</h2>
-          <p className="mt-2 text-sm text-muted">
+        <section className="rounded-2xl border border-[#F2D1C4] bg-white p-5">
+          <h2 className="text-lg font-extrabold text-[#110500]">Pickup credential</h2>
+          <p className="mt-2 text-sm text-[#635B56]">
             Your credential will be available here once your order and delivery batch have arrived
             at the pickup point.
           </p>
         </section>
       ) : null}
 
-      <section className="rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
-        <h2 className="text-lg font-extrabold text-swiggy-ink">Your items</h2>
-        <ul className="mt-3 divide-y divide-swiggy-border">
+      <section className="rounded-2xl border border-[#F2D1C4] bg-white p-4 shadow-[0_3px_12px_rgba(80,48,38,0.05)]">
+        <h2 className="text-lg font-extrabold text-[#110500]">Your items</h2>
+        <ul className="mt-3 divide-y divide-[#F2D1C4]">
           {order.items.map((item) => (
             <li className="flex items-start justify-between gap-3 py-4" key={item.id}>
               <div className="min-w-0">
-                <p className="font-bold text-swiggy-ink">{item.menu_item_name}</p>
-                <div className="mt-1 flex items-center gap-2 text-sm text-swiggy-muted">
-                  <span className="rounded-md bg-swiggy-canvas px-2 py-0.5 text-xs font-bold text-swiggy-ink">
+                <p className="font-bold text-[#110500]">{item.menu_item_name}</p>
+                <div className="mt-1 flex items-center gap-2 text-sm text-[#635B56]">
+                  <span className="rounded-md bg-[#F3F0ED] px-2 py-0.5 text-xs font-bold text-[#110500]">
                     × {item.quantity}
                   </span>
                   <span>{currency.format(Number(item.unit_price))} each</span>
                 </div>
                 {item.special_instructions ? (
-                  <p className="mt-2 text-xs text-swiggy-muted">
+                  <p className="mt-2 text-xs text-[#635B56]">
                     Note: {item.special_instructions}
                   </p>
                 ) : null}
@@ -404,17 +404,17 @@ export default function StudentOrderDetailPage() {
                 ) : null}
               </div>
               <div className="text-right">
-                <p className="font-bold text-swiggy-ink">
+                <p className="font-bold text-[#110500]">
                   {currency.format(Number(item.line_total))}
                 </p>
                 {item.rejected_at ? (
                   <p
                     className={`mt-1 text-xs font-semibold ${
                       item.refund_status === 'REFUNDED'
-                        ? 'text-swiggy-green-dark'
+                        ? 'text-[#15803D]'
                         : item.refund_status === 'FAILED'
                           ? 'text-red-700'
-                          : 'text-swiggy-muted'
+                          : 'text-[#635B56]'
                     }`}
                   >
                     {itemRefundStatusLabel(item.refund_status)}
@@ -426,109 +426,120 @@ export default function StudentOrderDetailPage() {
         </ul>
       </section>
 
-      <details className="group rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-swiggy-orange">
-          <span className="text-base font-extrabold text-swiggy-ink">Bill Summary</span>
+      <details className="group rounded-2xl border border-[#F2D1C4] bg-white p-4 shadow-[0_3px_12px_rgba(80,48,38,0.05)]">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FE5300]">
+          <span className="text-base font-extrabold text-[#110500]">Bill Summary</span>
           <ChevronDown
             aria-hidden="true"
-            className="size-5 text-swiggy-muted transition group-open:rotate-180"
+            className="size-5 text-[#635B56] transition group-open:rotate-180"
           />
         </summary>
-        <dl className="mt-4 space-y-3 border-t border-swiggy-border pt-4 text-sm">
+        <dl className="mt-4 space-y-3 border-t border-[#F2D1C4] pt-4 text-sm">
           <div className="flex justify-between gap-4">
-            <dt className="text-swiggy-muted">Items subtotal</dt>
-            <dd className="font-medium text-swiggy-ink">
+            <dt className="text-[#635B56]">Items subtotal</dt>
+            <dd className="font-medium text-[#110500]">
               {currency.format(Number(order.items_subtotal))}
             </dd>
           </div>
           {Number(order.direct_item_tax_total) > 0 ? (
             <div className="flex justify-between gap-4">
-              <dt className="text-swiggy-muted">Item taxes</dt>
-              <dd className="font-medium text-swiggy-ink">
+              <dt className="text-[#635B56]">Item taxes</dt>
+              <dd className="font-medium text-[#110500]">
                 {currency.format(Number(order.direct_item_tax_total))}
               </dd>
             </div>
           ) : null}
           {Number(order.shared_item_charge_amount) > 0 ? (
             <div className="flex justify-between gap-4">
-              <dt className="text-swiggy-muted">Shared item charges</dt>
-              <dd className="font-medium text-swiggy-ink">
+              <dt className="text-[#635B56]">Shared item charges</dt>
+              <dd className="font-medium text-[#110500]">
                 {currency.format(Number(order.shared_item_charge_amount))}
               </dd>
             </div>
           ) : null}
           <div className="flex justify-between gap-4">
-            <dt className="text-swiggy-muted">Base delivery fee</dt>
-            <dd className="font-medium text-swiggy-ink">
+            <dt className="text-[#635B56]">Base delivery fee</dt>
+            <dd className="font-medium text-[#110500]">
               {currency.format(Number(order.delivery_fee))}
             </dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-swiggy-muted">Platform fee</dt>
-            <dd className="font-medium text-swiggy-ink">
+            <dt className="text-[#635B56]">Platform fee</dt>
+            <dd className="font-medium text-[#110500]">
               {currency.format(Number(order.platform_fee))}
             </dd>
           </div>
-          <div className="flex justify-between gap-4 border-t border-swiggy-border pt-3 text-base font-extrabold">
-            <dt className="text-swiggy-ink">To Pay</dt>
-            <dd className="text-swiggy-ink">
+          <div className="flex justify-between gap-4 border-t border-[#F2D1C4] pt-3 text-base font-extrabold">
+            <dt className="text-[#110500]">To Pay</dt>
+            <dd className="text-[#110500]">
               {currency.format(Number(order.total_amount))}
             </dd>
           </div>
         </dl>
-        <p className="mt-4 text-xs text-swiggy-muted">
+        <p className="mt-4 text-xs text-[#635B56]">
           These are the individual order charges confirmed by CampusBite.
         </p>
       </details>
 
-      <section className="rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
-        <h2 className="text-lg font-extrabold text-swiggy-ink">Individual payment</h2>
-        <p className="mt-2 text-sm text-swiggy-muted">
+      <section className="rounded-2xl border border-[#F2D1C4] bg-white p-4 shadow-[0_3px_12px_rgba(80,48,38,0.05)]">
+        <h2 className="text-lg font-extrabold text-[#110500]">Payment</h2>
+        <p className="mt-2 text-sm text-[#635B56]">
           Simulated payment only. Your payment amount is the persisted order total of{' '}
           {currency.format(Number(order.total_amount))}; CampusBite does not process a real payment.
         </p>
+        <div aria-label="Payment method" className="mt-4 rounded-xl border border-[#F2D1C4] bg-[#FFF7F2] p-3" role="radiogroup">
+          <div aria-checked="true" className="flex items-start gap-3" role="radio" tabIndex={0}>
+            <span aria-hidden="true" className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-[6px] border-[#FE5300] bg-white" />
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-[#110500]">CampusBite simulated payment</span>
+              <span className="mt-0.5 block text-xs text-[#635B56]">
+                Uses the existing server payment flow; no real charge is made.
+              </span>
+            </span>
+          </div>
+        </div>
         {order.payment_status === 'PAID' ? (
-          <p className="mt-3 font-semibold text-swiggy-orange" role="status">
+          <p className="mt-3 font-semibold text-[#15803D]" role="status">
             Payment confirmed by the server.
           </p>
         ) : null}
         {order.payment_status === 'REFUNDED' ? (
-          <p className="mt-3 font-semibold text-swiggy-muted" role="status">
+          <p className="mt-3 font-semibold text-[#635B56]" role="status">
             Full simulated refund recorded.
           </p>
         ) : null}
         {paymentSummaryQuery.isLoading ? (
-          <p className="mt-3 text-sm text-swiggy-muted">Loading settled amounts…</p>
+          <p className="mt-3 text-sm text-[#635B56]">Loading settled amounts…</p>
         ) : paymentSummaryQuery.isError ? (
           <p className="mt-3 text-sm text-red-700" role="alert">
             Settled payment totals could not be loaded.
           </p>
         ) : paymentSummaryQuery.data ? (
-          <dl className="mt-4 space-y-2 border-t border-swiggy-border pt-3 text-sm">
+          <dl className="mt-4 space-y-2 border-t border-[#F2D1C4] pt-3 text-sm">
             <div className="flex justify-between gap-4">
-              <dt className="text-swiggy-muted">Original successful charge</dt>
-              <dd className="font-semibold text-swiggy-ink">
+              <dt className="text-[#635B56]">Original successful charge</dt>
+              <dd className="font-semibold text-[#110500]">
                 {paymentSummaryQuery.data.original_payment_amount === null
                   ? 'No successful payment'
                   : currency.format(Number(paymentSummaryQuery.data.original_payment_amount))}
               </dd>
             </div>
             <div className="flex justify-between gap-4">
-              <dt className="text-swiggy-muted">Cumulative successful refunds</dt>
-              <dd className="font-semibold text-swiggy-ink">
+              <dt className="text-[#635B56]">Cumulative successful refunds</dt>
+              <dd className="font-semibold text-[#110500]">
                 {currency.format(Number(paymentSummaryQuery.data.successful_refund_total))}
               </dd>
             </div>
-            <div className="flex justify-between gap-4 border-t border-swiggy-border pt-2 font-extrabold">
-              <dt className="text-swiggy-ink">Net amount paid</dt>
-              <dd className="text-swiggy-ink">
+            <div className="flex justify-between gap-4 border-t border-[#F2D1C4] pt-2 font-extrabold">
+              <dt className="text-[#110500]">Net amount paid</dt>
+              <dd className="text-[#110500]">
                 {currency.format(Number(paymentSummaryQuery.data.net_paid_amount))}
               </dd>
             </div>
           </dl>
         ) : null}
         {!slotQuery.data && !slotQuery.isError ? (
-          <p className="mt-3 text-sm text-swiggy-muted">Checking whether the slot is still active…</p>
+          <p className="mt-3 text-sm text-[#635B56]">Checking whether the slot is still active…</p>
         ) : null}
         {slotQuery.isError ? (
           <p className="mt-3 text-sm text-red-700">
@@ -539,7 +550,7 @@ export default function StudentOrderDetailPage() {
         !slotActive &&
         order.payment_status === 'PENDING' &&
         order.status === 'PENDING_PAYMENT' ? (
-          <p className="mt-3 text-sm text-swiggy-muted">
+          <p className="mt-3 text-sm text-[#635B56]">
             Payment and retries are disabled because this slot is closed or unavailable.
           </p>
         ) : null}
@@ -555,15 +566,15 @@ export default function StudentOrderDetailPage() {
         ) : null}
       </section>
 
-      <section className="rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
-        <h2 className="text-lg font-extrabold text-swiggy-ink">Payment attempts</h2>
+      <section className="rounded-2xl border border-[#F2D1C4] bg-white p-4 shadow-[0_3px_12px_rgba(80,48,38,0.05)]">
+        <h2 className="text-lg font-extrabold text-[#110500]">Payment attempts</h2>
         {paymentsQuery.isLoading ? (
-          <p className="mt-3 text-sm text-swiggy-muted">Loading payment history…</p>
+          <p className="mt-3 text-sm text-[#635B56]">Loading payment history…</p>
         ) : paymentsQuery.isError ? (
           <div className="mt-3">
             <p className="text-sm text-red-700" role="alert">Payment history could not be loaded.</p>
             <button
-              className="mt-2 text-sm font-bold text-swiggy-orange underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+              className="mt-2 text-sm font-bold text-[#FE5300] underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FE5300]"
               onClick={() => void paymentsQuery.refetch()}
               type="button"
             >
@@ -573,35 +584,35 @@ export default function StudentOrderDetailPage() {
         ) : (
           <div className="mt-3">
             {paymentsQuery.data?.length ? (
-              <ul className="divide-y divide-swiggy-border text-sm">
+              <ul className="divide-y divide-[#F2D1C4] text-sm">
                 {paymentsQuery.data.map((attempt) => (
                   <li className="flex items-start justify-between gap-3 py-3" key={attempt.id}>
                     <div className="min-w-0">
-                      <p className="font-semibold text-swiggy-ink">
+                      <p className="font-semibold text-[#110500]">
                         {attempt.attempt_type} · {attempt.status}
                       </p>
                       <time
-                        className="mt-1 block text-xs text-swiggy-muted"
+                        className="mt-1 block text-xs text-[#635B56]"
                         dateTime={attempt.created_at}
                       >
                         {new Date(attempt.created_at).toLocaleString()}
                       </time>
                     </div>
-                    <span className="shrink-0 font-semibold text-swiggy-ink">
+                    <span className="shrink-0 font-semibold text-[#110500]">
                       {currency.format(Number(attempt.amount))}
                     </span>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-swiggy-muted">No payment attempts have been made.</p>
+              <p className="text-sm text-[#635B56]">No payment attempts have been made.</p>
             )}
           </div>
         )}
       </section>
 
       {slotQuery.data && !slotActive && order.status !== 'CANCELLED' ? (
-        <p className="text-sm text-swiggy-muted">
+        <p className="text-sm text-[#635B56]">
           Order cancellation and refund actions are disabled because the slot is closed or unavailable.
         </p>
       ) : null}
@@ -609,11 +620,11 @@ export default function StudentOrderDetailPage() {
       {showPayAction || canCancel ? (
         <aside
           aria-label="Order actions"
-          className="fixed bottom-[calc(78px+env(safe-area-inset-bottom))] left-1/2 z-30 w-[calc(100%-32px)] max-w-[398px] -translate-x-1/2 rounded-2xl border border-swiggy-border bg-white p-3 shadow-floating-cart"
+          className="fixed bottom-[calc(78px+env(safe-area-inset-bottom))] left-1/2 z-30 w-[calc(100%-32px)] max-w-[398px] -translate-x-1/2 rounded-2xl border border-[#F2D1C4] bg-white p-3 shadow-[0_8px_24px_rgba(80,48,38,0.12)]"
         >
           {confirmCancellation && canCancel ? (
             <div className="space-y-3">
-              <p className="text-sm text-swiggy-ink">
+              <p className="text-sm text-[#110500]">
                 {order.payment_status === 'PAID'
                   ? 'Cancelling this paid order requests a full simulated refund.'
                   : 'This unpaid order will be cancelled and retained in your order history.'}
@@ -628,7 +639,7 @@ export default function StudentOrderDetailPage() {
                 {cancellationMutation.isPending ? 'Cancelling…' : 'Confirm'}
               </button>
               <button
-                className="min-h-11 rounded-xl border border-swiggy-border px-3 py-2 text-sm font-semibold text-swiggy-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+                className="min-h-11 rounded-xl border border-[#F2D1C4] px-3 py-2 text-sm font-semibold text-[#110500] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FE5300]"
                 onClick={() => setConfirmCancellation(false)}
                 type="button"
               >
@@ -641,7 +652,7 @@ export default function StudentOrderDetailPage() {
               {showPayAction ? (
                 <>
                   <button
-                    className="min-h-12 w-full rounded-xl bg-swiggy-orange px-4 py-3 text-sm font-extrabold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-55"
+                    className="min-h-12 w-full rounded-xl bg-[#FE5300] px-4 py-3 text-sm font-extrabold text-white transition hover:bg-[#e94c00] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FE5300] disabled:cursor-not-allowed disabled:opacity-55"
                     disabled={
                       !canPay || paymentMutation.isPending || cancellationMutation.isPending
                     }
@@ -654,7 +665,7 @@ export default function StudentOrderDetailPage() {
                     {paymentMutation.isPending ? 'Processing payment…' : 'Pay Now'}
                   </button>
                   {!canPay ? (
-                    <p className="px-1 text-center text-xs text-swiggy-muted" id="order-action-reason">
+                    <p className="px-1 text-center text-xs text-[#635B56]" id="order-action-reason">
                       {slotQuery.isError
                         ? 'Payment is disabled because slot eligibility could not be verified.'
                         : slotActive
@@ -666,7 +677,7 @@ export default function StudentOrderDetailPage() {
               ) : null}
               {canCancel ? (
                 <button
-                  className="min-h-11 w-full rounded-xl border border-swiggy-border bg-white px-4 py-2.5 text-sm font-bold text-swiggy-muted transition hover:bg-swiggy-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange disabled:cursor-not-allowed disabled:opacity-50"
+                  className="min-h-11 w-full rounded-xl border border-[#F2D1C4] bg-white px-4 py-2.5 text-sm font-bold text-[#635B56] transition hover:bg-[#FFF7F2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FE5300] disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={paymentMutation.isPending || cancellationMutation.isPending}
                   onClick={() => setConfirmCancellation(true)}
                   type="button"

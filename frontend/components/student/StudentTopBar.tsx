@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { LogOut, MapPin } from 'lucide-react'
+import { ChevronRight, LogOut, MapPin } from 'lucide-react'
 import {
   clearOrderQueries,
   clearRestaurantQueries,
@@ -46,6 +46,7 @@ export function StudentTopBar() {
     restaurantsQuery.data?.[0]
   const pickupPointName =
     matchingRestaurant?.pickup_point_name?.trim() || 'Campus pickup point'
+  const campusName = matchingRestaurant?.campus_name?.trim() || 'CampusBite'
   const healthy =
     healthQueryResult.data?.status === 'ok' &&
     healthQueryResult.data.database === 'ok'
@@ -63,14 +64,15 @@ export function StudentTopBar() {
   if (pathname === '/student/home') return null
 
   return (
-    <header className="sticky top-0 z-30 border-b border-swiggy-border bg-white/95 px-4 py-3 backdrop-blur">
+    <header className="sticky top-0 z-30 border-b border-[#F2D1C4] bg-white/95 px-4 py-3 backdrop-blur">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <span className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-swiggy-muted">
-            <MapPin aria-hidden="true" className="size-3.5 text-swiggy-orange" />
-            Deliver to
+          <span className="flex items-center gap-1 text-sm font-extrabold text-[#110500]">
+            {campusName}
+            <ChevronRight aria-hidden="true" className="size-4 text-[#FE5300]" />
           </span>
-          <span className="mt-0.5 flex min-w-0 items-center gap-1 text-sm font-extrabold text-swiggy-ink">
+          <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-[#635B56]">
+            <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-[#FE5300]" />
             <span className="truncate">{pickupPointName}</span>
           </span>
         </div>
@@ -80,16 +82,16 @@ export function StudentTopBar() {
             aria-label={healthy ? 'Backend online' : 'Backend unavailable'}
             className={`size-2 rounded-full ${
               healthQueryResult.isPending
-                ? 'bg-swiggy-muted'
+                ? 'bg-[#81736D]'
                 : healthy
-                  ? 'bg-swiggy-green'
+                  ? 'bg-[#16A34A]'
                   : 'bg-red-500'
             }`}
             role="status"
             title={healthy ? 'Backend online' : 'Backend unavailable'}
           />
           <button
-            className="inline-flex size-9 items-center justify-center rounded-full border border-swiggy-border bg-white text-swiggy-ink"
+            className="inline-flex size-9 items-center justify-center rounded-full border border-[#F2D1C4] bg-white text-[#110500]"
             onClick={signOut}
             title="Sign out"
             type="button"

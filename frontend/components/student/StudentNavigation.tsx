@@ -9,6 +9,7 @@ function isCampusBiteRoute(pathname: string): boolean {
   return (
     pathname === '/student/campusbite' ||
     pathname === '/student/outlets' ||
+    pathname === '/student/cart' ||
     pathname.startsWith('/student/slots') ||
     pathname.startsWith('/student/orders') ||
     pathname.startsWith('/student/restaurants/')
