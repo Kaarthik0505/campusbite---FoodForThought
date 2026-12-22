@@ -25,21 +25,21 @@ export function BatchCard({ batch }: { batch: BatchQueueItem }) {
         </div>
         <BatchStatusBadge status={batch.status} />
       </div>
-      <dl className="mt-3 flex flex-wrap gap-4 text-xs text-muted">
-        <div>
-          <dt className="font-semibold text-foreground">{batch.order_count}</dt>
-          <dd>orders</dd>
+      <dl className="mt-3 flex flex-wrap gap-2 text-xs text-muted">
+        <div className="rounded-full bg-[#faf7f2] px-3 py-1">
+          <dt className="inline font-semibold text-[#173b32]">{batch.order_count}</dt>{' '}
+          <dd className="inline">orders</dd>
         </div>
-        <div>
-          <dt className="font-semibold text-foreground">{batch.item_count}</dt>
-          <dd>items</dd>
+        <div className="rounded-full bg-[#faf7f2] px-3 py-1">
+          <dt className="inline font-semibold text-[#173b32]">{batch.item_count}</dt>{' '}
+          <dd className="inline">items</dd>
         </div>
         {batch.total_delivery_charge != null ? (
-          <div>
-            <dt className="font-semibold text-foreground">
+          <div className="rounded-full bg-[#faf7f2] px-3 py-1">
+            <dt className="inline font-semibold text-[#173b32]">
               {currency.format(Number(batch.total_delivery_charge))}
-            </dt>
-            <dd>delivery charge</dd>
+            </dt>{' '}
+            <dd className="inline">delivery charge</dd>
           </div>
         ) : null}
       </dl>
