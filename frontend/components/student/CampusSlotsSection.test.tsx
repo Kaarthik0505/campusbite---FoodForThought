@@ -64,8 +64,8 @@ describe('CampusSlotsSection', () => {
       'href',
       '/student/slots/38',
     )
-    expect(screen.getByText('5 Joined')).toBeInTheDocument()
-    expect(screen.getByText('3 Joined')).toBeInTheDocument()
+    expect(screen.getByLabelText('5 participants')).toBeInTheDocument()
+    expect(screen.getByLabelText('3 participants')).toBeInTheDocument()
   })
 
   it('renders card skeletons while loading', () => {
@@ -75,7 +75,7 @@ describe('CampusSlotsSection', () => {
 
     expect(screen.getByRole('status', { name: 'Loading active campus slots' })).toBeInTheDocument()
     const skeletonCards = [...container.querySelectorAll('[aria-hidden="true"]')].filter(
-      (element) => element.classList.contains('min-h-[112px]'),
+      (element) => element.classList.contains('min-h-[136px]'),
     )
     expect(skeletonCards).toHaveLength(2)
     expect(screen.getByText('+ Create New Slot')).toBeInTheDocument()

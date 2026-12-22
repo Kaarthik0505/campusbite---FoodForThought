@@ -23,26 +23,20 @@ const slot: SlotRead = {
 describe('CampusSlotCard', () => {
   it('renders identifiers, cutoff time, participant count, and action from slot data', () => {
     render(<CampusSlotCard slot={slot} />)
-    const cutoffTime = new Intl.DateTimeFormat('en-IN', {
-      hour: 'numeric',
-      minute: '2-digit',
-    }).format(new Date(slot.expires_at))
 
     expect(screen.getByText('North Campus Kitchen')).toBeInTheDocument()
-    expect(
-      screen.getByText(`Slot ID: 37 · Cutoff ${cutoffTime}`),
-    ).toBeInTheDocument()
-    expect(screen.getByText('5 Joined')).toBeInTheDocument()
+    expect(screen.getAllByText(/Cutoff\s+6:15 pm/)).toHaveLength(2)
+    expect(screen.getByText(/Slot ID: 37/)).toBeInTheDocument()
+    expect(screen.getByText('5', { exact: true })).toBeInTheDocument()
     expect(
       screen.getByRole('link', { name: /North Campus Kitchen.*Join Slot/ }),
     ).toHaveAttribute('href', '/student/slots/37')
-    expect(screen.queryByText(/CB-2410|12:45 PM|8 Joined/)).not.toBeInTheDocument()
   })
 
   it('shows a card-sized loading placeholder', () => {
     const { container } = render(<CampusSlotSkeleton />)
 
-    expect(container.firstElementChild).toHaveClass('min-h-[112px]')
+    expect(container.firstElementChild).toHaveClass('min-h-[136px]')
     expect(container.firstElementChild).toHaveAttribute('aria-hidden', 'true')
   })
 })

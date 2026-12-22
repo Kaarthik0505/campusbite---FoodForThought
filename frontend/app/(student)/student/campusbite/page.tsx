@@ -6,8 +6,13 @@ import Image from 'next/image'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowRight,
+  CakeSlice,
   ChevronRight,
+  CupSoda,
+  Pizza,
+  Soup,
   Star,
+  Utensils,
 } from 'lucide-react'
 import { ErrorState } from '@/components/common/ErrorState'
 import { CampusBiteHeader } from '@/components/student/CampusBiteHeader'
@@ -28,7 +33,13 @@ import {
   type CampusBiteEvent,
 } from '@/types/websocket'
 
-const categories = ['All', 'Pizza', 'Rice Bowls', 'Beverages', 'Snacks']
+const categories = [
+  { label: 'All', Icon: Utensils },
+  { label: 'Pizza', Icon: Pizza },
+  { label: 'Rice Bowls', Icon: Soup },
+  { label: 'Beverages', Icon: CupSoda },
+  { label: 'Snacks', Icon: CakeSlice },
+]
 
 export default function CampusBitePage() {
   const [search, setSearch] = useState('')
@@ -127,7 +138,19 @@ export default function CampusBitePage() {
     campusRestaurants[0]?.pickup_point_name || 'Main Canteen & Pickup Point'
 
   return (
-    <div className="-mx-4 min-h-dvh overflow-x-clip bg-white text-[#0A0B0E]">
+    <div className="relative isolate -mx-4 min-h-dvh overflow-x-clip bg-white text-[#0A0B0E]">
+      <Image
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 top-0 z-0 h-auto w-full select-none"
+        draggable={false}
+        height={1664}
+        priority
+        sizes="(max-width: 430px) 100vw, 430px"
+        src="/images/campusbite-bg.png"
+        unoptimized
+        width={768}
+      />
       <CampusBiteHeader
         onSearchChange={setSearch}
         onToggleVegetarian={() => setVegetarianOnly((current) => !current)}
@@ -135,7 +158,13 @@ export default function CampusBitePage() {
         vegetarianOnly={vegetarianOnly}
       />
 
-      <main className="space-y-5 px-4 pb-8 pt-5">
+      <main
+        className="relative z-10 space-y-5 px-4 pb-8 pt-[120px]"
+        style={{
+          backgroundImage:
+            'linear-gradient(to bottom, transparent 0, transparent 120px, #fff 120px)',
+        }}
+      >
         <span className="sr-only" role="status">
           {socketStatus === 'connected'
             ? 'Live slot updates connected'
@@ -153,21 +182,22 @@ export default function CampusBitePage() {
           className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-none"
           role="group"
         >
-          {categories.map((item) => {
-            const selected = category === item
+          {categories.map(({ label, Icon }) => {
+            const selected = category === label
             return (
               <button
                 aria-pressed={selected}
-                className={`inline-flex min-h-11 shrink-0 items-center rounded-full px-4 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B1FB8] ${
+                className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5200] ${
                   selected
-                    ? 'bg-[#6B1FB8] text-white shadow-[0_4px_12px_rgba(107,31,184,0.18)]'
-                    : 'bg-[#F3F0FF] text-[#27243A] hover:bg-[#E9E1F7]'
+                    ? 'bg-[#FF5200] text-white shadow-[0_4px_12px_rgba(255,82,0,0.2)]'
+                    : 'bg-[#F1EFF0] text-[#27243A] hover:bg-[#E8E5E6]'
                 }`}
-                key={item}
-                onClick={() => setCategory(item)}
+                key={label}
+                onClick={() => setCategory(label)}
                 type="button"
               >
-                {item}
+                <Icon aria-hidden="true" className="size-4.5 shrink-0" />
+                {label}
               </button>
             )
           })}
@@ -186,7 +216,7 @@ export default function CampusBitePage() {
               Top Restaurants
             </h2>
             <Link
-              className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-[#6B1FB8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B1FB8]"
+              className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-[#FF5200] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5200]"
               href="/student/slots"
             >
               See All <ChevronRight aria-hidden="true" className="size-4" />
@@ -221,7 +251,7 @@ export default function CampusBitePage() {
                       <span className="inline-flex min-w-0 items-center gap-1 truncate text-[11px] text-[#5A6072]">
                         <Star
                           aria-hidden="true"
-                          className="size-3 shrink-0 fill-[#FF6A00] text-[#FF6A00]"
+                          className="size-3 shrink-0 fill-[#FF5200] text-[#FF5200]"
                         />
                         {restaurant.rating.toFixed(1)}
                         <span aria-hidden="true">·</span>
@@ -229,7 +259,7 @@ export default function CampusBitePage() {
                       </span>
                       <Link
                         aria-label={`Browse live slots for ${restaurant.name}`}
-                        className="grid size-8 shrink-0 place-items-center rounded-full bg-[#F3F0FF] text-[#6B1FB8] transition hover:bg-[#E9E1F7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6B1FB8]"
+                        className="grid size-8 shrink-0 place-items-center rounded-full bg-[#FFE7DC] text-[#FF5200] transition hover:bg-[#FFD5C2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5200]"
                         href="/student/slots"
                       >
                         <ArrowRight aria-hidden="true" className="size-4" />

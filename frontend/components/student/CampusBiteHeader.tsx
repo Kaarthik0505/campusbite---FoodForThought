@@ -1,15 +1,20 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import {
   ChevronRight,
-  GraduationCap,
-  MapPin,
   Menu,
   Mic,
   Search,
-  Utensils,
 } from 'lucide-react'
+
+const searchPhrases = [
+  'Masala dosa & filter coffee',
+  'Quick biryani before class',
+  'Dosa & filter coffee',
+]
 
 type CampusBiteHeaderProps = Readonly<{
   search: string
@@ -24,20 +29,22 @@ export function CampusBiteHeader({
   vegetarianOnly,
   onToggleVegetarian,
 }: CampusBiteHeaderProps) {
+  const [promptIndex, setPromptIndex] = useState(0)
+  const [isSearchFocused, setIsSearchFocused] = useState(false)
+  const shouldRotate = !isSearchFocused && search.length === 0
+
+  useEffect(() => {
+    if (!shouldRotate) return
+
+    const intervalId = window.setInterval(() => {
+      setPromptIndex((current) => (current + 1) % searchPhrases.length)
+    }, 2800)
+
+    return () => window.clearInterval(intervalId)
+  }, [shouldRotate])
+
   return (
-    <header
-      className="relative isolate overflow-hidden bg-[#050505] text-white"
-      style={{
-        backgroundImage: "url('/images/campusbite-bg.png')",
-        backgroundPosition: 'top center',
-        backgroundRepeat: 'no-repeat',
-        backgroundSize: '100% auto',
-      }}
-    >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-[112px] h-[172px] bg-[#092111]"
-      />
+    <header className="relative isolate z-10 overflow-hidden text-white">
       <div className="relative z-10 px-4 pb-12 pt-8">
         <div className="flex min-h-[56px] items-center justify-between gap-3">
           <div className="min-w-0">
@@ -83,13 +90,14 @@ export function CampusBiteHeader({
             className="relative flex h-[64px] w-[calc(50%-4px)] shrink-0 items-center justify-center gap-2 rounded-t-[22px] border border-[#FF6A00] border-b-0 bg-[#163820] text-sm font-extrabold text-white shadow-[0_-4px_18px_rgba(255,106,0,0.22)]"
             href="/student/campusbite"
           >
-            <span aria-hidden="true" className="relative flex items-center">
-              <GraduationCap className="size-6" strokeWidth={2.2} />
-              <span className="absolute -bottom-2 -right-2 grid size-5 place-items-center">
-                <MapPin className="absolute size-5 fill-[#FF5200] text-[#FF5200]" />
-                <Utensils className="relative size-2.5 text-white" />
-              </span>
-            </span>
+            <Image
+              alt=""
+              className="size-8 shrink-0 object-contain"
+              height={32}
+              src="/images/logo.png"
+              unoptimized
+              width={32}
+            />
             CampusBite
           </Link>
         </nav>
@@ -97,15 +105,40 @@ export function CampusBiteHeader({
         <div className="mt-4 flex h-[54px] min-w-0 items-center gap-2">
           <label className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-[14px] bg-white px-3.5 text-[#5A6072] shadow-[0_4px_20px_rgba(0,0,0,0.16)]">
             <Search aria-hidden="true" className="size-5 shrink-0" />
-            <input
-              aria-label="Search slots, campus outlets, or dishes"
-              className="min-w-0 flex-1 bg-transparent text-xs font-medium text-[#0A0B0E] outline-none placeholder:text-[#5A6072]"
-              onChange={(event) => onSearchChange(event.target.value)}
-              placeholder="Search slots, campus outlets, or dishes..."
-              style={{ fontSize: '12px', fontWeight: 500 }}
-              type="search"
-              value={search}
-            />
+            <span className="relative min-w-0 flex-1 overflow-hidden">
+              {!isSearchFocused && search.length === 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-0 top-1/2 h-5 w-full -translate-y-1/2 overflow-hidden text-xs text-[#5A6072]"
+                >
+                  <span
+                    className="block transition-transform duration-300 ease-in-out motion-reduce:transition-none"
+                    style={{ transform: `translateY(-${promptIndex * 20}px)` }}
+                  >
+                    {searchPhrases.map((phrase, index) => (
+                      <span
+                        className="block h-5 truncate whitespace-nowrap leading-5 transition-opacity duration-300 motion-reduce:transition-none"
+                        key={phrase}
+                        style={{ opacity: index === promptIndex ? 1 : 0 }}
+                      >
+                        Search for &apos;{phrase}&apos;
+                      </span>
+                    ))}
+                  </span>
+                </span>
+              ) : null}
+              <input
+                aria-label="Search slots, campus outlets, or dishes"
+                className="relative z-10 w-full min-w-0 bg-transparent text-xs font-medium text-[#0A0B0E] outline-none placeholder:text-transparent"
+                onBlur={() => setIsSearchFocused(false)}
+                onChange={(event) => onSearchChange(event.target.value)}
+                onFocus={() => setIsSearchFocused(true)}
+                placeholder={`Search for '${searchPhrases[promptIndex]}'`}
+                style={{ fontSize: '12px', fontWeight: 500 }}
+                type="search"
+                value={search}
+              />
+            </span>
             <span aria-hidden="true" className="h-6 w-px shrink-0 bg-[#E5E7EB]" />
             <Mic aria-hidden="true" className="size-5 shrink-0 text-[#FF5200]" />
           </label>
