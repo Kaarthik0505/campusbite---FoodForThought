@@ -192,6 +192,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rewards/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get My Rewards */
+        get: operations["get_my_rewards_api_v1_rewards_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orders": {
         parameters: {
             query?: never;
@@ -1856,6 +1873,34 @@ export interface components {
          * @enum {string}
          */
         SlotStatus: "OPEN" | "LOCKED" | "EXPIRED" | "CANCELLED" | "PROCESSING" | "COMPLETED";
+        /** StudentRewardEntryRead */
+        StudentRewardEntryRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Slot Id */
+            slot_id: number;
+            /** Participant Count */
+            participant_count: number;
+            /** Coins */
+            coins: number;
+        };
+        /** StudentRewardsRead */
+        StudentRewardsRead: {
+            /** Balance Coins */
+            balance_coins: number;
+            /** Entries */
+            entries: components["schemas"]["StudentRewardEntryRead"][];
+        };
         /** TokenResponse */
         TokenResponse: {
             /** Access Token */
@@ -2480,6 +2525,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_my_rewards_api_v1_rewards_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentRewardsRead"];
+                };
+            };
+            /** @description Missing, invalid, or expired bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Student role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

@@ -1,7 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { CalendarClock, ReceiptText, Store, UtensilsCrossed } from 'lucide-react'
@@ -57,22 +56,11 @@ export function CampusBiteBottomNav() {
               href={item.href}
               key={item.label}
             >
-              {item.label === 'CampusBite' ? (
-                <Image
-                  alt=""
-                  className="size-[21px] object-contain"
-                  height={21}
-                  src="/images/logo.png"
-                  unoptimized
-                  width={21}
-                />
-              ) : (
-                <Icon
-                  aria-hidden="true"
-                  className="size-[21px]"
-                  strokeWidth={active ? 2.5 : 2}
-                />
-              )}
+              <Icon
+                aria-hidden="true"
+                className="size-[21px]"
+                strokeWidth={active ? 2.5 : 2}
+              />
               <span className="max-w-full truncate">{item.label}</span>
               {active ? (
                 <span

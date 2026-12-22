@@ -1,13 +1,20 @@
 from dataclasses import dataclass
-from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
 from app.models.batch import DeliveryBatch
-from app.models.enums import OrderStatus, PaymentStatus
+from app.models.enums import (
+    OrderStatus,
+    PaymentAttemptStatus,
+    PaymentAttemptType,
+    PaymentStatus,
+    RefundKind,
+)
 from app.models.order import Order
+from app.models.payment import PaymentAttempt
+from app.models.student_reward import StudentRewardLedger
 
 
 @dataclass(frozen=True)
@@ -26,32 +33,16 @@ class BatchRewardEligibility:
     slot_id: int
     eligible_order_count: int
     eligible_members: tuple[EligibleOrderMember, ...]
-    crediting_enabled: bool = False
 
 
-class RewardCreditPort(Protocol):
-    """Future versioned integration boundary for CampusBite Coins crediting."""
-
-    def credit_batch_rewards(
-        self,
-        db: Session,
-        *,
-        eligibility: BatchRewardEligibility,
-    ) -> None:
-        """Credit uniform approved rewards for each eligible order in the batch."""
-        ...
-
-
-class DisabledRewardCreditAdapter:
-    """No-op adapter used while reward tiers, values, and timing are pending approval."""
-
-    def credit_batch_rewards(
-        self,
-        db: Session,
-        *,
-        eligibility: BatchRewardEligibility,
-    ) -> None:
-        return None
+def coins_for_participant_count(participant_count: int) -> int:
+    if participant_count < 1:
+        raise ValueError("Participant count must be positive")
+    if participant_count <= 3:
+        return 5
+    if participant_count <= 6:
+        return 10
+    return 15
 
 
 def calculate_batch_reward_eligibility(
@@ -64,19 +55,25 @@ def calculate_batch_reward_eligibility(
     if batch is None:
         raise DomainError(f"Delivery batch {batch_id} not found", status_code=404)
 
+    refunded_order = exists().where(
+        PaymentAttempt.order_id == Order.id,
+        PaymentAttempt.attempt_type == PaymentAttemptType.REFUND,
+        PaymentAttempt.status == PaymentAttemptStatus.SUCCEEDED,
+        PaymentAttempt.refund_kind == RefundKind.FULL.value,
+    )
     orders = db.scalars(
         select(Order)
         .where(
             Order.batch_id == batch.id,
             Order.status == OrderStatus.CONFIRMED,
             Order.payment_status == PaymentStatus.PAID,
+            ~refunded_order,
         )
         .order_by(Order.id)
     ).all()
 
     eligible_members = tuple(
-        EligibleOrderMember(order_id=order.id, user_id=order.student_id)
-        for order in orders
+        EligibleOrderMember(order_id=order.id, user_id=order.user_id) for order in orders
     )
 
     return BatchRewardEligibility(
@@ -84,5 +81,29 @@ def calculate_batch_reward_eligibility(
         slot_id=batch.slot_id,
         eligible_order_count=len(eligible_members),
         eligible_members=eligible_members,
-        crediting_enabled=False,
     )
+
+
+def credit_batch_rewards(db: Session, *, eligibility: BatchRewardEligibility) -> None:
+    if not eligibility.eligible_members:
+        return
+    coins = coins_for_participant_count(eligibility.eligible_order_count)
+
+    for member in eligibility.eligible_members:
+        existing = db.scalar(
+            select(StudentRewardLedger.id).where(
+                StudentRewardLedger.slot_id == eligibility.slot_id,
+                StudentRewardLedger.user_id == member.user_id,
+            )
+        )
+        if existing is not None:
+            continue
+        db.add(
+            StudentRewardLedger(
+                user_id=member.user_id,
+                slot_id=eligibility.slot_id,
+                participant_count=eligibility.eligible_order_count,
+                coins=coins,
+            )
+        )
+    db.flush()

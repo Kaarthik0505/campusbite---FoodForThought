@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, LogOut, MapPin } from 'lucide-react'
 import {
   clearOrderQueries,
+  clearRewardQueries,
   clearRestaurantQueries,
   clearSlotQueries,
   healthQuery,
@@ -56,6 +57,7 @@ export function StudentTopBar() {
     clearRestaurantQueries(queryClient)
     clearSlotQueries(queryClient)
     clearOrderQueries(queryClient)
+    clearRewardQueries(queryClient)
     clearCart()
     clearSession()
     router.replace('/login')
