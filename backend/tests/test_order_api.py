@@ -113,6 +113,7 @@ def create_menu_item(
     name: str = "Paneer bowl",
     price: Decimal = Decimal("12.40"),
     is_available: bool = True,
+    load_units: int = 1,
 ) -> MenuItem:
     item = MenuItem(
         restaurant_id=restaurant.id,
@@ -120,6 +121,7 @@ def create_menu_item(
         description="A menu item",
         price=price,
         is_available=is_available,
+        load_units=load_units,
     )
     db.add(item)
     db.commit()
@@ -137,7 +139,7 @@ def test_create_order_prices_on_server_and_preserves_item_snapshots(
 ) -> None:
     campus, restaurant, _, student, _, _, _ = create_order_context(db)
     slot = create_open_slot(db, campus, restaurant, student)
-    item = create_menu_item(db, restaurant)
+    item = create_menu_item(db, restaurant, load_units=4)
     monkeypatch.setattr(
         "app.services.order_service.get_settings",
         lambda: SimpleNamespace(platform_fee=Decimal("2.35")),
@@ -177,10 +179,17 @@ def test_create_order_prices_on_server_and_preserves_item_snapshots(
     assert order_data["items"][0]["special_instructions"] == "No onions"
     assert Decimal(order_data["items"][0]["unit_price"]) == Decimal("12.40")
     assert Decimal(order_data["items"][0]["line_total"]) == Decimal("37.20")
+    saved_item = db.scalar(
+        select(OrderItem).where(OrderItem.order_id == order_data["id"])
+    )
+    assert saved_item.load_units_snapshot == 4
 
     item.name = "Renamed paneer bowl"
     item.price = Decimal("99.99")
+    item.load_units = 7
     db.commit()
+    db.refresh(saved_item)
+    assert saved_item.load_units_snapshot == 4
     detail = client.get(
         f"/api/v1/orders/{order_data['id']}",
         headers=auth_headers(student),

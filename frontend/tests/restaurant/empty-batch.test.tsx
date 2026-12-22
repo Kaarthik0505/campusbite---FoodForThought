@@ -132,4 +132,57 @@ describe('empty restaurant batches', () => {
       screen.getByText(/Legacy order snapshots are missing per-order fee or charge details/),
     ).toBeInTheDocument()
   })
+
+  it('shows missing and zero per-order pricing fields distinctly', () => {
+    const legacyBatch = {
+      ...batchWithPerOrderFeeSnapshots,
+      total_delivery_charge: '12.00',
+      orders: [
+        {
+          ...batchWithPerOrderFeeSnapshots.orders[0],
+          direct_item_tax_total: null,
+          shared_item_charge_amount: '0.00',
+          delivery_fee: null,
+          platform_fee: '0.00',
+        },
+      ],
+    } as unknown as BatchDetailData
+    renderWithClient(<BatchDetail batch={legacyBatch} />)
+
+    expect(
+      screen.getByText(/Legacy order snapshots are missing per-order fee or charge details/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Delivery fee/)).toHaveTextContent('Delivery fee Not available')
+    expect(screen.getByText(/Item tax/)).toHaveTextContent('Item tax Not available')
+    expect(screen.getByText(/Shared charge/)).toHaveTextContent('Shared charge ₹0.00')
+    expect(screen.getByText(/Platform fee/)).toHaveTextContent('Platform fee ₹0.00')
+  })
+
+  it('shows synchronized assigned vehicle capacity and route progress', () => {
+    renderWithClient(
+      <BatchDetail
+        batch={{
+          ...emptyBatchDetail,
+          vehicle_name: 'North campus two-wheeler',
+          vehicle_type: 'TWO_WHEELER',
+          vehicle_capacity: '1-8',
+          item_count: 4,
+          order_count: 2,
+          used_capacity: 6,
+          remaining_capacity: 2,
+          tracking_status: 'PARTNER_ASSIGNED',
+          route_progress: 50,
+          route_milestone: 'HUB_TO_RESTAURANT',
+          route_is_schematic: true,
+        }}
+      />,
+    )
+
+    expect(screen.getByText(/North campus two-wheeler assigned/)).toBeInTheDocument()
+    expect(screen.getByText(/Capacity 1-8 load units · 6 used · 2 remaining · 4 items across 2 orders/))
+      .toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Simulated fleet route progress' }))
+      .toHaveAttribute('aria-valuenow', '50')
+    expect(screen.getByText(/schematic locations/)).toBeInTheDocument()
+  })
 })

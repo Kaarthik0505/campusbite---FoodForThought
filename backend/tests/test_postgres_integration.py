@@ -18,20 +18,30 @@ from app.models.campus import Campus
 from app.models.enums import (
     AssignmentStatus,
     BatchStatus,
+    DeliveryTrackingStatus,
+    FleetAllocationStatus,
+    FleetRouteMilestone,
     OrderStatus,
     PaymentAttemptStatus,
     PaymentAttemptType,
     PaymentStatus,
     Role,
 )
-from app.models.delivery import DeliveryAssignment
-from app.models.order import Order
+from app.models.delivery import (
+    DeliveryAssignment,
+    DeliveryTracking,
+    FleetClassConfig,
+    FleetVehicle,
+)
+from app.models.order import Order, OrderItem
 from app.models.pickup import PickupRecord
 from app.models.payment import PaymentAttempt
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot, SlotEventOutbox, SlotParticipant
 from app.models.user import User
 from app.services.batch_service import finalize_batch
+from app.models.enums import VehicleType
+from app.services.fleet_service import assign_fleet_vehicle
 from app.services.operations_service import (
     create_or_update_assignment,
     dispatch_batch,
@@ -570,6 +580,125 @@ def test_postgres_concurrent_assignment_allows_one_winner(db: Session) -> None:
     assert len(assignments) == 1
 
 
+def test_postgres_concurrent_fleet_assignment_reserves_vehicle_once(db: Session) -> None:
+    if db.get_bind().dialect.name != "postgresql":
+        pytest.skip("Concurrent row locking semantics require PostgreSQL")
+
+    slot, student, _ = create_slot_with_users(db)
+    second_slot = create_slot(
+        db,
+        campus_id=slot.campus_id,
+        restaurant_id=slot.restaurant_id,
+        creator_id=student.id,
+        starts_at=datetime.now(UTC) + timedelta(days=1),
+        duration_minutes=45,
+    )
+    batches = []
+    for batch_slot in (slot, second_slot):
+        batch = DeliveryBatch(
+            slot_id=batch_slot.id,
+            campus_id=batch_slot.campus_id,
+            restaurant_id=batch_slot.restaurant_id,
+            status=BatchStatus.READY,
+            total_delivery_charge=Decimal("10.00"),
+            finalized_at=datetime.now(UTC),
+        )
+        db.add(batch)
+        db.flush()
+        order = Order(
+            batch_id=batch.id,
+            slot_id=batch_slot.id,
+            user_id=student.id,
+            campus_id=batch_slot.campus_id,
+            restaurant_id=batch_slot.restaurant_id,
+            status=OrderStatus.READY,
+            payment_status=PaymentStatus.PAID,
+            items_subtotal=Decimal("10.00"),
+            delivery_fee=Decimal("0.00"),
+            platform_fee=Decimal("0.00"),
+            total_amount=Decimal("10.00"),
+        )
+        db.add(order)
+        db.flush()
+        menu_item = MenuItem(
+            restaurant_id=batch_slot.restaurant_id,
+            name=f"Concurrency item {batch.id}",
+            description="Test item",
+            price=Decimal("10.00"),
+            is_available=True,
+            load_units=1,
+        )
+        db.add(menu_item)
+        db.flush()
+        db.add(
+            OrderItem(
+                order_id=order.id,
+                menu_item_id=menu_item.id,
+                menu_item_name=menu_item.name,
+                quantity=1,
+                load_units_snapshot=1,
+                unit_price=Decimal("10.00"),
+                line_total=Decimal("10.00"),
+            )
+        )
+        batches.append(batch)
+    config = FleetClassConfig(
+        vehicle_type=VehicleType.TWO_WHEELER,
+        maximum_fleet_count=1,
+        minimum_vehicle_capacity=1,
+        maximum_vehicle_capacity=10,
+    )
+    vehicle = FleetVehicle(
+        code=f"FLEET-CONCURRENT-{uuid4().hex[:8]}",
+        name="Concurrent assignment vehicle",
+        vehicle_type=VehicleType.TWO_WHEELER,
+        campus_id=slot.campus_id,
+        min_item_capacity=1,
+        max_item_capacity=10,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+    )
+    db.add_all([config, vehicle])
+    db.commit()
+
+    session_factory = sessionmaker(bind=db.get_bind())
+    barrier = Barrier(2)
+    outcomes: list[str] = []
+
+    def try_assign(batch_id: int) -> None:
+        worker_db = session_factory()
+        try:
+            barrier.wait(timeout=5)
+            assign_fleet_vehicle(
+                worker_db,
+                batch_id=batch_id,
+                vehicle_id=vehicle.id,
+            )
+            outcomes.append("assigned")
+        except (DomainError, BrokenBarrierError):
+            outcomes.append("rejected")
+        finally:
+            worker_db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(try_assign, batch.id) for batch in batches]
+        for future in futures:
+            future.result(timeout=10)
+
+    db.expire_all()
+    assert sorted(outcomes) == ["assigned", "rejected"]
+    assert db.get(FleetVehicle, vehicle.id).is_available is False
+    assignments = list(
+        db.scalars(
+            select(DeliveryAssignment).where(
+                DeliveryAssignment.batch_id.in_([batch.id for batch in batches])
+            )
+        )
+    )
+    assert len(assignments) == 1
+
+
 def test_postgres_concurrent_in_transit_transition_allows_one_winner(db: Session) -> None:
     if db.get_bind().dialect.name != "postgresql":
         pytest.skip("Concurrent row locking semantics require PostgreSQL")
@@ -591,6 +720,21 @@ def test_postgres_concurrent_in_transit_transition_allows_one_winner(db: Session
         partner_name="Campus Driver",
         partner_phone="+10000000000",
     )
+    db.add(
+        DeliveryTracking(
+            batch_id=batch.id,
+            status=DeliveryTrackingStatus.AWAITING_PICKUP,
+            allocation_status=FleetAllocationStatus.ALLOCATED,
+            route_milestone=FleetRouteMilestone.AT_RESTAURANT,
+            route_progress=50,
+            route_waypoints=[
+                {"latitude": 0.0, "longitude": 0.0},
+                {"latitude": 0.5, "longitude": 0.5},
+                {"latitude": 1.0, "longitude": 1.0},
+            ],
+        )
+    )
+    db.commit()
     dispatch_batch(db, batch_id=batch.id)
 
     session_factory = sessionmaker(bind=db.get_bind())
@@ -672,27 +816,7 @@ def test_postgres_concurrent_pickup_verification_allows_one_winner(db: Session) 
         qr_token="qr-concurrent",
         is_collected=False,
     )
-<<<<<<< HEAD
     db.add(record)
-=======
-    batch = DeliveryBatch(
-        slot_id=slot.id,
-        campus_id=slot.campus_id,
-        restaurant_id=slot.restaurant_id,
-        status=BatchStatus.ARRIVED,
-        total_delivery_charge=Decimal("10.00"),
-        finalized_at=datetime.now(timezone.utc),
-    )
-    db.add_all([record, batch])
-    db.flush()
-    order.batch_id = batch.id
-    db.add(
-        DeliveryAssignment(
-            batch_id=batch.id,
-            status=AssignmentStatus.ARRIVED,
-        )
-    )
->>>>>>> 73ab03c8d594683dc7064814a3033073c87e95f6
     db.commit()
 
     session_factory = sessionmaker(bind=db.get_bind())

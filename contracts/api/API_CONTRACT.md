@@ -29,7 +29,7 @@ route below is not implemented merely because its behavior has been agreed.
 | `DELETE /slots/{slot_id}/participants/me` | Bearer JWT, `STUDENT` role | None | Updated `SlotRead`; repeated leave is idempotent | `401`; `403` wrong role/campus; `404` slot; `409` closed/expired |
 | `POST /orders` | Bearer JWT, `STUDENT` role | `OrderCreateRequest`: `slot_id`, nonempty `items` of `menu_item_id`, positive `quantity`, optional `special_instructions` (max 500 characters) | `OrderRead`: owner/campus/restaurant derived server-side; item name/price/instruction/direct-tax snapshots and subtotal/tax/shared-charge/delivery/platform/total breakdown; batch and delivery statuses are initially null; includes campus pickup-point name | `401`; `403` wrong role/campus; `404` slot/menu item; `409` nonparticipant, closed slot, unavailable/mismatched menu; `422` invalid request |
 | `GET /orders/me` | Bearer JWT, `STUDENT` role | Optional `limit` (1–100, default 20), `offset` (default 0), `status` | Caller-owned `OrderRead[]`, newest first, including permanent batch ID/status, delivery assignment status, and campus pickup point | `401`; `403` wrong role; `422` invalid query |
-| `GET /orders/{order_id}` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `OrderRead` with item snapshots, fee/charge breakdown, permanent batch ID/status, delivery assignment status, campus pickup point, and each rejected item's refund outcome (`REFUNDED`, `FAILED`, `PENDING`, or null) from linked persisted attempts | `401`; `403` wrong role; `404` absent or another user's order |
+| `GET /orders/{order_id}` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `OrderRead` with item snapshots, fee/charge breakdown, permanent batch ID/status, delivery assignment status, campus pickup point, simulated fleet status/milestone/progress and schematic-route flag, and each rejected item's refund outcome (`REFUNDED`, `FAILED`, `PENDING`, or null) from linked persisted attempts | `401`; `403` wrong role; `404` absent or another user's order |
 | `GET /orders/{order_id}/pickup` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `PickupCredentialRead`: `order_id`, `otp_code`, `qr_token`; only while the order and batch are `ARRIVED` and the order is uncollected; response is `Cache-Control: no-store` | `401`; `403`; `404` absent or another student's order; `409` before arrival or after collection |
 | `POST /orders/{order_id}/payments` | Bearer JWT, `STUDENT` role | Required UUID `Idempotency-Key` header; no payment fields | `PaymentActionRead`: attempt and current order; failed outcome is recorded and returned as a normal result | `401`; `403`; `404` absent/other student's order; `409` closed slot, ineligible order, or key/fingerprint mismatch; `422` missing/invalid key or unexpected body fields |
 | `GET /orders/{order_id}/payments` | Bearer JWT, `STUDENT` role | Positive order ID | Caller-owned `PaymentAttemptRead[]`, oldest first; refund attempts include `refund_kind` and `original_payment_attempt_id`; no idempotency key or simulator internals | `401`; `403`; `404` absent/other student's order |
@@ -135,14 +135,18 @@ return 404. Batch membership and preparation quantities are read only from the p
 |---|---|---|
 | `GET /restaurant/overview` | Restaurant | Restaurant identity, per-status batch counts, and `pending_decisions` (SUBMITTED batches awaiting acknowledgement) |
 | `GET /restaurant/batches` | Restaurant | Paginated queue (`page`, `page_size` 1–100, `status` filter); returns `SUBMITTED` and later batches only (never `CREATED`); items include `order_count` and `item_count` from permanent membership |
-| `GET /restaurant/batches/{batch_id}` | Restaurant | Batch detail: slot context, permanent member orders with item snapshots and per-order item subtotal, direct item tax, shared item charge, delivery fee, platform fee, and total; `preparation_items` are aggregated across permanent members. Batch aggregate delivery charge is never used as an individual order price; returns 404 for another restaurant's batch |
+| `GET /restaurant/batches/{batch_id}` | Restaurant | Batch detail: slot context, permanent member orders with item snapshots and per-order item subtotal, direct item tax, shared item charge, delivery fee, platform fee, and total; `preparation_items` are aggregated across permanent members. After assignment it also reports vehicle name/class/capacity, used/remaining load, item/order counts, route milestone/progress, and schematic-route status. Batch aggregate delivery charge is never used as an individual order price; returns 404 for another restaurant's batch |
 | `POST /restaurant/batches/{batch_id}/accept` | Restaurant | Acknowledge a `SUBMITTED` batch (`SUBMITTED` → `ACCEPTED`); anything else returns 409. This is not discretionary approval and there is no reject action |
 | `PATCH /restaurant/batches/{batch_id}/preparation` | Restaurant | Body `{status: "PREPARING"}` only; `ACCEPTED` → `PREPARING`, member orders `CONFIRMED` → `PREPARING`; else 409/422 |
-| `POST /restaurant/batches/{batch_id}/ready` | Restaurant | `PREPARING` → `READY`; member orders `PREPARING` → `READY`; else 409. READY means packed for delivery-partner collection at the restaurant, not campus arrival |
+| `POST /restaurant/batches/{batch_id}/ready` | Restaurant | `PREPARING` → `READY`; member orders `PREPARING` → `READY`; else 409. READY means packed for fleet-vehicle collection at the restaurant, not campus arrival |
 
 Notes: `CREATED` batches are an internal pre-submission state and are hidden from the restaurant
 queue; `finalize_batch` promotes the batch to `SUBMITTED` and writes permanent `orders.batch_id`
 membership. Restaurants cannot reject finalized batches (no reject endpoint exists). Restaurant-side
+batch detail may return `null` for a legacy per-order fee or charge field. Clients must distinguish
+`null`/missing from zero: zero is a valid persisted value, while null means the historical snapshot
+cannot verify that charge. The aggregate `total_delivery_charge` must never be used as an individual
+order delivery fee or divided across batch members.
 events published after commit: `restaurant.batch_accepted`, `restaurant.preparation_updated`,
 `batch.ready` (plus `batch.updated` for each transition), delivered to the `batch`, `restaurant`, and
 `campus` rooms.
@@ -157,19 +161,38 @@ scope, so filters are never access controls. Order propagation and completion us
 |---|---|---|
 | `GET /operations/overview` | Operations | Global persisted totals and status counts for campuses, batches, assignments, and orders |
 | `GET /operations/batches` | Operations | Optional `status`, `page` (default 1), and `page_size` (default 20, max 100) -> an array of batch summaries; no total-count envelope |
-| `GET /operations/batches/{batch_id}` | Operations | Batch fields, assignment details (including partner contact), and pickup-point context; 404 for an unknown batch |
-| `POST /operations/batches/{batch_id}/assignment` | Operations | `{partner_name, partner_phone}` -> assignment; requires a `READY` batch, creates or updates its single simulated assignment, and returns 201 |
+| `GET /operations/batches/{batch_id}` | Operations | Batch fields, vehicle assignment/capacity/route details, and pickup-point context; legacy partner fields remain nullable and are not populated by fleet allocation; 404 for an unknown batch |
 | `PATCH /operations/batches/{batch_id}/assignment/status` | Operations | `{status: "IN_TRANSIT"}` -> updated assignment; requires dispatch/pickup first; invalid lifecycle transitions return 409 |
 | `POST /operations/batches/{batch_id}/dispatch` | Operations | No body -> batch detail; requires an `ASSIGNED` batch, moves it to `DISPATCHED`, assignment to `PICKED_UP`, and member orders to `DISPATCHED` |
 | `POST /operations/batches/{batch_id}/arrival` | Operations | No body -> batch detail; requires a `DISPATCHED` batch, moves it and its assignment to `ARRIVED`, advances member orders, and creates pickup records |
 | `POST /operations/orders/{order_id}/pickup/verify` | Operations | Exactly one `otp_code` or `qr_token` -> pickup record; order ID is in the path; verifies and collects that order after arrival; completes the batch in the same transaction when every member is collected; invalid credentials return 403 |
+| `GET /operations/fleet/vehicles` | Operations | Optional `campus_id`; all persisted fleet vehicles with capacity, activity, operational state and availability |
+| `GET /operations/fleet/partners` | Operations | Optional `campus_id`; legacy partner directory retained for compatibility, not used or required by capacity-aware vehicle allocation |
+| `GET /operations/fleet/campuses` | Operations | Campus options for fleet inventory configuration |
+| `GET /operations/fleet/classes` | Operations | Persisted per-class active/available counts, global fleet-count limit, and permitted load-unit capacity range |
+| `POST /operations/fleet/classes` / `PATCH /operations/fleet/classes/{vehicle_type}` | Operations | Configure or update supported vehicle classes; active inventory and vehicle capacity ranges are validated transactionally |
+| `POST /operations/fleet/vehicles` / `PATCH /operations/fleet/vehicles/{vehicle_id}` | Operations | Create or configure a vehicle within its class limits; reserved vehicles cannot be changed |
+| `GET /operations/fleet/menu-items` / `PATCH /operations/menu-items/{menu_item_id}/load` | Operations | Read or configure a positive abstract load-unit value per menu item; new order items snapshot the value, so existing orders are unchanged |
+| `GET /operations/batches/{batch_id}/fleet-manifest` | Operations | Read-only recommendation for a `READY` batch, with per-order items, aggregated fulfillable load, fitting available vehicles, and route source |
+| `POST /operations/batches/{batch_id}/allocation/assign` | Operations | `{vehicle_id}` explicitly confirms the operator-selected fitting vehicle; revalidates current batch, order load, class configuration and vehicle availability under row locks, then atomically reserves the vehicle, creates the one assignment and initializes route tracking |
+| `GET /operations/batches/{batch_id}/tracking` | Operations | Backend route and current simulated position, progress and allocation/tracking status |
+| `POST /operations/batches/{batch_id}/tracking/advance` | Operations | Advance one backend tracking step; normal journeys are advanced by the backend scheduler |
 
-Notes: `READY` is a restaurant state, not campus arrival; assignment and dispatch follow readiness,
-and pickup verification follows `ARRIVED`. After state commits, delivery and batch events are sent
-to the batch, restaurant, campus, and operations rooms. `pickup.available` is sent privately to the
-order owner without a credential; `pickup.completed` is sent to the order room. Missing/invalid
-authentication returns 401, a non-operations role or invalid pickup credential returns 403, missing
-resources return 404, lifecycle conflicts return 409, and invalid requests return 422.
+Notes: Vehicle capacity uses abstract load units, not asserted physical weight or volume. The
+operator must explicitly choose and assign a vehicle; a recommendation is read-only. Fleet count
+limits are global by vehicle class, while an assignment uses a compatible vehicle at the batch's
+campus. Fleet allocation is vehicle-only: it does not select, reserve, or expose a delivery partner.
+The nullable partner fields in legacy assignment responses are retained for compatibility and remain
+empty for fleet allocations. `READY` is a restaurant state, not campus arrival. The simulated vehicle first travels from
+the operations hub to the restaurant; dispatch is rejected until it reaches the restaurant.
+Operations then marks it in transit, and the simulator advances the second leg to campus. The
+dashboard labels schematic fallback coordinates; no live GPS or external mapping provider is used.
+The vehicle is released only at campus arrival. Pickup verification follows `ARRIVED`. After state
+commits, fleet, delivery and batch events are sent to authorized rooms. `pickup.available` is sent
+privately to the order owner without a credential; `pickup.completed` is sent to the order room.
+Missing/invalid authentication returns 401, a non-operations role or invalid pickup credential
+returns 403, missing resources return 404, lifecycle conflicts return 409, and invalid requests
+return 422.
 
 ## Shared HTTP behavior to retain
 

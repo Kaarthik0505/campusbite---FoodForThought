@@ -15,6 +15,8 @@ const OPERATIONS_EVENTS = new Set([
   'delivery.dispatched',
   'delivery.arrived',
   'pickup.completed',
+  'fleet.allocated',
+  'fleet.progress',
 ])
 
 export function OperationsEventsBridge() {

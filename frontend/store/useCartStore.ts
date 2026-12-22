@@ -69,33 +69,11 @@ export const useCartStore = create<CartState>((set) => ({
       }
       return { quantities }
     }),
-  setSpecialInstruction: (menuItemId, instruction) =>
-    set((state) => {
-      const specialInstructions = { ...state.specialInstructions }
-      const clipped = instruction.slice(0, 500)
-      if (!clipped) {
-        delete specialInstructions[String(menuItemId)]
-      } else {
-        specialInstructions[String(menuItemId)] = clipped
-      }
-      return { specialInstructions }
-    }),
   removeItem: (menuItemId) =>
     set((state) => {
       const quantities = { ...state.quantities }
       delete quantities[String(menuItemId)]
       return { quantities }
-    }),
-  setSpecialInstruction: (menuItemId, instruction) =>
-    set((state) => {
-      const specialInstructions = { ...state.specialInstructions }
-      const clipped = instruction.slice(0, 500)
-      if (!clipped) {
-        delete specialInstructions[String(menuItemId)]
-      } else {
-        specialInstructions[String(menuItemId)] = clipped
-      }
-      return { specialInstructions }
     }),
   clearCart: () => set({ quantities: {} }),
 }))

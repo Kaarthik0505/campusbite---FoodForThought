@@ -20,6 +20,7 @@ from app.models.mixins import TimestampMixin
 if TYPE_CHECKING:
     from app.models.campus import Campus
     from app.models.delivery import DeliveryAssignment
+    from app.models.delivery import DeliveryTracking
     from app.models.order import Order
     from app.models.restaurant import Restaurant
     from app.models.slot import Slot
@@ -65,6 +66,11 @@ class DeliveryBatch(TimestampMixin, Base):
     campus: Mapped["Campus"] = relationship()
     restaurant: Mapped["Restaurant"] = relationship(back_populates="delivery_batches")
     assignment: Mapped["DeliveryAssignment | None"] = relationship(back_populates="batch")
+    tracking: Mapped["DeliveryTracking | None"] = relationship(
+        back_populates="batch",
+        uselist=False,
+        foreign_keys="DeliveryTracking.batch_id",
+    )
     orders: Mapped[list["Order"]] = relationship(
         back_populates="batch",
         foreign_keys="Order.batch_id",

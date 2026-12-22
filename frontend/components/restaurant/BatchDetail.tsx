@@ -9,6 +9,11 @@ const currency = new Intl.NumberFormat('en-IN', {
   currency: 'INR',
 })
 
+function formatOptionalCurrency(value: string | null | undefined): string {
+  if (value == null) return 'Not available'
+  return currency.format(Number(value))
+}
+
 function itemStatusLabel(item: BatchOrderItem): string | null {
   if (item.rejected_at == null) return null
   if (item.refund_status === 'REFUNDED') return 'Rejected · refunded'
@@ -31,8 +36,7 @@ function hasMissingPerOrderFeeSnapshots(batch: BatchDetail): boolean {
 }
 
 export function BatchDetail({ batch }: { batch: BatchDetail }) {
-  const showLegacyFeeWarning =
-    batch.total_delivery_charge == null && hasMissingPerOrderFeeSnapshots(batch)
+  const showLegacyFeeWarning = hasMissingPerOrderFeeSnapshots(batch)
 
   return (
     <div className="space-y-6">
@@ -65,6 +69,41 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
                 No fulfillable paid items remain. This batch cannot be acknowledged or advanced.
               </p>
             ) : null}
+            {batch.vehicle_name ? (
+              <div className="mt-3 space-y-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-sm">
+                <p>
+                  {batch.vehicle_name} assigned · {batch.vehicle_type?.replaceAll('_', ' ')} ·{' '}
+                  {batch.route_milestone?.replaceAll('_', ' ') ??
+                    batch.tracking_status?.replaceAll('_', ' ')}
+                </p>
+                <p className="text-xs text-muted">
+                  Capacity {batch.vehicle_capacity ?? 'not available'} load units ·{' '}
+                  {batch.used_capacity ?? 0} used · {batch.remaining_capacity ?? 0} remaining ·{' '}
+                  {batch.item_count ?? 0} items across {batch.order_count ?? 0} orders
+                </p>
+                {batch.route_progress != null ? (
+                  <>
+                    <div
+                      aria-label="Simulated fleet route progress"
+                      aria-valuemax={100}
+                      aria-valuemin={0}
+                      aria-valuenow={batch.route_progress}
+                      className="h-2 overflow-hidden rounded-full bg-muted/40"
+                      role="progressbar"
+                    >
+                      <div
+                        className="h-full bg-primary transition-[width]"
+                        style={{ width: `${batch.route_progress}%` }}
+                      />
+                    </div>
+                    <p className="text-xs text-muted">
+                      Simulated journey · {batch.route_progress}%
+                      {batch.route_is_schematic ? ' · schematic locations' : ''}
+                    </p>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
           </div>
           <BatchStatusBadge status={batch.status} />
         </div>
@@ -88,10 +127,10 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
                       </p>
                       <p className="mt-1 text-xs">
                         Items {currency.format(Number(order.items_subtotal))} · Item tax{' '}
-                        {currency.format(Number(order.direct_item_tax_total))} · Shared charge{' '}
-                        {currency.format(Number(order.shared_item_charge_amount))} · Delivery fee{' '}
-                        {currency.format(Number(order.delivery_fee))} · Platform fee{' '}
-                        {currency.format(Number(order.platform_fee))}
+                        {formatOptionalCurrency(order.direct_item_tax_total)} · Shared charge{' '}
+                        {formatOptionalCurrency(order.shared_item_charge_amount)} · Delivery fee{' '}
+                        {formatOptionalCurrency(order.delivery_fee)} · Platform fee{' '}
+                        {formatOptionalCurrency(order.platform_fee)}
                       </p>
                     </div>
                   </div>

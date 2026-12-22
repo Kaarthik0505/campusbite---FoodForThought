@@ -181,7 +181,7 @@ export default function StudentOrderDetailPage() {
   if (orderQuery.isError || !orderQuery.data) {
     return (
       <div className="space-y-5">
-        <Link className="text-sm font-semibold text-primary" href="/student/orders">
+        <Link className="text-sm font-semibold text-swiggy-orange" href="/student/orders">
           Back to my orders
         </Link>
         <ErrorState message="We couldn't find this order in your account." />
@@ -208,7 +208,7 @@ export default function StudentOrderDetailPage() {
 
   return (
     <div className="space-y-5 pb-40">
-      <Link className="text-sm font-semibold text-swiggy-green-dark" href="/student/orders">
+      <Link className="text-sm font-semibold text-swiggy-orange" href="/student/orders">
         Back to my orders
       </Link>
       <section
@@ -216,7 +216,7 @@ export default function StudentOrderDetailPage() {
         className={`rounded-2xl p-4 ${
           isCancelled
             ? 'bg-swiggy-canvas text-swiggy-muted'
-            : 'bg-swiggy-green-soft text-swiggy-green-dark'
+            : 'bg-swiggy-orange-soft text-swiggy-orange'
         }`}
       >
         <p className="text-xs font-bold uppercase tracking-wide">Order status</p>
@@ -263,6 +263,38 @@ export default function StudentOrderDetailPage() {
                   {order.delivery_status?.replaceAll('_', ' ') ?? 'Not assigned'}
                 </dd>
               </div>
+              {order.fleet_status ? (
+                <>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-muted">Fleet journey</dt>
+                    <dd className="font-semibold">
+                      {order.route_milestone?.replaceAll('_', ' ') ??
+                        order.fleet_status.replaceAll('_', ' ')}
+                    </dd>
+                  </div>
+                  {order.route_progress != null ? (
+                    <div className="space-y-1">
+                      <div
+                        aria-label="Simulated fleet route progress"
+                        aria-valuemax={100}
+                        aria-valuemin={0}
+                        aria-valuenow={order.route_progress}
+                        className="h-2 overflow-hidden rounded-full bg-swiggy-canvas"
+                        role="progressbar"
+                      >
+                        <div
+                          className="h-full bg-swiggy-orange transition-[width]"
+                          style={{ width: `${order.route_progress}%` }}
+                        />
+                      </div>
+                      <p className="text-right text-xs text-muted">
+                        Simulated route · {order.route_progress}%
+                        {order.route_is_schematic ? ' · schematic locations' : ''}
+                      </p>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
               <div className="flex justify-between gap-4">
                 <dt className="text-muted">Campus pickup point</dt>
                 <dd className="font-semibold">{order.pickup_point_name}</dd>
@@ -456,7 +488,7 @@ export default function StudentOrderDetailPage() {
           {currency.format(Number(order.total_amount))}; CampusBite does not process a real payment.
         </p>
         {order.payment_status === 'PAID' ? (
-          <p className="mt-3 font-semibold text-swiggy-green-dark" role="status">
+          <p className="mt-3 font-semibold text-swiggy-orange" role="status">
             Payment confirmed by the server.
           </p>
         ) : null}

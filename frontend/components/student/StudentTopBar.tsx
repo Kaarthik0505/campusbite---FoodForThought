@@ -1,6 +1,6 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { LogOut, MapPin } from 'lucide-react'
 import {
@@ -17,6 +17,7 @@ import { useCartStore } from '@/store/useCartStore'
 
 export function StudentTopBar() {
   const router = useRouter()
+  const pathname = usePathname()
   const queryClient = useQueryClient()
   const accessToken = useAuthStore((state) => state.accessToken)
   const user = useAuthStore((state) => state.user)
@@ -29,7 +30,9 @@ export function StudentTopBar() {
       if (!accessToken) throw new Error('Sign in to view your pickup point.')
       return restaurantsApi.list(accessToken)
     },
-    enabled: Boolean(accessToken && user?.role === 'STUDENT'),
+    enabled: Boolean(
+      accessToken && user?.role === 'STUDENT' && pathname !== '/student/home',
+    ),
   })
   const healthQueryResult = useQuery({
     queryKey: ['backend', 'health'],
@@ -56,6 +59,8 @@ export function StudentTopBar() {
     clearSession()
     router.replace('/login')
   }
+
+  if (pathname === '/student/home') return null
 
   return (
     <header className="sticky top-0 z-30 border-b border-swiggy-border bg-white/95 px-4 py-3 backdrop-blur">

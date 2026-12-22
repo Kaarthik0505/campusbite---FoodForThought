@@ -29,21 +29,24 @@ function wrapper(client: QueryClient) {
 }
 
 describe('operations event bridge', () => {
-  it('invalidates operations data when a batch becomes ready', () => {
-    const client = new QueryClient()
-    const invalidate = vi.spyOn(client, 'invalidateQueries')
-    render(<OperationsEventsBridge />, { wrapper: wrapper(client) })
+  it.each(['batch.ready', 'fleet.allocated', 'fleet.progress'] as const)(
+    'invalidates operations data for %s',
+    (eventType) => {
+      const client = new QueryClient()
+      const invalidate = vi.spyOn(client, 'invalidateQueries')
+      render(<OperationsEventsBridge />, { wrapper: wrapper(client) })
 
-    act(() => {
-      websocketMocks.eventHandler?.({
-        event_id: '123e4567-e89b-12d3-a456-426614174000',
-        event_type: 'batch.ready',
-        occurred_at: '2025-01-01T00:00:00Z',
-        entity_id: '7',
-        payload: {},
+      act(() => {
+        websocketMocks.eventHandler?.({
+          event_id: '123e4567-e89b-12d3-a456-426614174000',
+          event_type: eventType,
+          occurred_at: '2025-01-01T00:00:00Z',
+          entity_id: '7',
+          payload: {},
+        })
       })
-    })
 
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['operations'] })
-  })
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['operations'] })
+    },
+  )
 })

@@ -232,6 +232,26 @@ describe('student order tracking pages', () => {
     expect(await screen.findAllByText('READY')).not.toHaveLength(0)
   })
 
+  it('shows synchronized simulated fleet progress from the order API', async () => {
+    harness.api.get.mockResolvedValue({
+      ...makeOrder('DISPATCHED'),
+      batch_id: 7,
+      batch_status: 'DISPATCHED',
+      delivery_status: 'IN_TRANSIT',
+      fleet_status: 'IN_TRANSIT',
+      route_milestone: 'RESTAURANT_TO_CAMPUS',
+      route_progress: 75,
+      route_is_schematic: true,
+    })
+
+    renderWithQueryClient(<StudentOrderDetailPage />)
+
+    expect(await screen.findByText('RESTAURANT TO CAMPUS')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Simulated fleet route progress' }))
+      .toHaveAttribute('aria-valuenow', '75')
+    expect(screen.getByText(/Simulated route · 75% · schematic locations/)).toBeInTheDocument()
+  })
+
   it.each([
     {
       label: 'no refunds',

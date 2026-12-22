@@ -27,6 +27,7 @@ class MenuItemRead(ORMModel):
     description: str | None
     price: Decimal
     is_available: bool
+    load_units: int
 
 
 class RestaurantSummaryRead(BaseModel):
@@ -88,10 +89,10 @@ class BatchOrderRead(BaseModel):
     status: OrderStatus
     payment_status: PaymentStatus
     items_subtotal: Decimal
-    direct_item_tax_total: Decimal
-    shared_item_charge_amount: Decimal
-    delivery_fee: Decimal
-    platform_fee: Decimal
+    direct_item_tax_total: Decimal | None
+    shared_item_charge_amount: Decimal | None
+    delivery_fee: Decimal | None
+    platform_fee: Decimal | None
     total_amount: Decimal
     created_at: datetime
     items: list[BatchOrderItemRead]
@@ -113,6 +114,18 @@ class BatchDetailRead(TimestampedRead):
     slot: BatchSlotContextRead
     orders: list[BatchOrderRead]
     preparation_items: list[PreparationItemRead]
+    vehicle_type: str | None = None
+    vehicle_name: str | None = None
+    vehicle_capacity: str | None = None
+    allocation_status: str | None = None
+    tracking_status: str | None = None
+    item_count: int | None = None
+    order_count: int | None = None
+    used_capacity: int | None = None
+    remaining_capacity: int | None = None
+    route_progress: int | None = None
+    route_milestone: str | None = None
+    route_is_schematic: bool | None = None
 
 
 class PreparationUpdateRequest(BaseModel):

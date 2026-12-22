@@ -11,14 +11,19 @@ from app.core.exceptions import DomainError
 from app.core.security import create_access_token
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
+from app.models.delivery import DeliveryTracking, FleetVehicle
 from app.models.enums import (
     BatchStatus,
+    DeliveryTrackingStatus,
+    FleetAllocationStatus,
+    FleetRouteMilestone,
     OrderStatus,
     PaymentAttemptStatus,
     PaymentAttemptType,
     PaymentStatus,
     Role,
     SlotStatus,
+    VehicleType,
 )
 from app.models.order import Order, OrderItem
 from app.models.payment import PaymentAttempt
@@ -26,7 +31,7 @@ from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
 from app.models.user import User
 from app.services.batch_service import finalize_batch
-from app.services.restaurant_batch_service import accept_batch
+from app.services.restaurant_batch_service import accept_batch, mark_preparing, mark_ready
 from app.websocket import manager as websocket_manager
 
 
@@ -341,6 +346,60 @@ def test_batch_detail_aggregates_quantities(client, db: Session) -> None:
     assert "password" not in response.text.lower()
 
 
+def test_batch_detail_includes_synchronized_fleet_capacity_and_route(
+    client, db: Session
+) -> None:
+    campus, restaurant, _, user, _, _, student = create_environment(db)
+    menu_item = create_menu_item(db, restaurant, "Fleet item", "10.00")
+    slot = create_slot(db, campus, restaurant, student)
+    create_order(db, slot, student, restaurant, [(menu_item, 2)])
+    batch = finalize(db, slot)
+    batch.status = BatchStatus.ASSIGNED
+    vehicle = FleetVehicle(
+        code=f"RESTAURANT-V-{uuid4().hex[:8]}",
+        name="Campus two-wheeler",
+        vehicle_type=VehicleType.TWO_WHEELER,
+        campus_id=campus.id,
+        min_item_capacity=1,
+        max_item_capacity=8,
+        is_active=True,
+        is_operational=True,
+        is_available=False,
+    )
+    db.add(vehicle)
+    db.flush()
+    db.add(
+        DeliveryTracking(
+            batch_id=batch.id,
+            vehicle_id=vehicle.id,
+            status=DeliveryTrackingStatus.PARTNER_ASSIGNED,
+            allocation_status=FleetAllocationStatus.ALLOCATED,
+            item_count=2,
+            order_count=1,
+            used_capacity=4,
+            remaining_capacity=4,
+            route_progress=25,
+            route_milestone=FleetRouteMilestone.HUB_TO_RESTAURANT,
+            route_is_schematic=True,
+        )
+    )
+    db.commit()
+
+    response = client.get(
+        f"/api/v1/restaurant/batches/{batch.id}", headers=auth_headers(user)
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["vehicle_name"] == "Campus two-wheeler"
+    assert body["vehicle_type"] == "TWO_WHEELER"
+    assert body["vehicle_capacity"] == "1-8"
+    assert body["used_capacity"] == 4
+    assert body["remaining_capacity"] == 4
+    assert body["route_progress"] == 25
+    assert body["route_milestone"] == "HUB_TO_RESTAURANT"
+    assert body["route_is_schematic"] is True
+
+
 def test_batch_detail_uses_permanent_membership_only(client, db: Session) -> None:
     campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
     menu_item = create_menu_item(db, restaurant_a, "Paneer Tikka", "12.50")
@@ -439,6 +498,50 @@ def test_concurrent_acknowledgements_of_empty_batch_remain_blocked(db: Session) 
     assert results == [409, 409]
     db.refresh(batch)
     assert batch.status == BatchStatus.SUBMITTED
+
+
+@pytest.mark.skipif(
+    not os.getenv("CAMPUSBITE_TEST_DATABASE_URL"),
+    reason="concurrent batch locking requires PostgreSQL",
+)
+@pytest.mark.parametrize(
+    ("initial_status", "action"),
+    [
+        (BatchStatus.ACCEPTED, mark_preparing),
+        (BatchStatus.PREPARING, mark_ready),
+    ],
+)
+def test_concurrent_empty_batch_preparation_and_ready_remain_blocked(
+    db: Session,
+    initial_status: BatchStatus,
+    action,
+) -> None:
+    campus, restaurant_a, _, user_a, _, _, student = create_environment(db)
+    batch, orders = create_batch(db, campus, restaurant_a, student, {"Paneer Tikka": 1})
+    order = orders[0]
+    batch.status = initial_status
+    order.status = OrderStatus.CANCELLED
+    order.payment_status = PaymentStatus.REFUNDED
+    order.items[0].rejected_at = datetime.now(UTC)
+    db.commit()
+    session_factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+
+    def try_action() -> int:
+        with session_factory() as session:
+            restaurant_user = session.get(User, user_a.id)
+            assert restaurant_user is not None
+            try:
+                action(session, restaurant_user, batch.id)
+            except DomainError as error:
+                return error.status_code
+            return 200
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(lambda _: try_action(), range(2)))
+
+    assert results == [409, 409]
+    db.refresh(batch)
+    assert batch.status == initial_status
 
 
 def test_accept_requires_submitted_batch(client, db: Session) -> None:

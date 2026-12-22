@@ -8,6 +8,8 @@ import OperationsBatchDetailPage from '@/app/(operations)/operations/batches/[ba
 import { WorkspaceShell } from '@/components/common/WorkspaceShell'
 import { operationsApi } from '@/services/api/operations'
 import type {
+  DeliveryTracking,
+  FleetManifestRead,
   OperationsBatch,
   OperationsBatchDetail,
   OperationsOverview,
@@ -65,10 +67,21 @@ vi.mock('@/services/api/operations', async (importOriginal) => {
       overview: vi.fn(),
       listBatches: vi.fn(),
       getBatch: vi.fn(),
-      createAssignment: vi.fn(),
       dispatch: vi.fn(),
       updateAssignmentStatus: vi.fn(),
       verifyPickup: vi.fn(),
+      tracking: vi.fn(),
+      fleetManifest: vi.fn(),
+      assignAllocation: vi.fn(),
+      fleetVehicles: vi.fn(),
+      fleetCampuses: vi.fn(),
+      fleetMenuItems: vi.fn(),
+      fleetClasses: vi.fn(),
+      createFleetClass: vi.fn(),
+      createFleetVehicle: vi.fn(),
+      updateFleetClass: vi.fn(),
+      updateFleetVehicle: vi.fn(),
+      updateMenuItemLoad: vi.fn(),
     },
   }
 })
@@ -108,7 +121,43 @@ function makeBatchDetail(
     assignment_status: assignmentStatus,
     partner_name: assigned ? 'Campus Driver' : null,
     partner_phone: assigned ? '+10000000000' : null,
+    vehicle_id: assigned ? 11 : null,
+    vehicle_name: assigned ? 'Campus Vehicle' : null,
+    vehicle_type: assigned ? 'TWO_WHEELER' : null,
+    route_is_schematic: true,
     pickup_point_name: 'Main Gate',
+  }
+}
+
+function makeTracking(status: DeliveryTracking['status']): DeliveryTracking {
+  return {
+    id: 22,
+    created_at: '2025-01-01T00:00:00Z',
+    updated_at: '2025-01-01T00:00:00Z',
+    batch_id: 7,
+    vehicle_id: 11,
+    partner_id: null,
+    status,
+    allocation_status: 'ALLOCATED',
+    allocation_reason: null,
+    item_count: 2,
+    order_count: 1,
+    order_items: [],
+    hub_latitude: '0',
+    hub_longitude: '0',
+    pickup_latitude: '0',
+    pickup_longitude: '1',
+    destination_latitude: '1',
+    destination_longitude: '1',
+    current_latitude: '0',
+    current_longitude: '0',
+    route_waypoints: [],
+    route_progress: 0,
+    used_capacity: 2,
+    remaining_capacity: 3,
+    route_milestone: 'AT_HUB',
+    route_is_schematic: true,
+    last_location_update_at: null,
   }
 }
 
@@ -117,10 +166,26 @@ describe('operations UI', () => {
     vi.mocked(operationsApi.overview).mockReset()
     vi.mocked(operationsApi.listBatches).mockReset()
     vi.mocked(operationsApi.getBatch).mockReset()
-    vi.mocked(operationsApi.createAssignment).mockReset()
     vi.mocked(operationsApi.dispatch).mockReset()
     vi.mocked(operationsApi.updateAssignmentStatus).mockReset()
     vi.mocked(operationsApi.verifyPickup).mockReset()
+    vi.mocked(operationsApi.tracking).mockReset()
+    vi.mocked(operationsApi.fleetManifest).mockReset()
+    vi.mocked(operationsApi.assignAllocation).mockReset()
+    vi.mocked(operationsApi.fleetVehicles).mockReset()
+    vi.mocked(operationsApi.fleetCampuses).mockReset()
+    vi.mocked(operationsApi.fleetMenuItems).mockReset()
+    vi.mocked(operationsApi.fleetClasses).mockReset()
+    vi.mocked(operationsApi.createFleetClass).mockReset()
+    vi.mocked(operationsApi.createFleetVehicle).mockReset()
+    vi.mocked(operationsApi.updateFleetClass).mockReset()
+    vi.mocked(operationsApi.updateFleetVehicle).mockReset()
+    vi.mocked(operationsApi.updateMenuItemLoad).mockReset()
+    vi.mocked(operationsApi.fleetVehicles).mockResolvedValue([])
+    vi.mocked(operationsApi.fleetCampuses).mockResolvedValue([])
+    vi.mocked(operationsApi.fleetMenuItems).mockResolvedValue([])
+    vi.mocked(operationsApi.fleetClasses).mockResolvedValue([])
+    vi.mocked(operationsApi.tracking).mockResolvedValue(makeTracking('PARTNER_ASSIGNED'))
   })
 
   it('renders the operations overview in the Swiggy-styled dashboard layout', async () => {
@@ -186,40 +251,260 @@ describe('operations UI', () => {
     )
   })
 
-  it('blocks empty assignment input and reports assignment validation errors', async () => {
-    vi.mocked(operationsApi.getBatch).mockResolvedValue(
-      makeBatchDetail('READY', null, false),
-    )
-    vi.mocked(operationsApi.createAssignment).mockRejectedValue(
-      new Error('Partner phone is invalid.'),
-    )
+  it('shows the no-fit reason and does not offer assignment', async () => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue(makeBatchDetail('READY', null, false))
+    vi.mocked(operationsApi.fleetManifest).mockResolvedValue({
+      batch_id: 7,
+      status: 'READY',
+      capacity_unit: 'load unit',
+      order_count: 1,
+      item_count: 3,
+      used_capacity: 35,
+      aggregate_items: [],
+      orders: [],
+      available_vehicles: [],
+      recommended_vehicle_id: null,
+      recommendation_reason: 'No configured vehicle can carry this batch’s required load',
+      route_is_schematic: true,
+      hub_latitude: '0',
+      hub_longitude: '0',
+      pickup_latitude: '0',
+      pickup_longitude: '1',
+      destination_latitude: '1',
+      destination_longitude: '1',
+      route_waypoints: [],
+    })
 
     renderWithClient(<OperationsBatchDetailPage />)
 
-    const nameInput = await screen.findByPlaceholderText<HTMLInputElement>('Partner name')
-    const phoneInput = screen.getByPlaceholderText<HTMLInputElement>('Partner phone')
-    expect(nameInput).toBeRequired()
-    expect(phoneInput).toBeRequired()
-    expect(nameInput.checkValidity()).toBe(false)
-    const assignButton = screen.getByRole('button', { name: 'Assign partner' })
-    fireEvent.click(assignButton)
-    expect(operationsApi.createAssignment).not.toHaveBeenCalled()
+    expect(
+      await screen.findByText('No configured vehicle can carry this batch’s required load'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Assign vehicle' })).not.toBeInTheDocument()
+    expect(operationsApi.assignAllocation).not.toHaveBeenCalled()
+  })
 
-    fireEvent.change(nameInput, { target: { value: 'Campus Driver' } })
-    fireEvent.change(phoneInput, { target: { value: 'bad-phone' } })
-    fireEvent.click(assignButton)
-
-    expect(await screen.findByText('Partner phone is invalid.')).toBeInTheDocument()
-    expect(operationsApi.createAssignment).toHaveBeenCalledWith(
-      'test-token',
-      7,
-      { partner_name: 'Campus Driver', partner_phone: 'bad-phone' },
+  it('renders the committed three-point route and its current simulated stage', async () => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue(
+      makeBatchDetail('ASSIGNED', 'ASSIGNED', true),
     )
+    const tracking = makeTracking('PARTNER_ASSIGNED')
+    tracking.route_milestone = 'HUB_TO_RESTAURANT'
+    tracking.route_progress = 40
+    tracking.route_waypoints = [
+      { latitude: 0, longitude: 0 },
+      { latitude: 0, longitude: 1 },
+      { latitude: 1, longitude: 1 },
+    ]
+    tracking.current_latitude = '0.5'
+    tracking.current_longitude = '0.5'
+    vi.mocked(operationsApi.tracking).mockResolvedValue(tracking)
+
+    renderWithClient(<OperationsBatchDetailPage />)
+
+    expect(await screen.findByLabelText('Simulated vehicle route')).toBeInTheDocument()
+    expect(screen.getByText('Operations hub')).toBeInTheDocument()
+    expect(screen.getByText('Restaurant')).toBeInTheDocument()
+    expect(screen.getByText('Campus pickup')).toBeInTheDocument()
+    expect(screen.getByText('Route stage: HUB TO RESTAURANT')).toBeInTheDocument()
+    expect(screen.getByText('Progress: 40%')).toBeInTheDocument()
+    expect(screen.getByText(/Simulated route only · no live GPS or road routing/)).toBeInTheDocument()
+  })
+
+  it('explains when persisted route locations are unavailable', async () => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue(
+      makeBatchDetail('ASSIGNED', 'ASSIGNED', true),
+    )
+    const tracking = makeTracking('PARTNER_ASSIGNED')
+    tracking.route_waypoints = []
+    tracking.hub_latitude = null
+    tracking.hub_longitude = null
+    tracking.pickup_latitude = null
+    tracking.pickup_longitude = null
+    tracking.destination_latitude = null
+    tracking.destination_longitude = null
+    vi.mocked(operationsApi.tracking).mockResolvedValue(tracking)
+
+    renderWithClient(<OperationsBatchDetailPage />)
+
+    expect(await screen.findByText('Route locations are not available yet.')).toBeInTheDocument()
+  })
+
+  it('shows loading and empty route states without inventing a vehicle', async () => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue(
+      makeBatchDetail('ASSIGNED', 'ASSIGNED', true),
+    )
+    let resolveTracking: (tracking: DeliveryTracking) => void = () => {}
+    vi.mocked(operationsApi.tracking).mockReturnValue(
+      new Promise<DeliveryTracking>((resolve) => {
+        resolveTracking = resolve
+      }),
+    )
+
+    const { unmount } = renderWithClient(<OperationsBatchDetailPage />)
+
+    expect(await screen.findByText('Loading committed fleet tracking…')).toBeInTheDocument()
+    unmount()
+    resolveTracking(makeTracking('PARTNER_ASSIGNED'))
+
+    vi.mocked(operationsApi.getBatch).mockResolvedValue(
+      makeBatchDetail('READY', null, false),
+    )
+    vi.mocked(operationsApi.fleetManifest).mockResolvedValue({
+      batch_id: 7,
+      status: 'READY',
+      capacity_unit: 'load unit',
+      order_count: 1,
+      item_count: 3,
+      used_capacity: 3,
+      aggregate_items: [],
+      orders: [],
+      available_vehicles: [],
+      recommended_vehicle_id: null,
+      recommendation_reason: 'No compatible vehicle is currently available',
+      route_is_schematic: true,
+      hub_latitude: '0',
+      hub_longitude: '0',
+      pickup_latitude: '0',
+      pickup_longitude: '1',
+      destination_latitude: '1',
+      destination_longitude: '1',
+      route_waypoints: [],
+    })
+
+    renderWithClient(<OperationsBatchDetailPage />)
+
+    expect(await screen.findByText('No fleet vehicle is assigned to this batch.'))
+      .toBeInTheDocument()
+    expect(screen.queryByLabelText('Simulated vehicle route')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['AT_HUB', 'AT HUB'],
+    ['HUB_TO_RESTAURANT', 'HUB TO RESTAURANT'],
+    ['AT_RESTAURANT', 'AT RESTAURANT'],
+    ['RESTAURANT_TO_CAMPUS', 'RESTAURANT TO CAMPUS'],
+    ['AT_CAMPUS', 'AT CAMPUS'],
+  ] as const)('shows persisted route milestone %s', async (milestone, label) => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue(
+      makeBatchDetail('ASSIGNED', 'ASSIGNED', true),
+    )
+    const tracking = makeTracking('PARTNER_ASSIGNED')
+    tracking.route_milestone = milestone
+    vi.mocked(operationsApi.tracking).mockResolvedValue(tracking)
+
+    renderWithClient(<OperationsBatchDetailPage />)
+
+    expect(await screen.findByText(`Route stage: ${label}`)).toBeInTheDocument()
+  })
+
+  it('shows an explicit tracking error when the authoritative read fails', async () => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue(
+      makeBatchDetail('ASSIGNED', 'ASSIGNED', true),
+    )
+    vi.mocked(operationsApi.tracking).mockRejectedValue(new Error('Tracking unavailable'))
+
+    renderWithClient(<OperationsBatchDetailPage />)
+
+    expect(await screen.findByText('Fleet tracking could not be loaded or refreshed.'))
+      .toBeInTheDocument()
+  })
+
+  it('requires an operator-selected vehicle and assigns by vehicle id', async () => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue(makeBatchDetail('READY', null, false))
+    const manifest: FleetManifestRead = {
+      batch_id: 7,
+      status: 'READY',
+      capacity_unit: 'load unit',
+      order_count: 1,
+      item_count: 3,
+      used_capacity: 3,
+      aggregate_items: [],
+      orders: [],
+      available_vehicles: [
+        {
+          id: 11,
+          code: 'VEHICLE-11',
+          name: 'Recommended vehicle',
+          vehicle_type: 'TWO_WHEELER',
+          min_item_capacity: 1,
+          max_item_capacity: 5,
+          used_capacity: 3,
+          remaining_capacity: 2,
+        },
+        {
+          id: 12,
+          code: 'VEHICLE-12',
+          name: 'Second vehicle',
+          vehicle_type: 'MINI_TRUCK',
+          min_item_capacity: 2,
+          max_item_capacity: 10,
+          used_capacity: 3,
+          remaining_capacity: 7,
+        },
+      ],
+      recommended_vehicle_id: 11,
+      recommendation_reason: null,
+      route_is_schematic: true,
+      hub_latitude: '0',
+      hub_longitude: '0',
+      pickup_latitude: '0',
+      pickup_longitude: '1',
+      destination_latitude: '1',
+      destination_longitude: '1',
+      route_waypoints: [],
+    }
+    vi.mocked(operationsApi.fleetManifest).mockResolvedValue(manifest)
+    vi.mocked(operationsApi.assignAllocation).mockResolvedValue({
+      id: 22,
+      created_at: '2025-01-01T00:00:00Z',
+      updated_at: '2025-01-01T00:00:00Z',
+      batch_id: 7,
+      vehicle_id: 12,
+      partner_id: null,
+      status: 'PARTNER_ASSIGNED',
+      allocation_status: 'ALLOCATED',
+      allocation_reason: null,
+      item_count: 3,
+      order_count: 1,
+      order_items: [],
+      hub_latitude: '0',
+      hub_longitude: '0',
+      pickup_latitude: '0',
+      pickup_longitude: '1',
+      destination_latitude: '1',
+      destination_longitude: '1',
+      current_latitude: '0',
+      current_longitude: '0',
+      route_waypoints: [],
+      route_progress: 0,
+      used_capacity: 3,
+      remaining_capacity: 7,
+      route_milestone: 'AT_HUB',
+      route_is_schematic: true,
+      last_location_update_at: null,
+    })
+
+    renderWithClient(<OperationsBatchDetailPage />)
+
+    expect(await screen.findByText(/Recommended vehicle/)).toBeInTheDocument()
+    expect(screen.getByText(/Second vehicle/)).toBeInTheDocument()
+    expect(operationsApi.assignAllocation).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('radio', { name: /Second vehicle/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Assign vehicle' }))
+
+    await waitFor(() => {
+      expect(operationsApi.assignAllocation).toHaveBeenCalledWith('test-token', 7, 12)
+    })
   })
 
   it('offers dispatch after a ready batch has been assigned', async () => {
     vi.mocked(operationsApi.getBatch).mockResolvedValue(
       makeBatchDetail('ASSIGNED', 'ASSIGNED', true),
+    )
+    vi.mocked(operationsApi.tracking).mockResolvedValue(
+      makeTracking('AWAITING_PICKUP'),
     )
     vi.mocked(operationsApi.dispatch).mockResolvedValue(
       makeBatchDetail('DISPATCHED', 'PICKED_UP', true),
@@ -236,6 +521,9 @@ describe('operations UI', () => {
   it('offers the in-transit action only after pickup and submits that transition', async () => {
     vi.mocked(operationsApi.getBatch).mockResolvedValue(
       makeBatchDetail('DISPATCHED', 'PICKED_UP', true),
+    )
+    vi.mocked(operationsApi.tracking).mockResolvedValue(
+      makeTracking('AWAITING_PICKUP'),
     )
     vi.mocked(operationsApi.updateAssignmentStatus).mockResolvedValue({
       id: 19,

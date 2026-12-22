@@ -50,3 +50,7 @@ class OrderRead(TimestampedRead):
     platform_fee: Decimal
     total_amount: Decimal
     items: list[OrderItemRead]
+    fleet_status: str | None = None
+    route_milestone: str | None = None
+    route_progress: int | None = None
+    route_is_schematic: bool | None = None

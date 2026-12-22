@@ -15,6 +15,7 @@ import { LoadingState } from '@/components/common/LoadingState'
 import { ErrorState } from '@/components/common/ErrorState'
 import { ApiError } from '@/services/api/client'
 import { operationsApi, operationsQueryKeys } from '@/services/api/operations'
+import { FleetConfigurationPanel } from '@/components/operations/FleetConfigurationPanel'
 import type { OperationsOverview } from '@/types/api'
 
 const overviewCards: {
@@ -96,7 +97,6 @@ export default function OperationsDashboardPage() {
     queryFn: () => operationsApi.overview(accessToken as string),
     enabled: Boolean(accessToken),
   })
-
   const errorMessage =
     query.error instanceof ApiError && typeof query.error.detail === 'string'
       ? query.error.detail
@@ -171,6 +171,13 @@ export default function OperationsDashboardPage() {
           emptyMessage="No delivery assignments have been made yet."
           title="Assignment status"
         />
+      </section>
+
+      <section aria-label="Fleet capacity" className="rounded-2xl border border-swiggy-border bg-white p-5 sm:p-6">
+        <h2 className="text-lg font-bold tracking-tight text-swiggy-ink">Fleet capacity</h2>
+        <div className="mt-4">
+          <FleetConfigurationPanel />
+        </div>
       </section>
     </div>
   )
