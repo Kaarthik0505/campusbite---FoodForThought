@@ -72,4 +72,35 @@ describe('CampusOutletMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Veg only' }))
     expect(onFilterChange).toHaveBeenCalledWith('VEG')
   })
+
+  it('switches a failed dish photo to a verified local photo', () => {
+    const item = {
+      ...items[0],
+      name: 'Chicken Tikka Wrap',
+      imageUrl: '/food-images/menu/chicken-tikka-wrap.jpg',
+    }
+    render(
+      <CampusOutletMenu
+        canAddItems
+        disabledDescriptionId="slot-gate"
+        filter="ALL"
+        items={[item]}
+        onAdd={vi.fn()}
+        onDecrement={vi.fn()}
+        onFilterChange={vi.fn()}
+        onIncrement={vi.fn()}
+        onSearchChange={vi.fn()}
+        quantities={{}}
+        search=""
+        vegetarianOnly={false}
+      />,
+    )
+
+    fireEvent.error(screen.getByRole('img', { name: 'Chicken Tikka Wrap dish photo' }))
+
+    expect(screen.getByTestId('menu-item-photo')).toHaveAttribute(
+      'src',
+      expect.stringContaining('idli-sambar.png'),
+    )
+  })
 })

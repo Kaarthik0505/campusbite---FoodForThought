@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect } from 'react'
 import Link from 'next/link'
-import { ArrowRight, ChevronRight, UtensilsCrossed } from 'lucide-react'
+import { ArrowRight, ChevronRight, QrCode, UtensilsCrossed } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorState } from '@/components/common/ErrorState'
 import { LoadingState } from '@/components/common/LoadingState'
@@ -74,7 +74,7 @@ export default function StudentOrdersPage() {
       <div className="space-y-4">
         <ErrorState message="We couldn't load your orders. Please try again." />
         <button
-          className="rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold"
+          className="min-h-10 rounded-xl border border-[#E8DAD5] bg-white px-4 py-2 text-sm font-bold text-[#30231F]"
           onClick={() => void ordersQuery.refetch()}
           type="button"
         >
@@ -90,30 +90,30 @@ export default function StudentOrdersPage() {
   )
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5 pb-[calc(100px+env(safe-area-inset-bottom))]">
       <section>
-        <p className="text-xs font-bold uppercase tracking-[0.12em] text-swiggy-orange">
-          Your food, your order
+        <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#FE5300]">
+          CampusBite
         </p>
-        <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-swiggy-ink">My orders</h1>
-        <p className="mt-2 text-sm text-swiggy-muted">
+        <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#110500]">My orders</h1>
+        <p className="mt-2 text-sm text-[#635B56]">
           Each order and its item choices remain individually attributable to you.
         </p>
       </section>
       {orders.length === 0 ? (
-        <section className="rounded-2xl border border-swiggy-border bg-white p-6 text-center shadow-[0_2px_8px_rgba(2,6,12,0.06)]">
-          <div className="mx-auto grid size-14 place-items-center rounded-full bg-swiggy-orange-soft">
-            <UtensilsCrossed aria-hidden="true" className="size-6 text-swiggy-orange" />
+        <section className="rounded-2xl border border-[#F2D1C4] bg-gradient-to-br from-[#FFF7F2] to-white p-6 text-center shadow-[0_3px_12px_rgba(80,48,38,0.05)]">
+          <div className="mx-auto grid size-14 place-items-center rounded-full bg-[#FFF1E9]">
+            <UtensilsCrossed aria-hidden="true" className="size-6 text-[#FE5300]" />
           </div>
-          <h2 className="mt-4 text-lg font-extrabold text-swiggy-ink">No orders yet</h2>
-          <p className="mt-2 text-sm text-swiggy-muted">
-            Find something delicious from a participating campus outlet.
+          <h2 className="mt-4 text-lg font-extrabold text-[#110500]">No orders yet</h2>
+          <p className="mt-2 text-sm text-[#635B56]">
+            Join or create a campus slot to order from a participating outlet.
           </p>
           <Link
-            className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-swiggy-orange px-5 py-3 text-sm font-extrabold text-white transition hover:bg-swiggy-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
-            href="/student/home"
+            className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#FE5300] px-5 py-3 text-sm font-extrabold text-white transition hover:bg-[#e94c00] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FE5300]"
+            href="/student/slots"
           >
-            Explore Campus Outlets
+            Find a campus slot
             <ArrowRight aria-hidden="true" className="size-4" />
           </Link>
         </section>
@@ -123,7 +123,7 @@ export default function StudentOrdersPage() {
             const itemCount = order.items.reduce((count, item) => count + item.quantity, 0)
             return (
               <Link
-                className="block rounded-2xl border border-swiggy-border bg-white p-4 shadow-[0_2px_8px_rgba(2,6,12,0.06)] transition hover:border-swiggy-orange/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
+                className="block rounded-2xl border border-[#F2D1C4] bg-gradient-to-br from-[#FFF7F2] to-white p-4 shadow-[0_3px_12px_rgba(80,48,38,0.05)] transition hover:border-[#FE5300]/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FE5300]"
                 href={`/student/orders/${order.id}`}
                 key={order.id}
               >
@@ -131,19 +131,19 @@ export default function StudentOrdersPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h2 className="truncate font-extrabold text-swiggy-ink">
+                        <h2 className="truncate font-extrabold text-[#110500]">
                           {restaurantNames.get(order.restaurant_id) ??
                             `Restaurant #${order.restaurant_id}`}
                         </h2>
-                        <h3 className="mt-0.5 text-[10px] font-semibold text-swiggy-muted">
+                        <h3 className="mt-0.5 text-[10px] font-semibold text-[#635B56]">
                           Order #{order.id}
                         </h3>
                       </div>
                       <span
                         className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
                           order.status === 'CANCELLED'
-                            ? 'bg-swiggy-canvas text-swiggy-muted'
-                            : 'bg-swiggy-orange-soft text-swiggy-orange'
+                            ? 'bg-[#F3F0ED] text-[#635B56]'
+                            : 'bg-[#FFF1E9] text-[#FE5300]'
                         }`}
                       >
                         {order.status.replaceAll('_', ' ')}
@@ -159,24 +159,38 @@ export default function StudentOrdersPage() {
                   </div>
                   <ChevronRight
                     aria-hidden="true"
-                    className="mt-2 size-5 shrink-0 text-swiggy-muted"
+                    className="mt-2 size-5 shrink-0 text-[#81736D]"
                   />
                 </div>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-swiggy-border pt-3 text-sm">
-                  <span className="text-xs font-medium text-swiggy-muted">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#F2D1C4] pt-3 text-sm">
+                  <span className="text-xs font-medium text-[#635B56]">
                     Payment: {order.payment_status.replaceAll('_', ' ')}
                   </span>
-                  <span className="font-extrabold text-swiggy-ink">
+                  <span className="font-extrabold text-[#110500]">
                     {currency.format(Number(order.total_amount))}
                   </span>
                 </div>
-                {order.batch_id !== null ? (
-                  <p className="mt-2 text-xs text-swiggy-muted">
-                    Batch {order.batch_status?.replaceAll('_', ' ') ?? 'status unavailable'} ·
-                    Delivery {order.delivery_status?.replaceAll('_', ' ') ?? 'not assigned'} ·{' '}
-                    Pickup: {order.pickup_point_name}
-                  </p>
-                ) : null}
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#635B56]">
+                  <span>Slot #{order.slot_id}</span>
+                  {order.batch_id !== null ? (
+                    <span>Batch #{order.batch_id} · {order.batch_status?.replaceAll('_', ' ') ?? 'status unavailable'}</span>
+                  ) : (
+                    <span>Batch pending</span>
+                  )}
+                  {order.batch_id !== null ? (
+                    <span>Pickup: {order.pickup_point_name}</span>
+                  ) : null}
+                </div>
+                <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-[#4F12A8]">
+                  <QrCode aria-hidden="true" className="size-3.5" />
+                  {order.status === 'COLLECTED'
+                    ? 'Pickup completed'
+                    : order.status === 'ARRIVED' && order.batch_status === 'ARRIVED'
+                      ? 'Pickup QR available'
+                      : order.batch_id !== null
+                        ? 'Pickup QR pending arrival'
+                        : 'Pickup QR pending batch'}
+                </div>
               </Link>
             )
           })}

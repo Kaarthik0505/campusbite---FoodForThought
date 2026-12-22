@@ -18,7 +18,6 @@ type FloatingCartBarProps = Readonly<{
   restaurantId: number
   restaurantName: string
   menuItems: MenuItemRead[]
-  href: string
 }>
 
 export function FloatingCartBar({
@@ -27,7 +26,6 @@ export function FloatingCartBar({
   restaurantId,
   restaurantName,
   menuItems,
-  href,
 }: FloatingCartBarProps) {
   const quantities = useCartStore((state) => state.quantities)
   const cartUserId = useCartStore((state) => state.userId)
@@ -73,7 +71,7 @@ export function FloatingCartBar({
         </div>
         <Link
           className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-swiggy-orange px-4 py-3 text-sm font-extrabold text-white transition hover:bg-[#e64a00] active:bg-[#cc4200] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-swiggy-orange"
-          href={href}
+          href={`/student/cart?slotId=${slotId}&outletId=${restaurantId}`}
         >
           View cart
           <ArrowRight aria-hidden="true" className="size-4" />

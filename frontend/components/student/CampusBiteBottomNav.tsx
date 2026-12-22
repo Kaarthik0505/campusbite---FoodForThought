@@ -29,6 +29,7 @@ export function CampusBiteBottomNav() {
       return (
         pathname.startsWith('/student/restaurants/') ||
         pathname === '/student/outlets' ||
+        pathname === '/student/cart' ||
         (pathname === '/student/campusbite' && hash === '#restaurants')
       )
     }
