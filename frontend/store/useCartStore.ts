@@ -7,8 +7,10 @@ type CartState = {
   slotId: number | null
   restaurantId: number | null
   quantities: Record<string, number>
+  specialInstructions: Record<string, string>
   bindContext: (userId: number, slotId: number, restaurantId: number) => void
   setQuantity: (menuItemId: number, quantity: number) => void
+  setSpecialInstruction: (menuItemId: number, instruction: string) => void
   increment: (menuItemId: number) => void
   decrement: (menuItemId: number) => void
   removeItem: (menuItemId: number) => void
@@ -20,13 +22,14 @@ export const useCartStore = create<CartState>((set) => ({
   slotId: null,
   restaurantId: null,
   quantities: {},
+  specialInstructions: {},
   bindContext: (userId, slotId, restaurantId) =>
     set((state) =>
       state.userId === userId &&
       state.slotId === slotId &&
       state.restaurantId === restaurantId
         ? state
-        : { userId, slotId, restaurantId, quantities: {} },
+        : { userId, slotId, restaurantId, quantities: {}, specialInstructions: {} },
     ),
   setQuantity: (menuItemId, quantity) =>
     set((state) => {
@@ -37,6 +40,17 @@ export const useCartStore = create<CartState>((set) => ({
         quantities[String(menuItemId)] = Math.floor(quantity)
       }
       return { quantities }
+    }),
+  setSpecialInstruction: (menuItemId, instruction) =>
+    set((state) => {
+      const specialInstructions = { ...state.specialInstructions }
+      const clipped = instruction.slice(0, 500)
+      if (!clipped) {
+        delete specialInstructions[String(menuItemId)]
+      } else {
+        specialInstructions[String(menuItemId)] = clipped
+      }
+      return { specialInstructions }
     }),
   increment: (menuItemId) =>
     set((state) => {

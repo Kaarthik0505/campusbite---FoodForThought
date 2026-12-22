@@ -46,7 +46,7 @@ export default function StudentSlotsPage() {
   const [statusFilter, setStatusFilter] = useState<SlotStatusFilter>('ALL')
   const [restaurantId, setRestaurantId] = useState<number | ''>('')
   const [durationInput, setDurationInput] = useState('45')
-  const [now, setNow] = useState(0)
+  const [now, setNow] = useState<number | null>(null)
 
   useEffect(() => {
     const intervalId = window.setInterval(() => setNow(Date.now()), 1000)
@@ -239,7 +239,6 @@ export default function StudentSlotsPage() {
               <p className="mt-0.5 text-xs leading-4 text-[#6B5149]">
                 Start a group order batch to unlock free campus delivery
               </p>
-
               <label className="mt-2 block text-xs font-medium text-[#24160F]">
                 <span className="mb-1 block">Select Campus Outlet</span>
                 <span className="relative block">
@@ -436,6 +435,7 @@ function SlotCardSkeleton({ closed = false }: Readonly<{ closed?: boolean }>) {
         <span className="block h-3 w-full rounded bg-[#E9E1E9]" />
         <span className="block h-3 w-1/2 rounded bg-[#E9E1E9]" />
       </span>
+
     </div>
   )
 }

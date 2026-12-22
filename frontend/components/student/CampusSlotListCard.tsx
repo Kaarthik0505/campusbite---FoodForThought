@@ -6,6 +6,7 @@ import {
   getCampusOutletDirectoryHref,
   getCampusOutletHref,
 } from '@/components/student/campusOutletNavigation'
+import { formatRemainingTime } from '@/lib/slotCountdown'
 
 type RestaurantWithPhoto = RestaurantRead & {
   imageUrl?: string | null
@@ -18,7 +19,7 @@ type RestaurantWithPhoto = RestaurantRead & {
 type CampusSlotListCardProps = Readonly<{
   slot: SlotRead
   outlet?: RestaurantRead
-  now: number
+  now: number | null
   closed?: boolean
   isJoining?: boolean
   onJoin?: () => void
@@ -43,16 +44,6 @@ function getOutletDetails(slot: SlotRead, outlet: RestaurantRead | undefined): s
   ]
     .filter((value): value is string => Boolean(value))
     .join(' · ')
-}
-
-function formatRemainingTime(expiresAt: string, now: number): string {
-  if (now === 0) return 'Calculating…'
-  const expiry = new Date(expiresAt).getTime()
-  if (!Number.isFinite(expiry)) return 'Unavailable'
-  const remainingSeconds = Math.max(0, Math.ceil((expiry - now) / 1000))
-  const minutes = Math.floor(remainingSeconds / 60)
-  const seconds = remainingSeconds % 60
-  return `${minutes}m ${seconds.toString().padStart(2, '0')}s`
 }
 
 export function CampusSlotListCard({

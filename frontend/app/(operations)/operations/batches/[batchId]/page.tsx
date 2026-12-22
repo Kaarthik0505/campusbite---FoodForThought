@@ -12,6 +12,7 @@ import {
   operationsApi,
   operationsQueryKeys,
 } from '@/services/api/operations'
+import { QrPickupScanner } from '@/components/operations/QrPickupScanner'
 import { WorkspaceShell } from '@/components/common/WorkspaceShell'
 import type { Role, OperationsBatchDetail, FleetManifestRead } from '@/types/api'
 
@@ -97,6 +98,7 @@ export default function OperationsBatchDetailPage() {
   const [pickupOrderId, setPickupOrderId] = useState('')
   const [pickupOtp, setPickupOtp] = useState('')
   const [pickupQr, setPickupQr] = useState('')
+  const [showScanner, setShowScanner] = useState(false)
   const pickupMutation = useMutation({
     mutationFn: () => {
       const orderId = Number(pickupOrderId)
@@ -584,7 +586,28 @@ export default function OperationsBatchDetailPage() {
 
         {batch.status === 'ARRIVED' ? (
           <section>
-            <h2 className="text-lg font-semibold">Verify pickup</h2>
+            <div className="flex items-center justify-between max-w-sm mb-2">
+              <h2 className="text-lg font-semibold">Verify pickup</h2>
+              <button
+                type="button"
+                onClick={() => setShowScanner((prev) => !prev)}
+                className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold hover:bg-muted/40"
+              >
+                {showScanner ? 'Close scanner' : 'Scan QR'}
+              </button>
+            </div>
+            {showScanner ? (
+              <div className="mb-3">
+                <QrPickupScanner
+                  onScan={(orderId, qrToken) => {
+                    setPickupOrderId(orderId)
+                    setPickupOtp('')
+                    setPickupQr(qrToken)
+                    setShowScanner(false)
+                  }}
+                />
+              </div>
+            ) : null}
             <form
               className="mt-3 flex flex-col gap-2 max-w-md"
               onSubmit={(event) => {
@@ -618,6 +641,11 @@ export default function OperationsBatchDetailPage() {
                   {pickupMutation.error instanceof ApiError
                     ? String(pickupMutation.error.detail)
                     : pickupMutation.error.message}
+                </p>
+              ) : null}
+              {pickupMutation.isSuccess ? (
+                <p className="text-sm font-medium text-emerald-700" role="status">
+                  Pickup verified! Order marked as collected.
                 </p>
               ) : null}
               <button
