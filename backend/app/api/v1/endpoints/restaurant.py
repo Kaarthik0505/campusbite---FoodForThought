@@ -34,6 +34,7 @@ from app.services.restaurant_batch_service import (
     restaurant_overview,
 )
 from app.services.payment_service import item_refund_statuses
+from app.services.fleet_service import allocate_ready_batch
 from app.websocket.events import (
     batch_event_payload,
     publish_batch_event,
@@ -245,6 +246,7 @@ async def ready(
     payload = batch_event_payload(batch)
     await publish_operations_event(batch, EventType.BATCH_READY, payload)
     await publish_batch_event(batch, EventType.BATCH_UPDATED, payload)
+    allocate_ready_batch(db, batch.id)
     return _detail_after_action(db, batch.id, user)
 
 

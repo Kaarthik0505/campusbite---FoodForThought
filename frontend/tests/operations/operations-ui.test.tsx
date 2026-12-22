@@ -69,6 +69,9 @@ vi.mock('@/services/api/operations', async (importOriginal) => {
       dispatch: vi.fn(),
       updateAssignmentStatus: vi.fn(),
       verifyPickup: vi.fn(),
+      tracking: vi.fn(),
+      allocateBatch: vi.fn(),
+      assignAllocation: vi.fn(),
     },
   }
 })
@@ -121,6 +124,30 @@ describe('operations UI', () => {
     vi.mocked(operationsApi.dispatch).mockReset()
     vi.mocked(operationsApi.updateAssignmentStatus).mockReset()
     vi.mocked(operationsApi.verifyPickup).mockReset()
+    vi.mocked(operationsApi.tracking).mockReset()
+    vi.mocked(operationsApi.allocateBatch).mockReset()
+    vi.mocked(operationsApi.assignAllocation).mockReset()
+    vi.mocked(operationsApi.tracking).mockResolvedValue({
+      id: 22,
+      created_at: '2025-01-01T00:00:00Z',
+      updated_at: '2025-01-01T00:00:00Z',
+      batch_id: 7,
+      vehicle_id: null,
+      partner_id: null,
+      status: 'PARTNER_ASSIGNED',
+      allocation_status: 'ALLOCATED',
+      allocation_reason: null,
+      item_count: 2,
+      pickup_latitude: null,
+      pickup_longitude: null,
+      destination_latitude: null,
+      destination_longitude: null,
+      current_latitude: null,
+      current_longitude: null,
+      route_waypoints: null,
+      route_progress: 0,
+      last_location_update_at: null,
+    })
   })
 
   it('renders the operations overview in the Swiggy-styled dashboard layout', async () => {
@@ -186,35 +213,92 @@ describe('operations UI', () => {
     )
   })
 
-  it('blocks empty assignment input and reports assignment validation errors', async () => {
-    vi.mocked(operationsApi.getBatch).mockResolvedValue(
-      makeBatchDetail('READY', null, false),
-    )
-    vi.mocked(operationsApi.createAssignment).mockRejectedValue(
-      new Error('Partner phone is invalid.'),
-    )
+  it('shows fleet allocation failure and supports retry', async () => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue({
+      ...makeBatchDetail('READY', null, false),
+      tracking_status: 'ALLOCATION_FAILED',
+      allocation_status: 'FAILED',
+      allocation_reason: 'No available vehicle can carry the required item count',
+      item_count: 35,
+    })
+    vi.mocked(operationsApi.tracking).mockResolvedValue({
+      id: 22,
+      created_at: '2025-01-01T00:00:00Z',
+      updated_at: '2025-01-01T00:00:00Z',
+      batch_id: 7,
+      vehicle_id: null,
+      partner_id: null,
+      status: 'ALLOCATION_FAILED',
+      allocation_status: 'FAILED',
+      allocation_reason: 'No available vehicle can carry the required item count',
+      item_count: 35,
+      pickup_latitude: null,
+      pickup_longitude: null,
+      destination_latitude: null,
+      destination_longitude: null,
+      current_latitude: null,
+      current_longitude: null,
+      route_waypoints: null,
+      route_progress: 0,
+      last_location_update_at: null,
+    })
+    vi.mocked(operationsApi.allocateBatch).mockResolvedValue({
+      batch_id: 7,
+      item_count: 35,
+      allocation_status: 'FAILED',
+      tracking_status: 'ALLOCATION_FAILED',
+      allocation_reason: 'No available vehicle can carry the required item count',
+      vehicle_id: null,
+      partner_id: null,
+    })
 
     renderWithClient(<OperationsBatchDetailPage />)
 
-    const nameInput = await screen.findByPlaceholderText<HTMLInputElement>('Partner name')
-    const phoneInput = screen.getByPlaceholderText<HTMLInputElement>('Partner phone')
-    expect(nameInput).toBeRequired()
-    expect(phoneInput).toBeRequired()
-    expect(nameInput.checkValidity()).toBe(false)
-    const assignButton = screen.getByRole('button', { name: 'Assign partner' })
-    fireEvent.click(assignButton)
-    expect(operationsApi.createAssignment).not.toHaveBeenCalled()
+    expect(await screen.findByText('Allocation failed')).toBeInTheDocument()
+    expect(
+      screen.getByText('No available vehicle can carry the required item count'),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry allocation' }))
+    await waitFor(() => {
+      expect(operationsApi.allocateBatch).toHaveBeenCalledWith('test-token', 7)
+    })
+  })
 
-    fireEvent.change(nameInput, { target: { value: 'Campus Driver' } })
-    fireEvent.change(phoneInput, { target: { value: 'bad-phone' } })
-    fireEvent.click(assignButton)
+  it('shows the selected partner and vehicle and assigns only after confirmation', async () => {
+    vi.mocked(operationsApi.getBatch).mockResolvedValue({
+      ...makeBatchDetail('READY', null, false),
+      partner_name: 'Campus Bike Partner',
+      partner_phone: '+910000000001',
+      vehicle_id: 11,
+      vehicle_name: 'North Campus Campus Bike 1',
+      vehicle_type: 'BIKE',
+      vehicle_capacity: '1-5',
+      item_count: 3,
+      allocation_status: 'PENDING',
+      tracking_status: 'PARTNER_ASSIGNED',
+    })
+    vi.mocked(operationsApi.assignAllocation).mockResolvedValue({
+      batch_id: 7,
+      item_count: 3,
+      allocation_status: 'ALLOCATED',
+      tracking_status: 'PARTNER_ASSIGNED',
+      allocation_reason: null,
+      vehicle_id: 11,
+      partner_id: 21,
+    })
 
-    expect(await screen.findByText('Partner phone is invalid.')).toBeInTheDocument()
-    expect(operationsApi.createAssignment).toHaveBeenCalledWith(
-      'test-token',
-      7,
-      { partner_name: 'Campus Driver', partner_phone: 'bad-phone' },
-    )
+    renderWithClient(<OperationsBatchDetailPage />)
+
+    expect(await screen.findByText('Suggested partner: Campus Bike Partner')).toBeInTheDocument()
+    expect(screen.getByText('+910000000001')).toBeInTheDocument()
+    expect(screen.getByText(/Suggested vehicle:/)).toHaveTextContent('North Campus Campus Bike 1')
+    expect(operationsApi.assignAllocation).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Assign partner' }))
+
+    await waitFor(() => {
+      expect(operationsApi.assignAllocation).toHaveBeenCalledWith('test-token', 7)
+    })
   })
 
   it('offers dispatch after a ready batch has been assigned', async () => {

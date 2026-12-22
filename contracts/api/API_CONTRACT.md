@@ -167,6 +167,12 @@ scope, so filters are never access controls. Order propagation and completion us
 | `POST /operations/batches/{batch_id}/dispatch` | Operations | No body -> batch detail; requires an `ASSIGNED` batch, moves it to `DISPATCHED`, assignment to `PICKED_UP`, and member orders to `DISPATCHED` |
 | `POST /operations/batches/{batch_id}/arrival` | Operations | No body -> batch detail; requires a `DISPATCHED` batch, moves it and its assignment to `ARRIVED`, advances member orders, and creates pickup records |
 | `POST /operations/orders/{order_id}/pickup/verify` | Operations | Exactly one `otp_code` or `qr_token` -> pickup record; order ID is in the path; verifies and collects that order after arrival; completes the batch in the same transaction when every member is collected; invalid credentials return 403 |
+| `GET /operations/fleet/vehicles` | Operations | Optional `campus_id`; persisted active fleet vehicles with capacity and availability |
+| `GET /operations/fleet/partners` | Operations | Optional `campus_id`; persisted delivery partners with activity, approval, availability and vehicle association |
+| `POST /operations/batches/{batch_id}/allocation` | Operations | Retry or execute backend vehicle/partner allocation for a `READY` batch; failure stays retryable and does not assign an invalid vehicle |
+| `POST /operations/batches/{batch_id}/allocation/assign` | Operations | Confirm the selected backend vehicle/partner proposal; atomically reserves both, creates the existing one-assignment-per-batch record and moves the batch to `ASSIGNED`; repeated confirmation is idempotent |
+| `GET /operations/batches/{batch_id}/tracking` | Operations | Backend route and current simulated position, progress and allocation/tracking status |
+| `POST /operations/batches/{batch_id}/tracking/advance` | Operations | Advance one backend tracking step; normal journeys are advanced by the backend scheduler |
 
 Notes: `READY` is a restaurant state, not campus arrival; assignment and dispatch follow readiness,
 and pickup verification follows `ARRIVED`. After state commits, delivery and batch events are sent

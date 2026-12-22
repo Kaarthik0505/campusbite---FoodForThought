@@ -6,8 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import DomainError
 from app.models.batch import DeliveryBatch
-from app.models.delivery import DeliveryAssignment
-from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus
+from app.models.delivery import DeliveryAssignment, DeliveryPartner, DeliveryTracking, FleetVehicle
+from app.models.enums import (
+    AssignmentStatus,
+    BatchStatus,
+    DeliveryTrackingStatus,
+    OrderStatus,
+)
 from app.models.order import Order
 from app.models.pickup import PickupRecord
 
@@ -114,6 +119,19 @@ def verify_pickup(
             )
         batch.status = BatchStatus.COMPLETED
         assignment.status = AssignmentStatus.COMPLETED
+        tracking = db.scalar(
+            select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+        )
+        if tracking is not None:
+            tracking.status = DeliveryTrackingStatus.ARRIVED
+            if tracking.vehicle_id is not None:
+                vehicle = db.get(FleetVehicle, tracking.vehicle_id)
+                if vehicle is not None:
+                    vehicle.is_available = True
+            if tracking.partner_id is not None:
+                partner = db.get(DeliveryPartner, tracking.partner_id)
+                if partner is not None:
+                    partner.is_available = True
 
     db.commit()
     db.refresh(record)

@@ -8,6 +8,7 @@ from app.api.dependencies import require_role
 from app.core.exceptions import DomainError
 from app.db.session import get_db
 from app.models.batch import DeliveryBatch
+from app.models.delivery import DeliveryPartner, FleetVehicle
 from app.models.enums import AssignmentStatus, BatchStatus, Role
 from app.models.order import Order
 from app.models.user import User
@@ -18,6 +19,10 @@ from app.schemas.delivery import (
     DeliveryAssignmentUpdate,
 )
 from app.schemas.operations import (
+    DeliveryPartnerRead,
+    DeliveryTrackingRead,
+    FleetAllocationRead,
+    FleetVehicleRead,
     OperationsBatchDetailRead,
     OperationsBatchRead,
     OperationsOverviewRead,
@@ -35,6 +40,13 @@ from app.services.operations_service import (
     operations_overview,
     update_assignment_status,
     verify_pickup_for_operations,
+)
+from app.services.fleet_service import (
+    advance_tracking,
+    assign_proposed_fleet,
+    allocate_ready_batch,
+    get_tracking,
+    list_fleet_vehicles,
 )
 from app.websocket.events import (
     publish_operations_event,
@@ -80,6 +92,142 @@ def overview(
     db: Session = Depends(get_db),
 ) -> OperationsOverviewRead:
     return operations_overview(db)
+
+
+def _tracking_read(tracking) -> DeliveryTrackingRead:
+    return DeliveryTrackingRead.model_validate(tracking)
+
+
+@router.get(
+    "/fleet/vehicles",
+    response_model=list[FleetVehicleRead],
+)
+def fleet_vehicles(
+    campus_id: int | None = Query(default=None, ge=1),
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> list[FleetVehicleRead]:
+    vehicles = list_fleet_vehicles(db, campus_id=campus_id)
+    return [FleetVehicleRead.model_validate(vehicle) for vehicle in vehicles]
+
+
+@router.get(
+    "/fleet/partners",
+    response_model=list[DeliveryPartnerRead],
+)
+def fleet_partners(
+    campus_id: int | None = Query(default=None, ge=1),
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> list[DeliveryPartnerRead]:
+    query = select(DeliveryPartner).order_by(
+        DeliveryPartner.campus_id,
+        DeliveryPartner.is_available.desc(),
+        DeliveryPartner.id,
+    )
+    if campus_id is not None:
+        query = query.where(DeliveryPartner.campus_id == campus_id)
+    partners = list(db.scalars(query))
+    return [DeliveryPartnerRead.model_validate(partner) for partner in partners]
+
+
+@router.post(
+    "/batches/{batch_id}/allocation",
+    response_model=FleetAllocationRead,
+)
+async def retry_allocation(
+    batch_id: int,
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> FleetAllocationRead:
+    tracking = allocate_ready_batch(db, batch_id)
+    await publish_operations_event(
+        db.get(DeliveryBatch, batch_id),
+        EventType.BATCH_UPDATED,
+        {
+            "batch_id": batch_id,
+            "allocation_status": tracking.allocation_status.value,
+            "tracking_status": tracking.status.value,
+        },
+    )
+    return FleetAllocationRead(
+        batch_id=batch_id,
+        item_count=tracking.item_count,
+        allocation_status=tracking.allocation_status,
+        tracking_status=tracking.status,
+        allocation_reason=tracking.allocation_reason,
+        vehicle_id=tracking.vehicle_id,
+        partner_id=tracking.partner_id,
+    )
+
+
+@router.post(
+    "/batches/{batch_id}/allocation/assign",
+    response_model=FleetAllocationRead,
+)
+async def assign_allocation(
+    batch_id: int,
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> FleetAllocationRead:
+    tracking = assign_proposed_fleet(db, batch_id)
+    batch = db.get(DeliveryBatch, batch_id)
+    if batch is not None:
+        await publish_operations_event(
+            batch,
+            EventType.BATCH_UPDATED,
+            {
+                "batch_id": batch_id,
+                "status": batch.status.value,
+                "allocation_status": tracking.allocation_status.value,
+                "tracking_status": tracking.status.value,
+            },
+        )
+    return FleetAllocationRead(
+        batch_id=batch_id,
+        item_count=tracking.item_count,
+        allocation_status=tracking.allocation_status,
+        tracking_status=tracking.status,
+        allocation_reason=tracking.allocation_reason,
+        vehicle_id=tracking.vehicle_id,
+        partner_id=tracking.partner_id,
+    )
+
+
+@router.get(
+    "/batches/{batch_id}/tracking",
+    response_model=DeliveryTrackingRead,
+)
+def delivery_tracking(
+    batch_id: int,
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> DeliveryTrackingRead:
+    return _tracking_read(get_tracking(db, batch_id))
+
+
+@router.post(
+    "/batches/{batch_id}/tracking/advance",
+    response_model=DeliveryTrackingRead,
+)
+async def advance_delivery_tracking(
+    batch_id: int,
+    _: User = Depends(operations_user),
+    db: Session = Depends(get_db),
+) -> DeliveryTrackingRead:
+    tracking = advance_tracking(db, batch_id)
+    batch = db.get(DeliveryBatch, batch_id)
+    if batch is not None:
+        await publish_operations_event(
+            batch,
+            EventType.BATCH_UPDATED,
+            {
+                "batch_id": batch_id,
+                "tracking_status": tracking.status.value,
+                "route_progress": tracking.route_progress,
+            },
+        )
+    return _tracking_read(tracking)
 
 
 @router.get(

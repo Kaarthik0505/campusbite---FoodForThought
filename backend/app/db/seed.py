@@ -7,7 +7,8 @@ from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.campus import Campus
-from app.models.enums import Role, SlotStatus
+from app.models.delivery import DeliveryPartner, FleetVehicle
+from app.models.enums import Role, SlotStatus, VehicleType
 from app.models.restaurant import MenuItem, Restaurant
 from app.models.slot import Slot
 from app.models.user import User
@@ -82,10 +83,15 @@ def seed_data() -> None:
                 name="North Campus",
                 code="NORTH",
                 pickup_point_name="North Campus Main Gate",
+                latitude=Decimal("12.971600"),
+                longitude=Decimal("77.594600"),
                 is_active=True,
             )
             db.add(north)
             db.flush()
+        elif north.latitude is None:
+            north.latitude = Decimal("12.971600")
+            north.longitude = Decimal("77.594600")
 
         south = db.scalar(select(Campus).where(Campus.code == "SOUTH"))
         if south is None:
@@ -93,10 +99,15 @@ def seed_data() -> None:
                 name="South Campus",
                 code="SOUTH",
                 pickup_point_name="South Campus Library Entrance",
+                latitude=Decimal("12.935200"),
+                longitude=Decimal("77.624500"),
                 is_active=True,
             )
             db.add(south)
             db.flush()
+        elif south.latitude is None:
+            south.latitude = Decimal("12.935200")
+            south.longitude = Decimal("77.624500")
 
         restaurants: list[Restaurant] = []
         for campus, name, cuisine in (
@@ -115,10 +126,15 @@ def seed_data() -> None:
                     name=name,
                     cuisine_type=cuisine,
                     base_delivery_fee=Decimal("50.00"),
+                    latitude=north.latitude if campus.id == north.id else south.latitude,
+                    longitude=north.longitude if campus.id == north.id else south.longitude,
                     is_active=True,
                 )
                 db.add(restaurant)
                 db.flush()
+            elif restaurant.latitude is None:
+                restaurant.latitude = campus.latitude
+                restaurant.longitude = campus.longitude
             restaurants.append(restaurant)
 
         password_hash = hash_password(DEMO_PASSWORD)
@@ -155,6 +171,57 @@ def seed_data() -> None:
                     )
                 )
         db.flush()
+
+        vehicle_defaults = (
+            ("BIKE-1", "Campus Bike 1", VehicleType.BIKE, 1, 5),
+            ("SCOOTER-1", "Campus Scooter 1", VehicleType.SCOOTER, 3, 10),
+            ("EV-1", "Campus Electric Vehicle 1", VehicleType.ELECTRIC_VEHICLE, 5, 20),
+            ("VAN-1", "Campus Delivery Van 1", VehicleType.VAN, 10, 40),
+        )
+        for campus in (north, south):
+            vehicles: dict[VehicleType, FleetVehicle] = {}
+            for code_suffix, name_suffix, vehicle_type, minimum, maximum in vehicle_defaults:
+                code = f"{campus.code}-{code_suffix}"
+                vehicle = db.scalar(
+                    select(FleetVehicle).where(FleetVehicle.code == code)
+                )
+                if vehicle is None:
+                    vehicle = FleetVehicle(
+                        code=code,
+                        name=f"{campus.name} {name_suffix}",
+                        vehicle_type=vehicle_type,
+                        campus_id=campus.id,
+                        min_item_capacity=minimum,
+                        max_item_capacity=maximum,
+                        is_active=True,
+                        is_operational=True,
+                        is_available=True,
+                        latitude=campus.latitude,
+                        longitude=campus.longitude,
+                    )
+                    db.add(vehicle)
+                    db.flush()
+                vehicles[vehicle_type] = vehicle
+
+            partner_defaults = (
+                (f"{campus.code.lower()}-bike-partner@campusbite.local", "Bike Partner", "+910000000001", VehicleType.BIKE),
+                (f"{campus.code.lower()}-van-partner@campusbite.local", "Van Partner", "+910000000002", VehicleType.VAN),
+            )
+            for email, name, phone, vehicle_type in partner_defaults:
+                partner = db.scalar(
+                    select(DeliveryPartner).where(DeliveryPartner.phone == phone)
+                )
+                if partner is None:
+                    partner = DeliveryPartner(
+                        name=name,
+                        phone=phone,
+                        campus_id=campus.id,
+                        vehicle_id=vehicles[vehicle_type].id,
+                        is_active=True,
+                        is_approved=True,
+                        is_available=True,
+                    )
+                    db.add(partner)
 
         for restaurant in restaurants:
             item_data = RESTAURANT_MENUS[restaurant.name]

@@ -346,6 +346,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/fleet/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fleet Vehicles */
+        get: operations["fleet_vehicles_api_v1_operations_fleet_vehicles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fleet/partners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fleet Partners */
+        get: operations["fleet_partners_api_v1_operations_fleet_partners_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}/allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Allocation */
+        post: operations["retry_allocation_api_v1_operations_batches__batch_id__allocation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}/allocation/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign Allocation */
+        post: operations["assign_allocation_api_v1_operations_batches__batch_id__allocation_assign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}/tracking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delivery Tracking */
+        get: operations["delivery_tracking_api_v1_operations_batches__batch_id__tracking_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/batches/{batch_id}/tracking/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Advance Delivery Tracking */
+        post: operations["advance_delivery_tracking_api_v1_operations_batches__batch_id__tracking_advance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/batches": {
         parameters: {
             query?: never;
@@ -765,6 +867,12 @@ export interface components {
             partner_name: string | null;
             /** Partner Phone */
             partner_phone: string | null;
+            /** Partner Id */
+            partner_id?: number | null;
+            /** Vehicle Id */
+            vehicle_id?: number | null;
+            /** Item Count */
+            item_count?: number | null;
             status: components["schemas"]["AssignmentStatus"];
             /** Assigned At */
             assigned_at: string | null;
@@ -780,10 +888,147 @@ export interface components {
             /** Partner Phone */
             partner_phone: string;
         };
+        /** DeliveryPartnerRead */
+        DeliveryPartnerRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Name */
+            name: string;
+            /** Phone */
+            phone: string;
+            /** Campus Id */
+            campus_id: number;
+            /** Vehicle Id */
+            vehicle_id: number | null;
+            /** Is Active */
+            is_active: boolean;
+            /** Is Approved */
+            is_approved: boolean;
+            /** Is Available */
+            is_available: boolean;
+        };
+        /** DeliveryTrackingRead */
+        DeliveryTrackingRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Batch Id */
+            batch_id: number;
+            /** Vehicle Id */
+            vehicle_id: number | null;
+            /** Partner Id */
+            partner_id: number | null;
+            status: components["schemas"]["DeliveryTrackingStatus"];
+            allocation_status: components["schemas"]["FleetAllocationStatus"];
+            /** Allocation Reason */
+            allocation_reason: string | null;
+            /** Item Count */
+            item_count: number;
+            /** Pickup Latitude */
+            pickup_latitude: string | null;
+            /** Pickup Longitude */
+            pickup_longitude: string | null;
+            /** Destination Latitude */
+            destination_latitude: string | null;
+            /** Destination Longitude */
+            destination_longitude: string | null;
+            /** Current Latitude */
+            current_latitude: string | null;
+            /** Current Longitude */
+            current_longitude: string | null;
+            /** Route Waypoints */
+            route_waypoints: {
+                [key: string]: number;
+            }[] | null;
+            /** Route Progress */
+            route_progress: number;
+            /** Last Location Update At */
+            last_location_update_at: string | null;
+        };
+        /**
+         * DeliveryTrackingStatus
+         * @enum {string}
+         */
+        DeliveryTrackingStatus: "AWAITING_ALLOCATION" | "VEHICLE_ALLOCATED" | "PARTNER_ASSIGNED" | "AWAITING_PICKUP" | "IN_TRANSIT" | "ARRIVED" | "ALLOCATION_FAILED";
         /** ErrorResponse */
         ErrorResponse: {
             /** Detail */
             detail: string;
+        };
+        /** FleetAllocationRead */
+        FleetAllocationRead: {
+            /** Batch Id */
+            batch_id: number;
+            /** Item Count */
+            item_count: number;
+            allocation_status: components["schemas"]["FleetAllocationStatus"];
+            tracking_status: components["schemas"]["DeliveryTrackingStatus"];
+            /** Allocation Reason */
+            allocation_reason: string | null;
+            /** Vehicle Id */
+            vehicle_id: number | null;
+            /** Partner Id */
+            partner_id: number | null;
+        };
+        /**
+         * FleetAllocationStatus
+         * @enum {string}
+         */
+        FleetAllocationStatus: "PENDING" | "ALLOCATED" | "FAILED";
+        /** FleetVehicleRead */
+        FleetVehicleRead: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            vehicle_type: components["schemas"]["VehicleType"];
+            /** Campus Id */
+            campus_id: number;
+            /** Min Item Capacity */
+            min_item_capacity: number;
+            /** Max Item Capacity */
+            max_item_capacity: number;
+            /** Is Active */
+            is_active: boolean;
+            /** Is Operational */
+            is_operational: boolean;
+            /** Is Available */
+            is_available: boolean;
+            /** Latitude */
+            latitude: string | null;
+            /** Longitude */
+            longitude: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -844,8 +1089,37 @@ export interface components {
             partner_name: string | null;
             /** Partner Phone */
             partner_phone: string | null;
+            /** Vehicle Id */
+            vehicle_id?: number | null;
+            /** Vehicle Name */
+            vehicle_name?: string | null;
+            vehicle_type?: components["schemas"]["VehicleType"] | null;
+            /** Vehicle Capacity */
+            vehicle_capacity?: string | null;
+            /** Item Count */
+            item_count?: number | null;
+            tracking_status?: components["schemas"]["DeliveryTrackingStatus"] | null;
+            allocation_status?: components["schemas"]["FleetAllocationStatus"] | null;
+            /** Allocation Reason */
+            allocation_reason?: string | null;
+            /** Route Progress */
+            route_progress?: number | null;
+            /** Current Latitude */
+            current_latitude?: string | null;
+            /** Current Longitude */
+            current_longitude?: string | null;
+            /** Destination Latitude */
+            destination_latitude?: string | null;
+            /** Destination Longitude */
+            destination_longitude?: string | null;
+            /** Route Waypoints */
+            route_waypoints?: {
+                [key: string]: number;
+            }[] | null;
+            /** Last Location Update At */
+            last_location_update_at?: string | null;
             /** Pickup Point Name */
-            pickup_point_name: string | null;
+            pickup_point_name?: string | null;
         };
         /** OperationsBatchRead */
         OperationsBatchRead: {
@@ -1285,6 +1559,11 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /**
+         * VehicleType
+         * @enum {string}
+         */
+        VehicleType: "BIKE" | "SCOOTER" | "ELECTRIC_VEHICLE" | "VAN";
         /** WebSocketTicketResponse */
         WebSocketTicketResponse: {
             /** Ticket */
@@ -2442,6 +2721,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    fleet_vehicles_api_v1_operations_fleet_vehicles_get: {
+        parameters: {
+            query?: {
+                campus_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetVehicleRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fleet_partners_api_v1_operations_fleet_partners_get: {
+        parameters: {
+            query?: {
+                campus_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryPartnerRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_allocation_api_v1_operations_batches__batch_id__allocation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetAllocationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_allocation_api_v1_operations_batches__batch_id__allocation_assign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FleetAllocationRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delivery_tracking_api_v1_operations_batches__batch_id__tracking_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryTrackingRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    advance_delivery_tracking_api_v1_operations_batches__batch_id__tracking_advance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryTrackingRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

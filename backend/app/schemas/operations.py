@@ -4,6 +4,11 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 from app.models.enums import AssignmentStatus, BatchStatus
+from app.models.enums import (
+    DeliveryTrackingStatus,
+    FleetAllocationStatus,
+    VehicleType,
+)
 from app.schemas.common import TimestampedRead
 
 
@@ -39,4 +44,72 @@ class OperationsBatchDetailRead(TimestampedRead):
     assignment_status: AssignmentStatus | None
     partner_name: str | None
     partner_phone: str | None
-    pickup_point_name: str | None
+    vehicle_id: int | None = None
+    vehicle_name: str | None = None
+    vehicle_type: VehicleType | None = None
+    vehicle_capacity: str | None = None
+    item_count: int | None = None
+    tracking_status: DeliveryTrackingStatus | None = None
+    allocation_status: FleetAllocationStatus | None = None
+    allocation_reason: str | None = None
+    route_progress: int | None = None
+    current_latitude: Decimal | None = None
+    current_longitude: Decimal | None = None
+    destination_latitude: Decimal | None = None
+    destination_longitude: Decimal | None = None
+    route_waypoints: list[dict[str, float]] | None = None
+    last_location_update_at: datetime | None = None
+    pickup_point_name: str | None = None
+
+
+class FleetVehicleRead(TimestampedRead):
+    code: str
+    name: str
+    vehicle_type: VehicleType
+    campus_id: int
+    min_item_capacity: int
+    max_item_capacity: int
+    is_active: bool
+    is_operational: bool
+    is_available: bool
+    latitude: Decimal | None
+    longitude: Decimal | None
+
+
+class DeliveryPartnerRead(TimestampedRead):
+    name: str
+    phone: str
+    campus_id: int
+    vehicle_id: int | None
+    is_active: bool
+    is_approved: bool
+    is_available: bool
+
+
+class FleetAllocationRead(BaseModel):
+    batch_id: int
+    item_count: int
+    allocation_status: FleetAllocationStatus
+    tracking_status: DeliveryTrackingStatus
+    allocation_reason: str | None
+    vehicle_id: int | None
+    partner_id: int | None
+
+
+class DeliveryTrackingRead(TimestampedRead):
+    batch_id: int
+    vehicle_id: int | None
+    partner_id: int | None
+    status: DeliveryTrackingStatus
+    allocation_status: FleetAllocationStatus
+    allocation_reason: str | None
+    item_count: int
+    pickup_latitude: Decimal | None
+    pickup_longitude: Decimal | None
+    destination_latitude: Decimal | None
+    destination_longitude: Decimal | None
+    current_latitude: Decimal | None
+    current_longitude: Decimal | None
+    route_waypoints: list[dict[str, float]] | None
+    route_progress: int
+    last_location_update_at: datetime | None

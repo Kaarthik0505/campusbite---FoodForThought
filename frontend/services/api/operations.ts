@@ -5,6 +5,10 @@ import type {
   OperationsBatchDetail,
   OperationsOverview,
   PickupRecordRead,
+  FleetVehicle,
+  DeliveryPartner,
+  FleetAllocation,
+  DeliveryTracking,
 } from '@/types/api'
 
 export type BatchStatusFilter = 'ALL' | string
@@ -95,6 +99,56 @@ export const operationsApi = {
     apiRequest<PickupRecordRead>(
       `/operations/orders/${orderId}/pickup/verify`,
       { method: 'POST', body: JSON.stringify(body) },
+      accessToken,
+    ),
+
+  fleetVehicles: (accessToken: string, campusId?: number) => {
+    const params = new URLSearchParams()
+    if (campusId != null) params.set('campus_id', String(campusId))
+    const suffix = params.size > 0 ? `?${params.toString()}` : ''
+    return apiRequest<FleetVehicle[]>(
+      `/operations/fleet/vehicles${suffix}`,
+      {},
+      accessToken,
+    )
+  },
+
+  fleetPartners: (accessToken: string, campusId?: number) => {
+    const params = new URLSearchParams()
+    if (campusId != null) params.set('campus_id', String(campusId))
+    const suffix = params.size > 0 ? `?${params.toString()}` : ''
+    return apiRequest<DeliveryPartner[]>(
+      `/operations/fleet/partners${suffix}`,
+      {},
+      accessToken,
+    )
+  },
+
+  allocateBatch: (accessToken: string, batchId: number) =>
+    apiRequest<FleetAllocation>(
+      `/operations/batches/${batchId}/allocation`,
+      { method: 'POST' },
+      accessToken,
+    ),
+
+  assignAllocation: (accessToken: string, batchId: number) =>
+    apiRequest<FleetAllocation>(
+      `/operations/batches/${batchId}/allocation/assign`,
+      { method: 'POST' },
+      accessToken,
+    ),
+
+  tracking: (accessToken: string, batchId: number) =>
+    apiRequest<DeliveryTracking>(
+      `/operations/batches/${batchId}/tracking`,
+      {},
+      accessToken,
+    ),
+
+  advanceTracking: (accessToken: string, batchId: number) =>
+    apiRequest<DeliveryTracking>(
+      `/operations/batches/${batchId}/tracking/advance`,
+      { method: 'POST' },
       accessToken,
     ),
 }

@@ -7,8 +7,19 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.exceptions import DomainError
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
-from app.models.delivery import DeliveryAssignment
-from app.models.enums import AssignmentStatus, BatchStatus, OrderStatus
+from app.models.delivery import (
+    DeliveryAssignment,
+    DeliveryPartner,
+    DeliveryTracking,
+    FleetVehicle,
+)
+from app.models.enums import (
+    AssignmentStatus,
+    BatchStatus,
+    DeliveryTrackingStatus,
+    FleetAllocationStatus,
+    OrderStatus,
+)
 from app.models.order import Order
 from app.models.pickup import PickupRecord
 from app.schemas.operations import (
@@ -83,8 +94,14 @@ def get_operations_batch_detail(db: Session, batch_id: int) -> DeliveryBatch:
         .where(DeliveryBatch.id == batch_id)
         .options(
             selectinload(DeliveryBatch.slot),
-            selectinload(DeliveryBatch.assignment),
+            selectinload(DeliveryBatch.assignment).selectinload(
+                DeliveryAssignment.partner
+            ),
+            selectinload(DeliveryBatch.assignment).selectinload(
+                DeliveryAssignment.vehicle
+            ),
             selectinload(DeliveryBatch.campus),
+            selectinload(DeliveryBatch.tracking),
         )
     )
     if batch is None:
@@ -188,6 +205,13 @@ def update_assignment_status(
     assignment.dispatched_at = assignment.dispatched_at or now
 
     db.add(assignment)
+    tracking = db.scalar(
+        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch_id)
+    )
+    if tracking is not None:
+        tracking.status = DeliveryTrackingStatus.IN_TRANSIT
+        tracking.last_location_update_at = now
+        db.add(tracking)
     db.commit()
     db.refresh(assignment)
     return assignment
@@ -224,6 +248,13 @@ def dispatch_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
 
     db.add(batch)
     db.add(assignment)
+    tracking = db.scalar(
+        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+    )
+    if tracking is not None:
+        tracking.status = DeliveryTrackingStatus.AWAITING_PICKUP
+        tracking.last_location_update_at = now
+        db.add(tracking)
     db.commit()
     db.refresh(batch)
     db.refresh(assignment)
@@ -265,6 +296,16 @@ def arrival_batch(db: Session, *, batch_id: int) -> DeliveryBatch:
 
     db.add(batch)
     db.add(assignment)
+    tracking = db.scalar(
+        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+    )
+    if tracking is not None:
+        tracking.status = DeliveryTrackingStatus.ARRIVED
+        tracking.route_progress = 100
+        tracking.current_latitude = tracking.destination_latitude
+        tracking.current_longitude = tracking.destination_longitude
+        tracking.last_location_update_at = now
+        db.add(tracking)
     db.commit()
     db.refresh(batch)
     db.refresh(assignment)
@@ -321,6 +362,14 @@ def _batch_read(batch: DeliveryBatch) -> OperationsBatchRead:
 
 def _batch_detail_read(batch: DeliveryBatch) -> OperationsBatchDetailRead:
     assignment = batch.assignment
+    tracking = batch.tracking
+    vehicle = assignment.vehicle if assignment is not None else None
+    partner = assignment.partner if assignment is not None else None
+    if tracking is not None:
+        if vehicle is None and tracking.vehicle_id is not None:
+            vehicle = tracking.vehicle
+        if partner is None and tracking.partner_id is not None:
+            partner = tracking.partner
     return OperationsBatchDetailRead(
         id=batch.id,
         created_at=batch.created_at,
@@ -333,7 +382,38 @@ def _batch_detail_read(batch: DeliveryBatch) -> OperationsBatchDetailRead:
         finalized_at=batch.finalized_at,
         assignment_id=assignment.id if assignment else None,
         assignment_status=assignment.status if assignment else None,
-        partner_name=assignment.partner_name if assignment else None,
-        partner_phone=assignment.partner_phone if assignment else None,
+        partner_name=(
+            assignment.partner_name
+            if assignment
+            else partner.name if partner else None
+        ),
+        partner_phone=(
+            assignment.partner_phone
+            if assignment
+            else partner.phone if partner else None
+        ),
+        vehicle_id=vehicle.id if vehicle else None,
+        vehicle_name=vehicle.name if vehicle else None,
+        vehicle_type=vehicle.vehicle_type if vehicle else None,
+        vehicle_capacity=(
+            f"{vehicle.min_item_capacity}-{vehicle.max_item_capacity}"
+            if vehicle
+            else None
+        ),
+        item_count=(
+            assignment.item_count
+            if assignment
+            else tracking.item_count if tracking else None
+        ),
+        tracking_status=tracking.status if tracking else None,
+        allocation_status=tracking.allocation_status if tracking else None,
+        allocation_reason=tracking.allocation_reason if tracking else None,
+        route_progress=tracking.route_progress if tracking else None,
+        current_latitude=tracking.current_latitude if tracking else None,
+        current_longitude=tracking.current_longitude if tracking else None,
+        destination_latitude=tracking.destination_latitude if tracking else None,
+        destination_longitude=tracking.destination_longitude if tracking else None,
+        route_waypoints=tracking.route_waypoints if tracking else None,
+        last_location_update_at=tracking.last_location_update_at if tracking else None,
         pickup_point_name=batch.campus.pickup_point_name if batch.campus else None,
     )

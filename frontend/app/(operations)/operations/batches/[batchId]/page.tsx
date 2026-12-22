@@ -28,12 +28,30 @@ export default function OperationsBatchDetailPage() {
     enabled: Boolean(accessToken) && Number.isFinite(batchId),
   })
 
-  const createAssignmentMutation = useMutation({
-    mutationFn: (body: { partner_name: string; partner_phone: string }) =>
-      operationsApi.createAssignment(accessToken as string, batchId, body),
+  const trackingQuery = useQuery({
+    queryKey: ['operations', 'tracking', batchId],
+    queryFn: () => operationsApi.tracking(accessToken as string, batchId),
+    enabled: Boolean(accessToken) && Number.isSafeInteger(batchId) && batchId > 0,
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.status === 'IN_TRANSIT' ? 5_000 : false,
+  })
+
+  const allocationMutation = useMutation({
+    mutationFn: () => operationsApi.allocateBatch(accessToken as string, batchId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batch(batchId) })
+      void batchQuery.refetch()
+      void trackingQuery.refetch()
+    },
+  })
+
+  const assignAllocationMutation = useMutation({
+    mutationFn: () => operationsApi.assignAllocation(accessToken as string, batchId),
+    onSuccess: () => {
+      void batchQuery.refetch()
+      void trackingQuery.refetch()
       void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.batches('ALL', 1) })
+      void queryClient.invalidateQueries({ queryKey: operationsQueryKeys.overview })
     },
   })
 
@@ -109,6 +127,33 @@ export default function OperationsBatchDetailPage() {
   const canArrive = batch.status === 'DISPATCHED'
   const canMarkInTransit = batch.status === 'DISPATCHED' &&
     batch.assignment_status === 'PICKED_UP'
+  const tracking = trackingQuery.data
+  const routeWaypoints = tracking?.route_waypoints ?? []
+  const routeLatitudes = routeWaypoints.map((point) => point.latitude)
+  const routeLongitudes = routeWaypoints.map((point) => point.longitude)
+  const minLatitude = routeLatitudes.length ? Math.min(...routeLatitudes) : 0
+  const maxLatitude = routeLatitudes.length ? Math.max(...routeLatitudes) : 1
+  const minLongitude = routeLongitudes.length ? Math.min(...routeLongitudes) : 0
+  const maxLongitude = routeLongitudes.length ? Math.max(...routeLongitudes) : 1
+  const latitudeSpan = Math.max(maxLatitude - minLatitude, 0.000001)
+  const longitudeSpan = Math.max(maxLongitude - minLongitude, 0.000001)
+  const mapPoint = (latitude: number, longitude: number) => ({
+    x: 24 + ((longitude - minLongitude) / longitudeSpan) * 272,
+    y: 136 - ((latitude - minLatitude) / latitudeSpan) * 112,
+  })
+  const routePoints = routeWaypoints
+    .map((point) => {
+      const mapped = mapPoint(point.latitude, point.longitude)
+      return `${mapped.x},${mapped.y}`
+    })
+    .join(' ')
+  const currentLocation =
+    tracking?.current_latitude != null && tracking.current_longitude != null
+      ? mapPoint(
+          Number(tracking.current_latitude),
+          Number(tracking.current_longitude),
+        )
+      : null
 
   return (
     <WorkspaceShell role={user?.role as Role}>
@@ -137,49 +182,172 @@ export default function OperationsBatchDetailPage() {
                 Status: {batch.assignment_status}
               </p>
             </div>
-          ) : (
-            <div className="space-y-2">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const formData = new FormData(e.currentTarget)
-                  void createAssignmentMutation.mutate({
-                    partner_name: formData.get('partner_name') as string,
-                    partner_phone: formData.get('partner_phone') as string,
-                  })
-                }}
-                className="flex flex-col sm:flex-row gap-2 max-w-md"
+          ) : batch.partner_name && batch.vehicle_name &&
+            batch.allocation_status === 'PENDING' ? (
+            <div className="mt-3 max-w-md rounded-xl border border-border bg-card p-4">
+              <p className="text-sm font-semibold">
+                Suggested partner: {batch.partner_name}
+              </p>
+              <p className="mt-1 text-sm text-muted">{batch.partner_phone}</p>
+              <p className="mt-2 text-sm text-muted">
+                Suggested vehicle: {batch.vehicle_name} ({batch.vehicle_type})
+              </p>
+              <button
+                type="button"
+                className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                disabled={assignAllocationMutation.isPending}
+                onClick={() => assignAllocationMutation.mutate()}
               >
-                <input
-                  name="partner_name"
-                  placeholder="Partner name"
-                  required
-                  className="flex-1 rounded-lg border border-border px-3 py-2 text-sm"
-                />
-                <input
-                  name="partner_phone"
-                  placeholder="Partner phone"
-                  required
-                  className="flex-1 rounded-lg border border-border px-3 py-2 text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={createAssignmentMutation.isPending}
-                  className="rounded-lg border border-border bg-primary text-primary-foreground px-4 py-2 text-sm hover:bg-primary/90 disabled:opacity-50"
-                >
-                  {createAssignmentMutation.isPending ? 'Assigning…' : 'Assign partner'}
-                </button>
-              </form>
-              {createAssignmentMutation.error ? (
-                <p className="text-sm text-destructive">
-                  {createAssignmentMutation.error instanceof ApiError &&
-                  typeof createAssignmentMutation.error.detail === 'string'
-                    ? createAssignmentMutation.error.detail
-                    : createAssignmentMutation.error.message}
+                {assignAllocationMutation.isPending ? 'Assigning…' : 'Assign partner'}
+              </button>
+              {assignAllocationMutation.error ? (
+                <p className="mt-3 text-sm text-destructive" role="alert">
+                  {assignAllocationMutation.error instanceof ApiError &&
+                  typeof assignAllocationMutation.error.detail === 'string'
+                    ? assignAllocationMutation.error.detail
+                    : 'The partner or vehicle is no longer available.'}
                 </p>
               ) : null}
             </div>
+          ) : (
+            <p className="mt-3 text-sm text-muted">Waiting for fleet allocation.</p>
           )}
+        </section>
+
+        <section>
+          <h2 className="text-lg font-semibold">Fleet allocation and tracking</h2>
+          {batch.vehicle_name ? (
+            <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-muted">Vehicle</dt>
+                <dd className="font-semibold">{batch.vehicle_name}</dd>
+              </div>
+              <div>
+                <dt className="text-muted">Vehicle type</dt>
+                <dd className="font-semibold">{batch.vehicle_type}</dd>
+              </div>
+              <div>
+                <dt className="text-muted">Vehicle capacity</dt>
+                <dd className="font-semibold">{batch.vehicle_capacity} items</dd>
+              </div>
+              <div>
+                <dt className="text-muted">Assigned items</dt>
+                <dd className="font-semibold">{batch.item_count}</dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="mt-3 text-sm text-muted">
+              No automatically allocated vehicle is associated with this batch.
+            </p>
+          )}
+
+          {(batch.tracking_status === 'ALLOCATION_FAILED' ||
+            batch.allocation_status === 'FAILED') ? (
+            <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+              <p className="text-sm font-semibold text-destructive">Allocation failed</p>
+              <p className="mt-1 text-sm text-muted">
+                {batch.allocation_reason ?? 'Fleet allocation could not be completed.'}
+              </p>
+              <button
+                type="button"
+                className="mt-3 rounded-lg border border-border bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50"
+                disabled={allocationMutation.isPending}
+                onClick={() => allocationMutation.mutate()}
+              >
+                {allocationMutation.isPending ? 'Retrying…' : 'Retry allocation'}
+              </button>
+            </div>
+          ) : null}
+
+          {tracking ? (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="font-semibold">Status: {tracking.status}</span>
+                <span>Progress: {tracking.route_progress}%</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-muted/30">
+                <div
+                  className="h-full bg-primary transition-[width]"
+                  style={{ width: `${tracking.route_progress}%` }}
+                />
+              </div>
+              {routePoints ? (
+                <svg
+                  aria-label="Backend-generated vehicle route"
+                  className="h-40 w-full rounded-xl border border-border bg-card"
+                  viewBox="0 0 320 160"
+                >
+                  <polyline
+                    fill="none"
+                    points={routePoints}
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="4"
+                  />
+                  {tracking.pickup_latitude != null &&
+                  tracking.pickup_longitude != null ? (
+                    (() => {
+                      const pickup = mapPoint(
+                        Number(tracking.pickup_latitude),
+                        Number(tracking.pickup_longitude),
+                      )
+                      return (
+                        <circle cx={pickup.x} cy={pickup.y} fill="#16a34a" r="6" />
+                      )
+                    })()
+                  ) : null}
+                  {tracking.destination_latitude != null &&
+                  tracking.destination_longitude != null ? (
+                    (() => {
+                      const destination = mapPoint(
+                        Number(tracking.destination_latitude),
+                        Number(tracking.destination_longitude),
+                      )
+                      return (
+                        <circle cx={destination.x} cy={destination.y} fill="#dc2626" r="7" />
+                      )
+                    })()
+                  ) : null}
+                  {currentLocation ? (
+                    <circle
+                      cx={currentLocation.x}
+                      cy={currentLocation.y}
+                      fill="#2563eb"
+                      r="5"
+                    />
+                  ) : null}
+                </svg>
+              ) : null}
+              <dl className="grid gap-2 text-xs text-muted sm:grid-cols-2">
+                <div>
+                  <dt>Current position</dt>
+                  <dd>
+                    {tracking.current_latitude == null || tracking.current_longitude == null
+                      ? 'Not available'
+                      : `${tracking.current_latitude}, ${tracking.current_longitude}`}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Destination</dt>
+                  <dd>
+                    {tracking.destination_latitude == null ||
+                    tracking.destination_longitude == null
+                      ? 'Not configured'
+                      : `${tracking.destination_latitude}, ${tracking.destination_longitude}`}
+                  </dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt>Last location update</dt>
+                  <dd>
+                    {tracking.last_location_update_at
+                      ? new Date(tracking.last_location_update_at).toLocaleString()
+                      : 'Not updated'}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          ) : null}
         </section>
 
         <section>

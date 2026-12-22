@@ -11,6 +11,11 @@ from app.core.security import create_access_token
 from app.models.batch import DeliveryBatch
 from app.models.campus import Campus
 from app.models.delivery import DeliveryAssignment
+from app.models.delivery import (
+    DeliveryPartner,
+    DeliveryTracking,
+    FleetVehicle,
+)
 from app.models.enums import (
     AssignmentStatus,
     BatchStatus,
@@ -20,6 +25,9 @@ from app.models.enums import (
     PaymentStatus,
     Role,
     SlotStatus,
+    DeliveryTrackingStatus,
+    FleetAllocationStatus,
+    VehicleType,
 )
 from app.models.order import Order, OrderItem
 from app.models.payment import PaymentAttempt
@@ -29,6 +37,11 @@ from app.models.slot import Slot
 from app.models.user import User
 from app.services.batch_service import finalize_batch
 from app.services.operations_service import update_assignment_status
+from app.services.fleet_service import (
+    advance_tracking,
+    allocate_ready_batch,
+    assign_proposed_fleet,
+)
 from app.services.slot_service import create_slot as create_active_slot
 from app.websocket import manager as websocket_manager
 
@@ -920,3 +933,197 @@ def test_unauthenticated_operations_rejected(client, db: Session) -> None:
     assert response.status_code == 401
     response = client.post("/api/v1/operations/batches/1/dispatch")
     assert response.status_code == 401
+
+
+def test_automatic_fleet_allocation_selects_smallest_fit(db: Session) -> None:
+    campus, restaurant, student, _, _ = create_environment(db)
+    campus.latitude = Decimal("12.971600")
+    campus.longitude = Decimal("77.594600")
+    restaurant.latitude = Decimal("12.972000")
+    restaurant.longitude = Decimal("77.595000")
+    db.commit()
+
+    batch, _ = create_ready_batch(db, campus, restaurant, student)
+    bike = FleetVehicle(
+        code="TEST-BIKE",
+        name="Test Bike",
+        vehicle_type=VehicleType.BIKE,
+        campus_id=campus.id,
+        min_item_capacity=1,
+        max_item_capacity=5,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+        latitude=restaurant.latitude,
+        longitude=restaurant.longitude,
+    )
+    scooter = FleetVehicle(
+        code="TEST-SCOOTER",
+        name="Test Scooter",
+        vehicle_type=VehicleType.SCOOTER,
+        campus_id=campus.id,
+        min_item_capacity=3,
+        max_item_capacity=10,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+        latitude=restaurant.latitude,
+        longitude=restaurant.longitude,
+    )
+    db.add_all([bike, scooter])
+    db.flush()
+    partner = DeliveryPartner(
+        name="Test Bike Partner",
+        phone="+910000001111",
+        campus_id=campus.id,
+        vehicle_id=bike.id,
+        is_active=True,
+        is_approved=True,
+        is_available=True,
+    )
+    db.add(partner)
+    db.commit()
+
+    tracking = allocate_ready_batch(db, batch.id)
+    assert tracking.allocation_status == FleetAllocationStatus.PENDING
+    assert tracking.vehicle_id == bike.id
+    assert tracking.partner_id == partner.id
+    assert tracking.item_count == 2
+    assert tracking.route_progress == 0
+    assert tracking.route_waypoints
+    assert tracking.destination_latitude == campus.latitude
+    assert tracking.destination_longitude == campus.longitude
+
+    db.refresh(batch)
+    assert batch.status == BatchStatus.READY
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    )
+    assert assignment is None
+
+    tracking = assign_proposed_fleet(db, batch.id)
+    assert tracking.allocation_status == FleetAllocationStatus.ALLOCATED
+    db.refresh(batch)
+    assert batch.status == BatchStatus.ASSIGNED
+    assignment = db.scalar(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    )
+    assert assignment is not None
+    assert assignment.vehicle_id == bike.id
+    assert assignment.partner_id == partner.id
+    assert assignment.item_count == 2
+
+
+def test_automatic_fleet_allocation_is_idempotent(db: Session) -> None:
+    campus, restaurant, student, _, _ = create_environment(db)
+    campus.latitude = Decimal("12.971600")
+    campus.longitude = Decimal("77.594600")
+    restaurant.latitude = Decimal("12.972000")
+    restaurant.longitude = Decimal("77.595000")
+    db.commit()
+    batch, _ = create_ready_batch(db, campus, restaurant, student)
+    vehicle = FleetVehicle(
+        code="TEST-BIKE-IDEMPOTENT",
+        name="Test Bike",
+        vehicle_type=VehicleType.BIKE,
+        campus_id=campus.id,
+        min_item_capacity=1,
+        max_item_capacity=5,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+    )
+    db.add(vehicle)
+    db.flush()
+    partner = DeliveryPartner(
+        name="Test Partner",
+        phone="+910000001112",
+        campus_id=campus.id,
+        vehicle_id=vehicle.id,
+        is_active=True,
+        is_approved=True,
+        is_available=True,
+    )
+    db.add(partner)
+    db.commit()
+
+    first = allocate_ready_batch(db, batch.id)
+    second = allocate_ready_batch(db, batch.id)
+    assert first.id == second.id
+    assert db.scalar(
+        select(DeliveryTracking).where(DeliveryTracking.batch_id == batch.id)
+    ).id == first.id
+    assert db.scalars(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    ).all().__len__() == 0
+
+    assign_proposed_fleet(db, batch.id)
+    assert db.scalars(
+        select(DeliveryAssignment).where(DeliveryAssignment.batch_id == batch.id)
+    ).all().__len__() == 1
+
+
+def test_automatic_fleet_allocation_failure_keeps_batch_ready(db: Session) -> None:
+    campus, restaurant, student, _, _ = create_environment(db)
+    campus.latitude = Decimal("12.971600")
+    campus.longitude = Decimal("77.594600")
+    restaurant.latitude = Decimal("12.972000")
+    restaurant.longitude = Decimal("77.595000")
+    db.commit()
+    batch, _ = create_ready_batch(db, campus, restaurant, student)
+
+    tracking = allocate_ready_batch(db, batch.id)
+    assert tracking.allocation_status == FleetAllocationStatus.FAILED
+    assert tracking.status == DeliveryTrackingStatus.ALLOCATION_FAILED
+    assert tracking.allocation_reason
+    db.refresh(batch)
+    assert batch.status == BatchStatus.READY
+
+
+def test_backend_tracking_reaches_configured_destination(db: Session) -> None:
+    campus, restaurant, student, _, _ = create_environment(db)
+    campus.latitude = Decimal("12.971600")
+    campus.longitude = Decimal("77.594600")
+    restaurant.latitude = Decimal("12.972000")
+    restaurant.longitude = Decimal("77.595000")
+    db.commit()
+    batch, _ = create_ready_batch(db, campus, restaurant, student)
+    vehicle = FleetVehicle(
+        code="TEST-BIKE-TRACK",
+        name="Test Bike",
+        vehicle_type=VehicleType.BIKE,
+        campus_id=campus.id,
+        min_item_capacity=1,
+        max_item_capacity=5,
+        is_active=True,
+        is_operational=True,
+        is_available=True,
+    )
+    db.add(vehicle)
+    db.flush()
+    partner = DeliveryPartner(
+        name="Test Tracking Partner",
+        phone="+910000001113",
+        campus_id=campus.id,
+        vehicle_id=vehicle.id,
+        is_active=True,
+        is_approved=True,
+        is_available=True,
+    )
+    db.add(partner)
+    db.commit()
+
+    tracking = allocate_ready_batch(db, batch.id)
+    tracking = assign_proposed_fleet(db, batch.id)
+    tracking.status = DeliveryTrackingStatus.IN_TRANSIT
+    db.commit()
+
+    for _ in range(25):
+        tracking = advance_tracking(db, batch.id)
+        if tracking.status == DeliveryTrackingStatus.ARRIVED:
+            break
+
+    assert tracking.status == DeliveryTrackingStatus.ARRIVED
+    assert tracking.route_progress == 100
+    assert tracking.current_latitude == campus.latitude
+    assert tracking.current_longitude == campus.longitude

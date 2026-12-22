@@ -23,6 +23,15 @@ contract](SHARED_IMPLEMENTATION_CONTRACT.md), and the [API ownership reference](
   and assignment are completed in that same transaction.
 - The owner-only pickup credential read API is outside Member 3's operations endpoints. The
   `pickup.available` event is a credential-free notification, not credential delivery.
+ - Fleet allocation is backend-owned. A READY batch is prepared automatically once, based on active
+  fulfillable item count, vehicle item capacity, campus, vehicle/partner availability and partner
+  vehicle association. Operations sees the selected vehicle and partner and confirms them with
+  `Assign partner`.
+ - Confirmation atomically reserves the selected vehicle and partner, creates the existing
+  one-assignment-per-batch record, moves the batch to `ASSIGNED`, and initializes tracking.
+  Allocation is retried safely after failures and confirmation does not create duplicate assignments.
+ - The movement scheduler advances only backend tracking sessions; route completion sets tracking
+  ARRIVED and does not bypass pickup verification or batch completion.
 
 ## 2. Operations API and lifecycle
 
