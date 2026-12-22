@@ -40,11 +40,12 @@ export function BatchDetail({ batch }: { batch: BatchDetail }) {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-border bg-card p-6">
+      <div className="rounded-[2rem] bg-[#173b32] p-6 text-white shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold">Batch #{batch.id}</h2>
-            <p className="mt-1 text-sm text-muted">
+            <p className="text-xs font-semibold tracking-wide text-[#ffe2bd]">BATCH DETAILS</p>
+            <h2 className="mt-1 text-2xl font-bold">Batch #{batch.id}</h2>
+            <p className="mt-1 text-sm text-white/80">
               Slot #{batch.slot.id} · {new Date(batch.slot.starts_at).toLocaleString()} –{' '}
               {new Date(batch.slot.expires_at).toLocaleTimeString()}
               {batch.total_delivery_charge != null ? (

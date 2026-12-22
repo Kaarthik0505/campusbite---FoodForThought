@@ -58,20 +58,20 @@ export default function RestaurantBatchQueuePage() {
 
   return (
     <div className="space-y-6">
-      <div>
+      <section className="rounded-[2rem] bg-[#173b32] px-6 py-8 text-white shadow-sm">
         <Link
-          className="inline-flex items-center gap-2 text-sm font-medium text-muted hover:text-foreground"
+          className="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-[#ffe2bd] hover:underline"
           href="/restaurant/dashboard"
         >
           <ArrowLeft aria-hidden="true" className="size-4" />
-          Dashboard
+          BACK TO DASHBOARD
         </Link>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight">Batch queue</h1>
-        <p className="mt-1 text-sm text-muted">
+        <h1 className="mt-3 text-3xl font-bold tracking-tight">Batch queue</h1>
+        <p className="mt-2 max-w-2xl text-sm text-white/80">
           Every submitted batch assigned to your restaurant. Acknowledge batches, then track
           preparation.
         </p>
-      </div>
+      </section>
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="text-sm font-medium" htmlFor="status-filter">

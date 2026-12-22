@@ -37,23 +37,27 @@ export default function RestaurantDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-primary">Restaurant workspace</p>
-          <h1 className="mt-1 text-3xl font-bold tracking-tight">Dashboard</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-            Review incoming batches, accept or reject them, and track kitchen preparation.
-            Live updates {wsStatus === 'connected' ? 'connected' : 'reconnecting'}.
-          </p>
+      <section className="rounded-[2rem] bg-[#173b32] px-6 py-8 text-white shadow-sm">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold tracking-wide text-[#ffe2bd]">
+              RESTAURANT WORKSPACE
+            </p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">Dashboard</h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-white/80">
+              Review incoming batches, accept or reject them, and track kitchen preparation.
+              Live updates {wsStatus === 'connected' ? 'connected' : 'reconnecting'}.
+            </p>
+          </div>
+          <Link
+            className="inline-flex items-center gap-2 rounded-full bg-[#ffe2bd] px-5 py-2.5 text-sm font-semibold text-[#173b32] transition hover:bg-[#ffe2bd]/90"
+            href="/restaurant/batches"
+          >
+            View batch queue
+            <ArrowRight aria-hidden="true" className="size-4" />
+          </Link>
         </div>
-        <Link
-          className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-background"
-          href="/restaurant/batches"
-        >
-          View batch queue
-          <ArrowRight aria-hidden="true" className="size-4" />
-        </Link>
-      </div>
+      </section>
 
       {errorMessage ? <ErrorState message={errorMessage} /> : null}
       {overviewQuery.isLoading ? <LoadingState label="Loading restaurant overview…" /> : null}

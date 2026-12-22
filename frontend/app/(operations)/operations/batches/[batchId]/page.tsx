@@ -13,7 +13,6 @@ import {
   operationsQueryKeys,
 } from '@/services/api/operations'
 import { QrPickupScanner } from '@/components/operations/QrPickupScanner'
-import { WorkspaceShell } from '@/components/common/WorkspaceShell'
 import type { Role, OperationsBatchDetail, FleetManifestRead } from '@/types/api'
 
 export default function OperationsBatchDetailPage() {
@@ -182,7 +181,6 @@ export default function OperationsBatchDetailPage() {
       : null
 
   return (
-    <WorkspaceShell role={user?.role as Role}>
       <div className="space-y-6">
         <div>
           <Link
@@ -584,6 +582,12 @@ export default function OperationsBatchDetailPage() {
           </div>
         </section>
 
+        {batch.status === 'COMPLETED' ? (
+          <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-900" role="status">
+            All pickups completed! Every order in this batch has been collected.
+          </section>
+        ) : null}
+
         {batch.status === 'ARRIVED' ? (
           <section>
             <div className="flex items-center justify-between max-w-sm mb-2">
@@ -659,6 +663,5 @@ export default function OperationsBatchDetailPage() {
           </section>
         ) : null}
       </div>
-    </WorkspaceShell>
   )
 }
