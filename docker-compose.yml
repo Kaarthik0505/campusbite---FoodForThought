@@ -20,6 +20,7 @@ services:
     build:
       context: ./backend
     environment:
+      PORT: "8000"
       CAMPUSBITE_DATABASE_URL: ${CAMPUSBITE_DATABASE_URL:-postgresql+psycopg://campusbite:change-me-for-local-use@db:5432/campusbite}
       CAMPUSBITE_SECRET_KEY: ${CAMPUSBITE_SECRET_KEY:-replace-with-a-long-random-secret}
       CAMPUSBITE_ACCESS_TOKEN_EXPIRE_MINUTES: ${CAMPUSBITE_ACCESS_TOKEN_EXPIRE_MINUTES:-60}
