@@ -44,7 +44,11 @@ export function CampusBiteHeader({
   }, [shouldRotate])
 
   return (
-    <header className="relative isolate z-10 overflow-hidden text-white">
+    <header className="campusbite-transition-destination__header relative isolate z-10 overflow-hidden text-white">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-b from-[#050505]/25 via-[#050505]/10 to-transparent"
+      />
       <div className="relative z-10 px-4 pb-12 pt-8">
         <div className="flex min-h-[56px] items-center justify-between gap-3">
           <div className="min-w-0">
@@ -74,7 +78,7 @@ export function CampusBiteHeader({
 
         <nav
           aria-label="Student food sections"
-          className="-mx-1 mt-4 flex items-end gap-2"
+          className="-mx-1 mt-5 flex items-end gap-2"
         >
           <Link
             className="flex h-[56px] w-[calc(50%-4px)] shrink-0 items-center justify-center gap-2 rounded-t-[22px] border border-white/20 bg-black/55 text-sm font-bold text-white/75 transition hover:bg-white/10"
@@ -92,7 +96,7 @@ export function CampusBiteHeader({
           >
             <Image
               alt=""
-              className="size-8 shrink-0 object-contain"
+              className="campusbite-transition-destination__logo size-8 shrink-0 object-contain"
               height={32}
               src="/images/logo.png"
               unoptimized
@@ -102,7 +106,7 @@ export function CampusBiteHeader({
           </Link>
         </nav>
 
-        <div className="mt-4 flex h-[54px] min-w-0 items-center gap-2">
+        <div className="campusbite-transition-destination__search mt-5 flex h-[54px] min-w-0 items-center gap-2">
           <label className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-[14px] bg-white px-3.5 text-[#5A6072] shadow-[0_4px_20px_rgba(0,0,0,0.16)]">
             <Search aria-hidden="true" className="size-5 shrink-0" />
             <span className="relative min-w-0 flex-1 overflow-hidden">

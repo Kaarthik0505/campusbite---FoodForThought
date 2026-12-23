@@ -75,6 +75,34 @@ export function StudentHomeHeader({
         <Link
           className="flex h-[80px] w-[124px] shrink-0 flex-col items-center justify-end gap-1.5 rounded-t-[22px] border border-white/10 bg-white/[0.07] pb-2.5 text-sm font-semibold text-white/80 transition hover:bg-white/10"
           href="/student/campusbite"
+          onClick={(event) => {
+            if (
+              event.defaultPrevented ||
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            ) {
+              return
+            }
+
+            const transitionEvent = new Event(
+              'campusbite:food-to-campus-transition',
+              { cancelable: true },
+            )
+            const transitionAccepted = window.dispatchEvent(transitionEvent)
+            if (!transitionAccepted) {
+              event.preventDefault()
+              return
+            }
+
+            const foodTab = event.currentTarget.parentElement?.querySelector<HTMLElement>(
+              '[aria-current="page"]',
+            )
+            foodTab?.classList.add('campusbite-transition-food-dim')
+            event.currentTarget.classList.add('campusbite-transition-tab-active')
+          }}
         >
           <Image
             alt=""

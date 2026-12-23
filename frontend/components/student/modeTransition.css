@@ -1,0 +1,539 @@
+.campusbite-transition-overlay {
+  --campusbite-transition-logo-x: calc(25vw - 50px);
+  --campusbite-transition-logo-y: calc(140px - 50vh);
+
+  position: fixed;
+  inset: 0 auto 0 50%;
+  z-index: 60;
+  width: min(100vw, 430px);
+  overflow: hidden;
+  pointer-events: auto;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #050505 0%, #110500 100%);
+  animation: campusbite-transition-fade 1700ms linear both;
+}
+
+.campusbite-transition-overlay[data-waiting-for-destination='true'] {
+  opacity: 1;
+  animation: none;
+}
+
+@media (min-width: 431px) {
+  .campusbite-transition-overlay {
+    --campusbite-transition-logo-x: 57px;
+  }
+}
+
+.campusbite-transition-overlay__ambient,
+.campusbite-transition-overlay__orange,
+.campusbite-transition-overlay__canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.campusbite-transition-overlay__ambient {
+  background:
+    radial-gradient(ellipse at 50% 62%, rgba(255, 180, 92, 0.11), transparent 54%),
+    linear-gradient(180deg, #111 0%, #17110e 100%);
+  opacity: 0;
+  animation: campusbite-food-exit 250ms ease-out both;
+}
+
+.campusbite-transition-overlay__orange {
+  background: linear-gradient(135deg, #e85d04 0%, #fc8019 45%, #ffb45c 100%);
+  opacity: 0;
+  animation: campusbite-orange-flood 400ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both;
+}
+
+.campusbite-transition-overlay__wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0;
+  transform: translate3d(16%, 12%, 0) scale(0.68);
+  transform-origin: 100% 100%;
+  filter: drop-shadow(0 0 22px rgba(255, 180, 92, 0.42));
+  animation: campusbite-wave-sweep 400ms cubic-bezier(0.22, 1, 0.36, 1) 250ms both;
+}
+
+.campusbite-transition-overlay__wave-back {
+  opacity: 0.52;
+  transform: translate3d(2%, -1%, 0) scale(1.02);
+}
+
+.campusbite-transition-overlay__wave-front {
+  opacity: 0.9;
+}
+
+.campusbite-transition-overlay__artwork {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 52%;
+  overflow: hidden;
+  opacity: 0;
+  transform: translate3d(5%, 2%, 0) scale(1.04);
+  transform-origin: 50% 0;
+  animation: campusbite-artwork-timeline 970ms ease-in-out 430ms both;
+}
+
+.campusbite-transition-overlay__artwork::after {
+  position: absolute;
+  inset: 56% 0 0;
+  background: linear-gradient(180deg, transparent 0%, #fc8019 92%);
+  content: '';
+}
+
+.campusbite-transition-overlay__artwork-image {
+  object-fit: cover;
+  object-position: top center;
+  filter: brightness(0.86) saturate(0.82);
+}
+
+.campusbite-transition-overlay__canvas {
+  top: auto;
+  left: -18%;
+  width: 136%;
+  height: 72%;
+  border-radius: 50% 50% 0 0 / 8% 8% 0 0;
+  background: #fff;
+  opacity: 0;
+  transform: translate3d(0, 100%, 0);
+  animation: campusbite-canvas-rise 350ms cubic-bezier(0.22, 1, 0.36, 1) 1050ms both;
+}
+
+.campusbite-transition-overlay__crest {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.campusbite-transition-overlay__mark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 176px;
+  height: 176px;
+  place-items: center;
+  border-radius: 50%;
+  transform: translate3d(-50%, -50%, 0) scale(1);
+  animation: campusbite-mark-to-tab 750ms cubic-bezier(0.22, 1, 0.36, 1) 650ms both;
+}
+
+.campusbite-transition-overlay__mark::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle, rgba(255, 82, 0, 0.36), transparent 72%);
+  content: '';
+  animation: campusbite-halo-fade 350ms ease-out 1050ms both;
+}
+
+.campusbite-transition-overlay__logo-motion {
+  transform: scale(0.75) rotate(-12deg);
+  animation: campusbite-mark-settle 260ms cubic-bezier(0.22, 1, 0.36, 1) 650ms both;
+}
+
+.campusbite-transition-overlay__logo {
+  position: relative;
+  width: 144px;
+  height: 144px;
+  object-fit: contain;
+}
+
+.campusbite-transition-overlay__wordmark {
+  position: absolute;
+  top: calc(50% + 112px);
+  left: 50%;
+  color: #fff;
+  font-family: var(--font-plus-jakarta), sans-serif;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  opacity: 0;
+  text-shadow: 0 2px 18px rgba(20, 10, 4, 0.55);
+  transform: translateX(-50%);
+  animation: campusbite-wordmark-reveal 700ms ease-in-out 650ms both;
+}
+
+.campusbite-transition-food-dim {
+  opacity: 0.72 !important;
+}
+
+.campusbite-transition-tab-active {
+  border-color: #ff5200 !important;
+  background: radial-gradient(circle at center, rgba(255, 82, 0, 0.32), #163820 72%);
+  box-shadow: 0 0 0 2px rgba(255, 82, 0, 0.54), 0 0 22px rgba(255, 82, 0, 0.58);
+  animation: campusbite-switcher-press 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-destination__artwork {
+  opacity: 0;
+  animation: campusbite-destination-artwork 350ms ease-out 1050ms both;
+  filter: brightness(0.86) saturate(0.82);
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-destination__header {
+  opacity: 0;
+  animation: campusbite-destination-header 260ms ease-out 1020ms both;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-destination__logo {
+  opacity: 0;
+  animation: campusbite-destination-logo 350ms ease-out 1050ms both;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-destination__search,
+body:has(.campusbite-transition-overlay) .campusbite-transition-slot-heading,
+body:has(.campusbite-transition-overlay) .campusbite-transition-create-slot,
+body:has(.campusbite-transition-overlay) .campusbite-transition-categories,
+body:has(.campusbite-transition-overlay) .campusbite-transition-restaurants,
+body:has(.campusbite-transition-overlay) .campusbite-transition-slot-card,
+body:has(.campusbite-transition-overlay) .campusbite-transition-restaurant-card {
+  opacity: 0;
+  animation: campusbite-content-enter 230ms cubic-bezier(0.22, 1, 0.36, 1) 1320ms both;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-create-slot {
+  animation-delay: 1360ms;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-categories {
+  animation-delay: 1400ms;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-restaurants {
+  animation-delay: 1420ms;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-destination__search {
+  animation-delay: 1320ms;
+}
+
+body:has(.campusbite-transition-overlay) .campusbite-transition-slot-heading {
+  animation-delay: 1300ms;
+}
+
+body:has(.campusbite-transition-overlay) .campusbite-transition-slot-card {
+  animation-delay: 1340ms;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-restaurant-card:nth-child(1) {
+  animation-delay: 1450ms;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-restaurant-card:nth-child(2) {
+  animation-delay: 1495ms;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-restaurant-card:nth-child(3) {
+  animation-delay: 1540ms;
+}
+
+body:has(.campusbite-transition-overlay)
+  .campusbite-transition-restaurant-card:nth-child(4) {
+  animation-delay: 1585ms;
+}
+
+body:has(.campusbite-transition-overlay) nav[aria-label='CampusBite navigation'] {
+  opacity: 0;
+  animation: campusbite-bottom-nav-enter 230ms ease-out 1460ms both;
+}
+
+body:has(.campusbite-transition-overlay) {
+  overflow: hidden;
+  background-color: #fff;
+}
+
+body:has(.campusbite-transition-overlay) .bg-swiggy-canvas {
+  background-color: #fff;
+}
+
+@keyframes campusbite-transition-fade {
+  0%,
+  2% {
+    opacity: 0;
+  }
+
+  12%,
+  82.35% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0.04;
+  }
+}
+
+@keyframes campusbite-food-exit {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes campusbite-orange-flood {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes campusbite-wave-sweep {
+  from {
+    opacity: 0.88;
+    transform: translate3d(16%, 12%, 0) scale(0.68);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.45);
+  }
+}
+
+@keyframes campusbite-artwork-timeline {
+  0% {
+    opacity: 0;
+    transform: translate3d(5%, 2%, 0) scale(1.04);
+  }
+
+  45%,
+  64% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -3%, 0) scale(0.96);
+  }
+}
+
+@keyframes campusbite-canvas-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes campusbite-mark-to-tab {
+  0%,
+  53% {
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+
+  100% {
+    transform:
+      translate3d(
+        calc(var(--campusbite-transition-logo-x) - 50%),
+        calc(var(--campusbite-transition-logo-y) - 50%),
+        0
+      )
+      scale(0.22);
+  }
+}
+
+@keyframes campusbite-halo-fade {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes campusbite-wordmark-reveal {
+  0% {
+    opacity: 0;
+  }
+
+  25%,
+  57% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes campusbite-mark-settle {
+  0% {
+    transform: scale(0.75) rotate(-12deg);
+  }
+
+  72% {
+    transform: scale(1.03) rotate(0);
+  }
+
+  100% {
+    transform: scale(1) rotate(0);
+  }
+}
+
+@keyframes campusbite-destination-artwork {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes campusbite-destination-logo {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes campusbite-destination-header {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes campusbite-content-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes campusbite-bottom-nav-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes campusbite-switcher-press {
+  from {
+    opacity: 0.8;
+    transform: scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campusbite-transition-overlay {
+    animation: campusbite-reduced-crossfade 120ms ease-out both;
+  }
+
+  .campusbite-transition-overlay__ambient {
+    opacity: 1;
+    animation: none;
+  }
+
+  .campusbite-transition-overlay__orange,
+  .campusbite-transition-overlay__wave,
+  .campusbite-transition-overlay__artwork,
+  .campusbite-transition-overlay__canvas,
+  .campusbite-transition-overlay__crest {
+    display: none;
+    animation: none;
+  }
+
+  .campusbite-transition-overlay__logo-motion {
+    animation: none;
+    transform: none;
+  }
+
+  .campusbite-transition-overlay__logo {
+    animation: none;
+    transform: none;
+  }
+
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-destination__artwork,
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-destination__header,
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-destination__logo,
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-destination__search,
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-slot-heading,
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-create-slot,
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-categories,
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-restaurants,
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-slot-card,
+  body:has(.campusbite-transition-overlay)
+    .campusbite-transition-restaurant-card,
+  body:has(.campusbite-transition-overlay)
+    nav[aria-label='CampusBite navigation'] {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+}
+
+@keyframes campusbite-reduced-crossfade {
+  from {
+    opacity: 0;
+  }
+
+  35% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.04;
+  }
+}

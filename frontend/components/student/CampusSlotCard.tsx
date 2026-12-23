@@ -28,7 +28,7 @@ export function CampusSlotCard({
 
   return (
     <article
-      className="relative isolate flex min-h-[136px] min-w-0 overflow-hidden rounded-[24px] border-2 border-[#F6D6C9] bg-[#FFF9F4] p-3 shadow-[0_4px_18px_rgba(91,49,116,0.10)]"
+      className="campusbite-transition-slot-card relative isolate flex min-h-[136px] min-w-0 overflow-hidden rounded-[24px] border-2 border-[#F6D6C9] bg-[#FFF9F4] p-3 shadow-[0_4px_18px_rgba(91,49,116,0.10)]"
       data-slot-id={slot.id}
     >
       <Image

@@ -26,9 +26,12 @@ export function CampusSlotsSection({
   showCreateAction = true,
 }: CampusSlotsSectionProps) {
   return (
-    <section aria-labelledby="active-campus-slots-heading" className="space-y-3">
+    <section
+      aria-labelledby="active-campus-slots-heading"
+      className="campusbite-transition-slot-section space-y-3"
+    >
       <h1
-        className="text-[22px] font-extrabold tracking-tight text-[#0A0B0E]"
+        className="campusbite-transition-slot-heading text-[22px] font-extrabold tracking-tight text-[#0A0B0E]"
         id="active-campus-slots-heading"
       >
         Active Campus Slots
@@ -80,7 +83,7 @@ export function CampusSlotsSection({
 
       {showCreateAction ? (
         <Link
-          className="relative isolate flex min-h-[82px] items-center justify-between gap-3 overflow-hidden rounded-[22px] border-2 border-[#FF6A00] bg-gradient-to-r from-[#FF5500] via-[#D34000] to-[#250900] px-4 py-3 shadow-[0_0_18px_rgba(255,85,0,0.3)] transition hover:shadow-[0_0_24px_rgba(255,85,0,0.45)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF6A00]"
+          className="campusbite-transition-create-slot relative isolate flex min-h-[82px] items-center justify-between gap-3 overflow-hidden rounded-[22px] border-2 border-[#FF6A00] bg-gradient-to-r from-[#FF5500] via-[#D34000] to-[#250900] px-4 py-3 shadow-[0_0_18px_rgba(255,85,0,0.3)] transition hover:shadow-[0_0_24px_rgba(255,85,0,0.45)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF6A00]"
           href="/student/slots"
         >
           <Image

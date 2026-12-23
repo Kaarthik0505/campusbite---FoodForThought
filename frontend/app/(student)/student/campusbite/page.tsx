@@ -46,6 +46,10 @@ const categories = [
   { label: 'Snacks', Icon: CakeSlice },
 ]
 
+function signalCampusBiteDestinationReady() {
+  window.dispatchEvent(new Event('campusbite:destination-ready'))
+}
+
 export default function CampusBitePage() {
   const [search, setSearch] = useState('')
   const [vegetarianOnly, setVegetarianOnly] = useState(false)
@@ -154,17 +158,19 @@ export default function CampusBitePage() {
     campusRestaurants[0]?.pickup_point_name || 'Main Canteen & Pickup Point'
 
   return (
-    <div className="relative isolate -mx-4 min-h-dvh overflow-x-clip bg-white text-[#0A0B0E]">
+    <div className="campusbite-transition-destination relative isolate -mx-4 min-h-dvh overflow-x-clip bg-white text-[#0A0B0E]">
       <Image
         alt=""
         aria-hidden="true"
-        className="pointer-events-none absolute left-0 top-0 z-0 h-auto w-full select-none"
+        className="campusbite-transition-destination__artwork pointer-events-none absolute left-0 top-0 z-0 h-auto w-full select-none"
         draggable={false}
         height={1664}
         priority
         sizes="(max-width: 430px) 100vw, 430px"
         src="/images/campusbite-bg.png"
         unoptimized
+        onLoad={signalCampusBiteDestinationReady}
+        onError={signalCampusBiteDestinationReady}
         width={768}
       />
       <CampusBiteHeader
@@ -175,7 +181,7 @@ export default function CampusBitePage() {
       />
 
       <main
-        className="relative z-10 space-y-5 px-4 pb-8 pt-[120px]"
+        className="campusbite-transition-destination__main relative z-10 space-y-5 px-4 pb-8 pt-[120px]"
         style={{
           backgroundImage:
             'linear-gradient(to bottom, transparent 0, transparent 120px, #fff 120px)',
@@ -198,7 +204,7 @@ export default function CampusBitePage() {
 
         <div
           aria-label="Restaurant categories"
-          className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-none"
+          className="campusbite-transition-categories -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scrollbar-none"
           role="group"
         >
           {categories.map(({ label, Icon }) => {
@@ -224,7 +230,7 @@ export default function CampusBitePage() {
 
         <section
           aria-labelledby="campusbite-restaurants-heading"
-          className="space-y-3"
+          className="campusbite-transition-restaurants space-y-3"
           id="restaurants"
         >
           <div className="flex items-center justify-between gap-3">
@@ -246,7 +252,7 @@ export default function CampusBitePage() {
             <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 scrollbar-none">
               {visibleShowcaseRestaurants.map((restaurant) => (
                 <article
-                  className="w-[148px] shrink-0 snap-start overflow-hidden rounded-[20px] border border-[#E5E7EB] bg-white shadow-[0_4px_14px_rgba(10,11,14,0.10)]"
+                  className="campusbite-transition-restaurant-card w-[148px] shrink-0 snap-start overflow-hidden rounded-[20px] border border-[#E5E7EB] bg-white shadow-[0_4px_14px_rgba(10,11,14,0.10)]"
                   key={restaurant.id}
                 >
                   <div className="relative h-[112px] overflow-hidden bg-[#F3F0FF]">
