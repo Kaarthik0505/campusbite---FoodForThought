@@ -19,16 +19,13 @@ function isCampusBiteRoute(pathname: string): boolean {
 export function StudentNavigation() {
   const pathname = usePathname()
   const campusMode = isCampusBiteRoute(pathname)
-  const hasCampusBitePageHeader =
-    pathname === '/student/campusbite' ||
-    pathname === '/student/outlets' ||
-    pathname === '/student/slots'
   const hasAccountPageHeader =
     pathname === '/student/profile' || pathname.startsWith('/student/profile/')
+  const hideSharedStudentTopBar = campusMode || hasAccountPageHeader
 
   return (
     <>
-      {hasCampusBitePageHeader || hasAccountPageHeader ? null : <StudentTopBar />}
+      {hideSharedStudentTopBar ? null : <StudentTopBar />}
       {campusMode ? <CampusBiteBottomNav /> : <StudentBottomNav />}
     </>
   )
