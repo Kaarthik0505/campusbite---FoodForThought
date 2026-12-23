@@ -7,7 +7,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import Settings
+from app.core.security import verify_password
 from app.db import seed
+from app.models.campus import Campus
 from app.models.enums import Role
 from app.models.user import User
 
@@ -162,17 +164,32 @@ def test_development_seed_remains_repeatable(
     )
 
     seed.seed_data()
+    student_two = db.scalar(
+        select(User).where(User.email == "student2.north@campusbite.local")
+    )
+    south = db.scalar(select(Campus).where(Campus.code == "SOUTH"))
+    assert student_two is not None
+    assert south is not None
+    student_two.campus_id = south.id
+    student_two.hashed_password = "stale-demo-password"
+    db.commit()
+
     seed.seed_data()
 
-    from app.models.campus import Campus
     from app.models.restaurant import MenuItem, Restaurant
     from app.models.slot import Slot
 
     assert db.scalar(select(func.count(Campus.id))) == 2
     assert db.scalar(select(func.count(Restaurant.id))) == 2
     assert db.scalar(select(func.count(MenuItem.id))) == 48
-    assert db.scalar(select(func.count(User.id))) == 5
+    assert db.scalar(select(func.count(User.id))) == 6
     assert db.scalar(select(func.count(Slot.id))) == 1
+    db.refresh(student_two)
+    north = db.scalar(select(Campus).where(Campus.code == "NORTH"))
+    assert north is not None
+    assert student_two.role == Role.STUDENT
+    assert student_two.campus_id == north.id
+    assert verify_password(seed.DEMO_PASSWORD, student_two.hashed_password)
     for restaurant in db.scalars(select(Restaurant)).all():
         assert (
             db.scalar(

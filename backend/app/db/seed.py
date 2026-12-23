@@ -148,6 +148,7 @@ def seed_data() -> None:
         password_hash = hash_password(DEMO_PASSWORD)
         demo_users = (
             ("student.north@campusbite.local", "North Student", Role.STUDENT, north, None),
+            ("student2.north@campusbite.local", "North Student 2", Role.STUDENT, north, None),
             ("student.south@campusbite.local", "South Student", Role.STUDENT, south, None),
             (
                 "restaurant.north@campusbite.local",
@@ -178,6 +179,12 @@ def seed_data() -> None:
                         restaurant_id=restaurant.id if restaurant is not None else None,
                     )
                 )
+            elif email == "student2.north@campusbite.local":
+                user.full_name = full_name
+                user.hashed_password = password_hash
+                user.role = role
+                user.campus_id = campus.id if campus is not None else None
+                user.restaurant_id = restaurant.id if restaurant is not None else None
         db.flush()
 
         class_defaults = (
